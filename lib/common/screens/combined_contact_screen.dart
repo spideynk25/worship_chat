@@ -58,9 +58,10 @@ class _CombinedContactsScreenState
   }
 
   void _initStream() {
-    _contactsStream = widget.isAllChats
-        ? ref.read(chatControllerProvider).fetchAllContacts()
-        : ref.read(chatControllerProvider).chatContacts();
+    _contactsStream = (widget.isAllChats
+            ? ref.read(chatControllerProvider).fetchAllContacts()
+            : ref.read(chatControllerProvider).chatContacts())
+        .asBroadcastStream();
   }
 
   Future<void> _handleRefresh() async {
@@ -484,23 +485,21 @@ class _CombinedContactsScreenState
               tag: 'profile_pic_$uid',
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: Image.network(
-                  url,
+                child: CachedNetworkImage(
+                  imageUrl: sanitizeMediaUrl(url) ?? url,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  loadingBuilder: (_, child, prog) => prog == null
-                      ? child
-                      : Container(
-                          height: 300,
-                          color: Colors.white10,
-                          child: const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white54,
-                              strokeWidth: 1.5,
-                            ),
-                          ),
-                        ),
-                  errorBuilder: (_, __, ___) => Container(
+                  placeholder: (_, __) => Container(
+                    height: 300,
+                    color: Colors.white10,
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        color: Colors.white54,
+                        strokeWidth: 1.5,
+                      ),
+                    ),
+                  ),
+                  errorWidget: (_, __, ___) => Container(
                     height: 200,
                     color: Colors.white10,
                     child: const Icon(
@@ -677,12 +676,18 @@ class _MyStatusCard extends StatelessWidget {
                     padding: const EdgeInsets.all(3),
                     child: ClipOval(
                       child: hasStatus
-                          ? Image.network(
-                              myStatuses.last['statusUrl'] as String,
+                          ? CachedNetworkImage(
+                              imageUrl: sanitizeMediaUrl(
+                                    myStatuses.last['statusUrl']?.toString(),
+                                  ) ??
+                                  '',
                               width: 62,
                               height: 62,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => _placeholder(),
+                              memCacheWidth: 160,
+                              memCacheHeight: 160,
+                              placeholder: (_, __) => _placeholder(),
+                              errorWidget: (_, __, ___) => _placeholder(),
                             )
                           : _placeholder(),
                     ),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/widgets/emoji_reaction_picker_sheet.dart';
 
 /// Quick emojis for the floating reaction bar (WhatsApp style)
@@ -1082,15 +1083,12 @@ class _ReactionUserTile extends StatelessWidget {
           leading: Stack(
             alignment: Alignment.bottomRight,
             children: [
-              CircleAvatar(
+              SafeNetworkCircleAvatar(
                 radius: 19,
                 backgroundColor: messageColor,
-                backgroundImage: (profilePic != null && profilePic.isNotEmpty)
-                    ? NetworkImage(profilePic)
-                    : null,
-                child: (profilePic == null || profilePic.isEmpty)
-                    ? const Icon(Icons.person, color: Colors.white70, size: 20)
-                    : null,
+                imageUrl: profilePic,
+                fallbackChild:
+                    const Icon(Icons.person, color: Colors.white70, size: 20),
               ),
               Text(emoji, style: const TextStyle(fontSize: 14)),
             ],

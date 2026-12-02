@@ -107,7 +107,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final defaultIndex = AppCapabilities.current.chatEnabled ? 1 : 0;
     _selectedIndex = (widget.initialIndex ?? defaultIndex).clamp(0, count - 1);
     _pageController = PageController(initialPage: _selectedIndex);
-    _eventsStream = ref.read(eventRepositoryProvider).eventsStream();
+    _eventsStream =
+        ref.read(eventRepositoryProvider).eventsStream().asBroadcastStream();
 
     if (AppCapabilities.current.chatEnabled) {
       _authController = ref.read(authControllerProvider);
@@ -121,7 +122,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               .listen((snapshot) {
             if (snapshot.exists && snapshot.data() != null) {
               final user = UserModel.fromMap(snapshot.data() as Map<String, dynamic>);
-              Hive.box<UserModel>('userBox').put('currentUser', user);
+              if (Hive.isBoxOpen('userBox')) {
+                Hive.box<UserModel>('userBox').put('currentUser', user);
+              }
             }
           }, onError: (err) {
             debugPrint('⚠️ HomeScreen user listener error: $err');
@@ -1116,10 +1119,14 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
   void initState() {
     super.initState();
     if (AppCapabilities.current.chatEnabled) {
-      _chatContactsStream = ref.read(chatControllerProvider).chatContacts();
-      _poojaGroupsStream = ref.read(groupControllerProvider).getQueenPoojaStream();
-      _rashmikaGroupsStream =
-          ref.read(groupControllerProvider).getQueenRashmikaStream();
+      _chatContactsStream =
+          ref.read(chatControllerProvider).chatContacts().asBroadcastStream();
+      _poojaGroupsStream =
+          ref.read(groupControllerProvider).getQueenPoojaStream().asBroadcastStream();
+      _rashmikaGroupsStream = ref
+          .read(groupControllerProvider)
+          .getQueenRashmikaStream()
+          .asBroadcastStream();
     }
   }
 

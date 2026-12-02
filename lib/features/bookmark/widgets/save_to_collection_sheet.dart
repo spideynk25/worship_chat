@@ -163,6 +163,18 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                       width: 44,
                       height: 44,
                       fit: BoxFit.cover,
+                      memCacheWidth: 144,
+                      memCacheHeight: 144,
+                      errorWidget: (_, __, ___) => Container(
+                        width: 44,
+                        height: 44,
+                        color: Colors.grey[900],
+                        child: const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white38,
+                          size: 18,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -312,6 +324,8 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                                   imageUrl: getOriginalHighQualityImageUrl(
                                       col.coverImageUrl!),
                                   fit: BoxFit.cover,
+                                  memCacheWidth: 128,
+                                  memCacheHeight: 128,
                                   errorWidget: (_, __, ___) => const Icon(
                                     Icons.folder_rounded,
                                     color: accentOrange,

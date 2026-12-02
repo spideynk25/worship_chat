@@ -157,7 +157,7 @@ class _CollectionDetailScreenState
           ),
         ],
       ),
-    );
+    ).then((_) => ctrl.dispose());
   }
 
   Future<void> _performRename(String newName) async {
@@ -882,6 +882,14 @@ class _CollectionDetailScreenState
                                 CachedNetworkImage(
                                   imageUrl: bm.imageUrl,
                                   fit: BoxFit.cover,
+                                  memCacheWidth: 400,
+                                  errorWidget: (_, __, ___) => Container(
+                                    color: Colors.grey[900],
+                                    child: const Icon(
+                                      Icons.broken_image_outlined,
+                                      color: Colors.white38,
+                                    ),
+                                  ),
                                 ),
                                 const Positioned(
                                   top: 4,

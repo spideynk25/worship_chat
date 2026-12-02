@@ -107,8 +107,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
 
   void _subscribeToStream() {
     _chatSubscription?.cancel();
-    final stream =
-        ref.read(chatControllerProvider).chatStream(widget.receiverUserId);
+    final stream = ref
+        .read(chatControllerProvider)
+        .chatStream(widget.receiverUserId);
     _chatSubscription = stream.listen(
       _onNewMessages,
       onError: (e) {
@@ -142,24 +143,30 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     }
 
     // Check if newMessages has any changes compared to current _displayMessages
-    if (_displayMessages.isNotEmpty && !_hasDeliveryOrSeenStatusChanged(newMessages)) {
+    if (_displayMessages.isNotEmpty &&
+        !_hasDeliveryOrSeenStatusChanged(newMessages)) {
       _displayMessages = newMessages; // Silently update backing models
       _isInitialLoad = false;
       _pushPowerUpMessages();
       return; // Skip redundant build if messages have no visual differences
     }
 
-    final newLastMessageId =
-        newMessages.isNotEmpty ? newMessages.last.messageId : null;
+    final newLastMessageId = newMessages.isNotEmpty
+        ? newMessages.last.messageId
+        : null;
     final oldMessageCount = _displayMessages.length;
-    final hasNewMessage = newMessages.length > oldMessageCount ||
+    final hasNewMessage =
+        newMessages.length > oldMessageCount ||
         (newMessages.isNotEmpty && newLastMessageId != _lastMessageId);
     final addedCount = newMessages.length - _prevTotalMessages;
 
     int newTailCount = 0;
-    if (_hasRecordedInitialIds && _lastMessageId != null && newMessages.isNotEmpty) {
-      final oldLastIdxInNew =
-          newMessages.lastIndexWhere((m) => m.messageId == _lastMessageId);
+    if (_hasRecordedInitialIds &&
+        _lastMessageId != null &&
+        newMessages.isNotEmpty) {
+      final oldLastIdxInNew = newMessages.lastIndexWhere(
+        (m) => m.messageId == _lastMessageId,
+      );
       if (oldLastIdxInNew >= 0) {
         newTailCount = newMessages.length - 1 - oldLastIdxInNew;
       } else if (addedCount > 0 && _prevTotalMessages >= _pageSize) {
@@ -207,8 +214,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
   void didUpdateWidget(covariant OneToOneChatListWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.powerUpController != widget.powerUpController) {
-      oldWidget.powerUpController
-          ?.detachJumpHandler(_scrollToAndHighlightMessage);
+      oldWidget.powerUpController?.detachJumpHandler(
+        _scrollToAndHighlightMessage,
+      );
       widget.powerUpController?.attachJumpHandler(_scrollToAndHighlightMessage);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _pushPowerUpMessages();
@@ -252,12 +260,14 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
             } else if (item is Map) {
               try {
                 m = OneToOneMessageModel.fromMap(
-                    Map<String, dynamic>.from(item));
+                  Map<String, dynamic>.from(item),
+                );
               } catch (_) {}
             }
             if (m != null) {
               // Optimistically mark incoming unseen messages as seen immediately on chat open
-              if (m.receiverId == currentUserId && (!m.isSeen || !m.isDelivered)) {
+              if (m.receiverId == currentUserId &&
+                  (!m.isSeen || !m.isDelivered)) {
                 hasUnseenIncoming = true;
                 m = m.copyWith(isSeen: true, isDelivered: true);
               }
@@ -271,14 +281,18 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
             _initialMessageIds.addAll(parsed.map((m) => m.messageId));
             _hasRecordedInitialIds = true;
             _isInitialLoad = false;
-            log('⚡ Pre-seeded ${_displayMessages.length} messages from Hive in initState');
+            log(
+              '⚡ Pre-seeded ${_displayMessages.length} messages from Hive in initState',
+            );
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _pushPowerUpMessages();
             });
 
             if (hasUnseenIncoming) {
               box.put(localKey, parsed).catchError((e) {
-                log('Note: Error saving optimistically seen messages to Hive: $e');
+                log(
+                  'Note: Error saving optimistically seen messages to Hive: $e',
+                );
               });
             }
           }
@@ -289,11 +303,8 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
       SharedPreferences.getInstance().then((prefs) {
         final pending =
             FirebaseNotificationService.getPendingBackgroundRepliesForChat<
-                OneToOneMessageModel>(
-          chatId: localKey,
-          isGroup: false,
-          prefs: prefs,
-        );
+              OneToOneMessageModel
+            >(chatId: localKey, isGroup: false, prefs: prefs);
         if (pending.isNotEmpty && mounted) {
           bool anyAdded = false;
           for (final m in pending) {
@@ -312,7 +323,8 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
             });
             _pushPowerUpMessages();
             FirebaseNotificationService.syncPendingBackgroundRepliesToHive(
-                specificChatId: localKey);
+              specificChatId: localKey,
+            );
           }
         }
       });
@@ -323,6 +335,7 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
 
   void _initializeUserProfile() {
     try {
+      if (!Hive.isBoxOpen('userBox')) return;
       final userBox = Hive.box<UserModel>('userBox');
       final user = userBox.get('currentUser');
       currentUserProfilePic = user?.profilePic ?? "";
@@ -353,8 +366,10 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     if (_isLoadingMore || _visibleCount >= _displayMessages.length) return;
     _isLoadingMore = true;
     setState(() {
-      _visibleCount =
-          (_visibleCount + _pageSize).clamp(0, _displayMessages.length);
+      _visibleCount = (_visibleCount + _pageSize).clamp(
+        0,
+        _displayMessages.length,
+      );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isLoadingMore = false;
@@ -381,8 +396,8 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     final effectiveMessage = (messageType == 'text' || messageType == 'wish')
         ? message
         : (message.isNotEmpty && fileMessageData.isEmpty
-            ? message
-            : fileMessageData);
+              ? message
+              : fileMessageData);
     ref.read(messageReplyProvider.notifier).state = MessageReply(
       message: effectiveMessage,
       isMe: isMe,
@@ -410,7 +425,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
           backgroundColor: const Color(0xFF1E1D2A),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
       return;
@@ -426,7 +443,8 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     // Search backwards from the replying message
     for (int i = searchLimit - 1; i >= 0; i--) {
       final m = _displayMessages[i];
-      final textMatch = (m.text.isNotEmpty && m.text == repliedText) ||
+      final textMatch =
+          (m.text.isNotEmpty && m.text == repliedText) ||
           (m.fileMessageData != null && m.fileMessageData == repliedText) ||
           (m.text.isNotEmpty &&
               (m.text.startsWith(repliedText) ||
@@ -461,12 +479,15 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     // Check pagination: if target is older than visible window, expand _visibleCount
     final totalCount = _displayMessages.length;
     final effectiveCount = _visibleCount.clamp(0, totalCount);
-    final startIndex =
-        totalCount > effectiveCount ? totalCount - effectiveCount : 0;
+    final startIndex = totalCount > effectiveCount
+        ? totalCount - effectiveCount
+        : 0;
 
     if (targetIdx < startIndex) {
-      final neededCount =
-          (totalCount - targetIdx + 15).clamp(_pageSize, totalCount);
+      final neededCount = (totalCount - targetIdx + 15).clamp(
+        _pageSize,
+        totalCount,
+      );
       setState(() {
         _visibleCount = math.max(_visibleCount, neededCount);
       });
@@ -485,15 +506,19 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     if (!mounted || generation != _jumpGeneration) return;
 
     final totalCount = _displayMessages.length;
-    final targetIdx =
-        _displayMessages.indexWhere((m) => m.messageId == targetMessageId);
+    final targetIdx = _displayMessages.indexWhere(
+      (m) => m.messageId == targetMessageId,
+    );
     if (targetIdx < 0) return;
 
-    final currentStart =
-        totalCount > _visibleCount ? totalCount - _visibleCount : 0;
+    final currentStart = totalCount > _visibleCount
+        ? totalCount - _visibleCount
+        : 0;
     if (targetIdx < currentStart) {
-      final neededCount =
-          (totalCount - targetIdx + 15).clamp(_pageSize, totalCount);
+      final neededCount = (totalCount - targetIdx + 15).clamp(
+        _pageSize,
+        totalCount,
+      );
       setState(() {
         _visibleCount = math.max(_visibleCount, neededCount);
       });
@@ -680,7 +705,6 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     return _buildMessageList(_displayMessages);
   }
 
-
   Widget _buildEmptyState() {
     return Center(
       child: SingleChildScrollView(
@@ -737,9 +761,7 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.1),
-                ),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -774,8 +796,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
 
     final totalCount = allMessages.length;
     final effectiveCount = _visibleCount.clamp(0, totalCount);
-    final startIndex =
-        totalCount > effectiveCount ? totalCount - effectiveCount : 0;
+    final startIndex = totalCount > effectiveCount
+        ? totalCount - effectiveCount
+        : 0;
     final visibleMessages = allMessages.sublist(startIndex);
     final hasMore = startIndex > 0;
     final currentUserId = FirebaseAuth.instance.currentUser?.uid;
@@ -834,8 +857,10 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
               }
 
               final rowReactionsKey = row.messages
-                  .map((m) =>
-                      '${m.isPinned}:${m.reactions.entries.map((e) => '${e.key}:${e.value}').join(',')}')
+                  .map(
+                    (m) =>
+                        '${m.isPinned}:${m.reactions.entries.map((e) => '${e.key}:${e.value}').join(',')}',
+                  )
                   .join(';');
 
               // RepaintBoundary isolates each row's raster cache so that when
@@ -843,19 +868,20 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
               // image and video rows are NOT repainted at all.
               final isNewlyArrived =
                   _newlyArrivedIds.contains(row.messages.last.messageId) ||
-                      ((index < 3) &&
-                          (DateTime.now()
-                                  .difference(row.messages.last.timeSent)
-                                  .inSeconds
-                                  .abs() <
-                              25));
+                  ((index < 3) &&
+                      (DateTime.now()
+                              .difference(row.messages.last.timeSent)
+                              .inSeconds
+                              .abs() <
+                          25));
 
               final primaryMsgId = row.messages.first.messageId;
               for (final m in row.messages) {
                 _messageKeys[m.messageId] = _getMessageKey(primaryMsgId);
               }
 
-              final isRowHighlighted = _highlightedMessageId != null &&
+              final isRowHighlighted =
+                  _highlightedMessageId != null &&
                   row.messages.any((m) => m.messageId == _highlightedMessageId);
 
               final rowWidget = RepaintBoundary(
@@ -885,7 +911,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
                       color: const Color(0xFFFFD700).withValues(alpha: 0.25),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFFD700).withValues(alpha: 0.40),
+                          color: const Color(
+                            0xFFFFD700,
+                          ).withValues(alpha: 0.40),
                           blurRadius: 18,
                           spreadRadius: 3,
                         ),
@@ -941,12 +969,14 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
         }
       }
 
-      rows.add(_ChatRow(
-        messages: [msg],
-        isMyMessage: isMyMessage,
-        groupId: groupId,
-        showDateSeparator: showDateSep,
-      ));
+      rows.add(
+        _ChatRow(
+          messages: [msg],
+          isMyMessage: isMyMessage,
+          groupId: groupId,
+          showDateSeparator: showDateSep,
+        ),
+      );
     }
 
     return rows;
@@ -1055,7 +1085,8 @@ class _ChatRowWidget extends ConsumerWidget {
     final sending = lastMsg.isSending;
 
     // ── Is this a grouped media row? ─────────────────────────────────────────
-    final isGroup = row.messages.length > 1 &&
+    final isGroup =
+        row.messages.length > 1 &&
         row.groupId != null &&
         (firstMsg.messageType == 'image' || firstMsg.messageType == 'video');
 
@@ -1087,8 +1118,7 @@ class _ChatRowWidget extends ConsumerWidget {
 
       return Column(
         children: [
-          if (row.showDateSeparator)
-            _buildDateSeparator(firstMsg.timeSent),
+          if (row.showDateSeparator) _buildDateSeparator(firstMsg.timeSent),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: row.isMyMessage
@@ -1157,17 +1187,22 @@ class _ChatRowWidget extends ConsumerWidget {
                       isDeleted: messageData.isDeleted,
                       isPinned: messageData.isPinned,
                       onPin: () {
-                        ref.read(chatControllerProvider).togglePinMessage(
+                        ref
+                            .read(chatControllerProvider)
+                            .togglePinMessage(
                               messageId: messageData.messageId,
                               receiverUserId: receiverUserId,
                               pin: !messageData.isPinned,
                             );
                       },
-                      onEdit: (messageData.isDeleted || messageData.messageType != 'text')
+                      onEdit:
+                          (messageData.isDeleted ||
+                              messageData.messageType != 'text')
                           ? null
                           : () {
-                              ref.read(messageEditProvider.notifier).state =
-                                  MessageEdit(
+                              ref
+                                  .read(messageEditProvider.notifier)
+                                  .state = MessageEdit(
                                 messageId: messageData.messageId,
                                 text: messageData.text,
                                 chatType: 'one_to_one',
@@ -1180,10 +1215,12 @@ class _ChatRowWidget extends ConsumerWidget {
                           isMyMessage: true,
                           isDeleted: messageData.isDeleted,
                           onDeleteForMe: () {
-                            ref.read(chatControllerProvider).deleteMessageForMe(
-                              messageId: messageData.messageId,
-                              receiverUserId: receiverUserId,
-                            );
+                            ref
+                                .read(chatControllerProvider)
+                                .deleteMessageForMe(
+                                  messageId: messageData.messageId,
+                                  receiverUserId: receiverUserId,
+                                );
                           },
                           onDeleteForEveryone: messageData.isDeleted
                               ? null
@@ -1199,11 +1236,13 @@ class _ChatRowWidget extends ConsumerWidget {
                       },
                       onReactionSelected: (emoji) {
                         onReactionToggle?.call(messageData.messageId, emoji);
-                        ref.read(chatControllerProvider).toggleReaction(
-                          messageId: messageData.messageId,
-                          receiverUserId: receiverUserId,
-                          emoji: emoji,
-                        );
+                        ref
+                            .read(chatControllerProvider)
+                            .toggleReaction(
+                              messageId: messageData.messageId,
+                              receiverUserId: receiverUserId,
+                              emoji: emoji,
+                            );
                       },
                       onForward: () {
                         ForwardMessageSheet.show(
@@ -1253,7 +1292,9 @@ class _ChatRowWidget extends ConsumerWidget {
                       isDeleted: messageData.isDeleted,
                       isPinned: messageData.isPinned,
                       onPin: () {
-                        ref.read(chatControllerProvider).togglePinMessage(
+                        ref
+                            .read(chatControllerProvider)
+                            .togglePinMessage(
                               messageId: messageData.messageId,
                               receiverUserId: receiverUserId,
                               pin: !messageData.isPinned,
@@ -1265,20 +1306,24 @@ class _ChatRowWidget extends ConsumerWidget {
                           isMyMessage: false,
                           isDeleted: messageData.isDeleted,
                           onDeleteForMe: () {
-                            ref.read(chatControllerProvider).deleteMessageForMe(
-                              messageId: messageData.messageId,
-                              receiverUserId: receiverUserId,
-                            );
+                            ref
+                                .read(chatControllerProvider)
+                                .deleteMessageForMe(
+                                  messageId: messageData.messageId,
+                                  receiverUserId: receiverUserId,
+                                );
                           },
                         );
                       },
                       onReactionSelected: (emoji) {
                         onReactionToggle?.call(messageData.messageId, emoji);
-                        ref.read(chatControllerProvider).toggleReaction(
-                          messageId: messageData.messageId,
-                          receiverUserId: receiverUserId,
-                          emoji: emoji,
-                        );
+                        ref
+                            .read(chatControllerProvider)
+                            .toggleReaction(
+                              messageId: messageData.messageId,
+                              receiverUserId: receiverUserId,
+                              emoji: emoji,
+                            );
                       },
                       onForward: () {
                         ForwardMessageSheet.show(
@@ -1310,4 +1355,4 @@ class _ChatRowWidget extends ConsumerWidget {
     } catch (_) {}
     return fileMessageData;
   }
-}
+}

@@ -2513,19 +2513,23 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          CircleAvatar(
-                            radius: 15,
-                            backgroundImage: (s.profilePic != null &&
-                                    s.profilePic!.isNotEmpty)
-                                ? CachedNetworkImageProvider(s.profilePic!)
-                                : null,
-                            child: (s.profilePic == null ||
-                                    s.profilePic!.isEmpty)
-                                ? Text(
-                                    s.name.isNotEmpty ? s.name[0] : 'U',
-                                    style: const TextStyle(fontSize: 12),
-                                  )
-                                : null,
+                          Builder(
+                            builder: (_) {
+                              final bgImage =
+                                  safeNetworkImageProvider(s.profilePic);
+                              return CircleAvatar(
+                                radius: 15,
+                                backgroundImage: bgImage,
+                                onBackgroundImageError:
+                                    bgImage != null ? (_, __) {} : null,
+                                child: bgImage == null
+                                    ? Text(
+                                        s.name.isNotEmpty ? s.name[0] : 'U',
+                                        style: const TextStyle(fontSize: 12),
+                                      )
+                                    : null,
+                              );
+                            },
                           ),
                           const SizedBox(width: 8),
                           Column(

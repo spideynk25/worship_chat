@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 part 'user_model.g.dart';
 
@@ -62,15 +63,7 @@ class UserModel {
     final rawPic = map['profilePic']?.toString() ??
         map['photoUrl']?.toString() ??
         map['photoURL']?.toString();
-    String? cleanPic;
-    if (rawPic != null) {
-      final trimmed = rawPic.trim();
-      if (trimmed.isNotEmpty && trimmed != 'null') {
-        cleanPic = trimmed.startsWith('http://')
-            ? trimmed.replaceFirst('http://', 'https://')
-            : trimmed;
-      }
-    }
+    final cleanPic = sanitizeMediaUrl(rawPic);
 
     DateTime? parsedLastSeen;
     final rawLastSeen = map['lastSeen'];

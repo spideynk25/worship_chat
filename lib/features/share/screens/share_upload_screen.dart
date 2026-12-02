@@ -10,6 +10,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
+import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/screens/one_to_one_chat_screen.dart';
@@ -102,10 +103,12 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
     _target = _ShareTarget.directChat;
 
     // Initialize stable streams once in initState so setState() doesn't recreate them
-    _poojaGroupsStream = ref.read(groupControllerProvider).getQueenPoojaStream();
+    _poojaGroupsStream =
+        ref.read(groupControllerProvider).getQueenPoojaStream().asBroadcastStream();
     _rashmikaGroupsStream =
-        ref.read(groupControllerProvider).getQueenRashmikaStream();
-    _directContactsStream = ref.read(chatControllerProvider).chatContacts();
+        ref.read(groupControllerProvider).getQueenRashmikaStream().asBroadcastStream();
+    _directContactsStream =
+        ref.read(chatControllerProvider).chatContacts().asBroadcastStream();
 
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
@@ -1466,20 +1469,12 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 shape: BoxShape.circle,
                 border: Border.all(color: _submitColor, width: 1.5),
               ),
-              child: CircleAvatar(
-                backgroundImage: contact.profilePic != null &&
-                        contact.profilePic!.isNotEmpty
-                    ? NetworkImage(contact.profilePic!)
-                    : null,
+              child: SafeNetworkCircleAvatar(
+                imageUrl: contact.profilePic,
                 radius: 15,
                 backgroundColor: const Color(0xFF1E1A2E),
-                onBackgroundImageError: (contact.profilePic != null &&
-                        contact.profilePic!.isNotEmpty)
-                    ? (_, __) {}
-                    : null,
-                child: contact.profilePic == null || contact.profilePic!.isEmpty
-                    ? const Icon(Icons.person, size: 14, color: Colors.white54)
-                    : null,
+                fallbackChild:
+                    const Icon(Icons.person, size: 14, color: Colors.white54),
               ),
             ),
             const SizedBox(width: 10),
@@ -1542,17 +1537,12 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 shape: BoxShape.circle,
                 border: Border.all(color: _submitColor, width: 1.5),
               ),
-              child: CircleAvatar(
-                backgroundImage: group.groupPic.isNotEmpty
-                    ? NetworkImage(group.groupPic)
-                    : null,
+              child: SafeNetworkCircleAvatar(
+                imageUrl: group.groupPic,
                 radius: 15,
                 backgroundColor: const Color(0xFF1E1A2E),
-                onBackgroundImageError:
-                    group.groupPic.isNotEmpty ? (_, __) {} : null,
-                child: group.groupPic.isEmpty
-                    ? const Icon(Icons.group, size: 14, color: Colors.white54)
-                    : null,
+                fallbackChild:
+                    const Icon(Icons.group, size: 14, color: Colors.white54),
               ),
             ),
             const SizedBox(width: 10),
@@ -1696,15 +1686,15 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CircleAvatar(
+                        SafeNetworkCircleAvatar(
                           radius: 9,
-                          backgroundImage: g.groupPic.isNotEmpty
-                              ? NetworkImage(g.groupPic)
-                              : null,
+                          imageUrl: g.groupPic,
                           backgroundColor: const Color(0xFF1E1A2E),
-                          child: g.groupPic.isEmpty
-                              ? const Icon(Icons.group, size: 10, color: Colors.white54)
-                              : null,
+                          fallbackChild: const Icon(
+                            Icons.group,
+                            size: 10,
+                            color: Colors.white54,
+                          ),
                         ),
                         const SizedBox(width: 4),
                         ConstrainedBox(
@@ -1924,17 +1914,14 @@ class _GroupListState extends State<_GroupList>
                               width: isSelected ? 2 : 1,
                             ),
                           ),
-                          child: CircleAvatar(
-                            backgroundImage: group.groupPic.isNotEmpty
-                                ? NetworkImage(group.groupPic)
-                                : null,
+                          child: SafeNetworkCircleAvatar(
+                            imageUrl: group.groupPic,
                             radius: 22,
                             backgroundColor: const Color(0xFF1E1A2E),
-                            onBackgroundImageError:
-                                group.groupPic.isNotEmpty ? (_, __) {} : null,
-                            child: group.groupPic.isEmpty
-                                ? const Icon(Icons.group, color: Colors.white54)
-                                : null,
+                            fallbackChild: const Icon(
+                              Icons.group,
+                              color: Colors.white54,
+                            ),
                           ),
                         ),
                         if (group.position != null &&
@@ -2180,21 +2167,14 @@ class _ContactListState extends State<_ContactList>
                           width: isSelected ? 2 : 1,
                         ),
                       ),
-                      child: CircleAvatar(
-                        backgroundImage: contact.profilePic != null &&
-                                contact.profilePic!.isNotEmpty
-                            ? NetworkImage(contact.profilePic!)
-                            : null,
+                      child: SafeNetworkCircleAvatar(
+                        imageUrl: contact.profilePic,
                         radius: 22,
                         backgroundColor: const Color(0xFF1E1A2E),
-                        onBackgroundImageError: (contact.profilePic != null &&
-                                contact.profilePic!.isNotEmpty)
-                            ? (_, __) {}
-                            : null,
-                        child: contact.profilePic == null ||
-                                contact.profilePic!.isEmpty
-                            ? const Icon(Icons.person, color: Colors.white54)
-                            : null,
+                        fallbackChild: const Icon(
+                          Icons.person,
+                          color: Colors.white54,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),

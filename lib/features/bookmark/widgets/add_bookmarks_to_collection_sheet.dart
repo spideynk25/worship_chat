@@ -52,6 +52,7 @@ class _AddBookmarksToCollectionSheetState
 
   Future<void> _saveSelection() async {
     setState(() => _isSaving = true);
+    final controller = ref.read(bookmarkControllerProvider);
     final addedIds = _selectedIds
         .where((id) => !widget.collection.bookmarkIds.contains(id))
         .toList();
@@ -60,16 +61,16 @@ class _AddBookmarksToCollectionSheetState
         .toList();
 
     for (final id in addedIds) {
-      await ref.read(bookmarkControllerProvider).addBookmarkToCollection(
-            collectionId: widget.collection.id,
-            bookmarkId: id,
-          );
+      await controller.addBookmarkToCollection(
+        collectionId: widget.collection.id,
+        bookmarkId: id,
+      );
     }
     for (final id in removedIds) {
-      await ref.read(bookmarkControllerProvider).removeBookmarkFromCollection(
-            collectionId: widget.collection.id,
-            bookmarkId: id,
-          );
+      await controller.removeBookmarkFromCollection(
+        collectionId: widget.collection.id,
+        bookmarkId: id,
+      );
     }
 
     if (mounted) {
@@ -203,6 +204,14 @@ class _AddBookmarksToCollectionSheetState
                                 imageUrl: getOriginalHighQualityImageUrl(
                                     bm.imageUrl),
                                 fit: BoxFit.cover,
+                                memCacheWidth: 400,
+                                errorWidget: (_, __, ___) => Container(
+                                  color: Colors.grey[900],
+                                  child: const Icon(
+                                    Icons.broken_image_outlined,
+                                    color: Colors.white38,
+                                  ),
+                                ),
                               ),
                               if (isSelected)
                                 Container(

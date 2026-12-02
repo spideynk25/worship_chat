@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 /// A consistent circular avatar used across every screen.
 ///
@@ -28,15 +29,7 @@ class UserAvatar extends StatelessWidget {
   /// Sanitizes any profile picture URL: trims whitespace, skips "null",
   /// and automatically upgrades insecure http:// to https:// so Android/iOS
   /// network security policies do not block cleartext image loading.
-  static String? sanitizeUrl(String? raw) {
-    if (raw == null) return null;
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || trimmed == 'null') return null;
-    if (trimmed.startsWith('http://')) {
-      return trimmed.replaceFirst('http://', 'https://');
-    }
-    return trimmed;
-  }
+  static String? sanitizeUrl(String? raw) => sanitizeMediaUrl(raw);
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +111,36 @@ class UserAvatar extends StatelessWidget {
         color: tabColor.withValues(alpha: 0.6),
         size: size * 0.55,
       ),
+    );
+  }
+}
+
+/// Safe [CircleAvatar] wrapper that upgrades legacy `http://` URLs via
+/// [safeNetworkImageProvider], caches with [CachedNetworkImageProvider],
+/// and suppresses unhandled image codec exceptions via [onBackgroundImageError].
+class SafeNetworkCircleAvatar extends StatelessWidget {
+  final String? imageUrl;
+  final double radius;
+  final Color? backgroundColor;
+  final Widget? fallbackChild;
+
+  const SafeNetworkCircleAvatar({
+    super.key,
+    required this.imageUrl,
+    required this.radius,
+    this.backgroundColor,
+    this.fallbackChild,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bgImage = safeNetworkImageProvider(imageUrl);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: backgroundColor,
+      backgroundImage: bgImage,
+      onBackgroundImageError: bgImage != null ? (_, __) {} : null,
+      child: bgImage == null ? fallbackChild : null,
     );
   }
 }

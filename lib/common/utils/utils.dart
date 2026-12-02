@@ -1,5 +1,6 @@
 import 'dart:developer';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -270,13 +271,58 @@ Future<File?> pickDocumentFile(BuildContext context) async {
   return null;
 }
 
+/// Normalizes any remote media URL: trims whitespace, skips `'null'`, and
+/// upgrades insecure `http://` public URLs (such as legacy Cloudinary URLs)
+/// to `https://` so cleartext connection resets and blocks are avoided.
+String? sanitizeMediaUrl(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed == 'null') return null;
+  if (trimmed.startsWith('http://')) {
+    final uri = Uri.tryParse(trimmed);
+    final host = uri?.host.toLowerCase() ?? '';
+    final isLocalHost = host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '::1' ||
+        host.startsWith('10.') ||
+        host.startsWith('192.168.');
+    if (!isLocalHost) {
+      return trimmed.replaceFirst('http://', 'https://');
+    }
+  }
+  return trimmed;
+}
+
+/// Sanitizes optional message `fileMessageData` values: upgrades remote `http://`
+/// URLs to `https://` while preserving JSON payloads, local paths, and null.
+String? sanitizeMessageMediaField(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('http://')) {
+    return sanitizeMediaUrl(trimmed);
+  }
+  return raw;
+}
+
+/// Returns a [CachedNetworkImageProvider] with an HTTPS-sanitized URL when [raw]
+/// is a valid HTTP/HTTPS URL, or null otherwise.
+ImageProvider? safeNetworkImageProvider(String? raw) {
+  final clean = sanitizeMediaUrl(raw);
+  if (clean == null) return null;
+  if (clean.startsWith('https://') || clean.startsWith('http://')) {
+    return CachedNetworkImageProvider(clean);
+  }
+  return null;
+}
+
 /// Ensures the given image URL points to the pristine, uncompressed, highest-quality original.
 /// If it's a Cloudinary URL that contains transformation parameters (e.g. `f_auto`, `q_auto`,
 /// `w_1080`, `c_scale`), those transforms are stripped so the original full-resolution asset
 /// is fetched.
 String getOriginalHighQualityImageUrl(String url) {
-  if (url.trim().isEmpty) return url;
-  var cleaned = url.trim().replaceFirst('http://', 'https://');
+  final sanitized = sanitizeMediaUrl(url);
+  if (sanitized == null || sanitized.isEmpty) return url;
+  var cleaned = sanitized;
 
   // Cloudinary URL cleaning
   const uploadToken = '/upload/';
@@ -311,8 +357,9 @@ String getOriginalHighQualityImageUrl(String url) {
 /// fast-loading edge asset (`f_auto,q_auto,w_$width,c_limit`).
 /// Reduces payload size by up to 95-99% for instantaneous loading in chat feeds.
 String getOptimizedRoleplayImageUrl(String url, {int width = 800}) {
-  if (url.trim().isEmpty) return url;
-  var cleaned = url.trim().replaceFirst('http://', 'https://');
+  final sanitized = sanitizeMediaUrl(url);
+  if (sanitized == null || sanitized.isEmpty) return url;
+  var cleaned = sanitized;
 
   const uploadToken = '/upload/';
   final uploadIdx = cleaned.indexOf(uploadToken);

@@ -235,6 +235,7 @@ class BookmarkCollectionCard extends StatelessWidget {
     return CachedNetworkImage(
       imageUrl: getOriginalHighQualityImageUrl(url),
       fit: BoxFit.cover,
+      memCacheWidth: 360,
       placeholder: (_, __) => Container(color: Colors.black26),
       errorWidget: (_, __, ___) => Container(
         color: Colors.black38,

@@ -390,15 +390,21 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
                         shape: BoxShape.circle,
                         border: Border.all(color: accent, width: 2),
                       ),
-                      child: CircleAvatar(
-                        radius: 28,
-                        backgroundImage: parent.groupPic.isNotEmpty
-                            ? NetworkImage(parent.groupPic)
-                            : null,
-                        backgroundColor: Colors.grey[800],
-                        child: parent.groupPic.isEmpty
-                            ? const Icon(Icons.group, color: Colors.white)
-                            : null,
+                      child: Builder(
+                        builder: (_) {
+                          final bgImage =
+                              safeNetworkImageProvider(parent.groupPic);
+                          return CircleAvatar(
+                            radius: 28,
+                            backgroundImage: bgImage,
+                            onBackgroundImageError:
+                                bgImage != null ? (_, __) {} : null,
+                            backgroundColor: Colors.grey[800],
+                            child: bgImage == null
+                                ? const Icon(Icons.group, color: Colors.white)
+                                : null,
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),

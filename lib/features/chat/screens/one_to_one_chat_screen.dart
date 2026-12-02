@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
@@ -200,6 +199,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
       displayImageBox = Hive.box('displayImage');
     }
     final displayImage = displayImageBox.get('displayImage') ?? true;
+    if (!mounted) return;
     ref.read(displayImageProvider.notifier).state = displayImage;
   }
 
@@ -287,6 +287,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
       if (mounted) Navigator.pop(context);
 
       if (imageUrl != null) {
+        if (!mounted) return;
         setState(() {
           _currentChatBackgroundUrl = imageUrl;
         });
@@ -300,9 +301,11 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
               ? Hive.box('displayImage')
               : await Hive.openBox('displayImage');
           await displayImageBox.put('displayImage', true);
+          if (!mounted) return;
           ref.read(displayImageProvider.notifier).state = true;
         }
 
+        if (!mounted) return;
         await ref
             .read(chatControllerProvider)
             .updateChatBackground(widget.uid, imageUrl);
@@ -333,8 +336,10 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
     } else {
       displayImageBox = Hive.box('displayImage');
     }
+    if (!mounted) return;
     final currentDisplayImage = ref.read(displayImageProvider);
     await displayImageBox.put('displayImage', !currentDisplayImage);
+    if (!mounted) return;
     ref.read(displayImageProvider.notifier).state = !currentDisplayImage;
   }
 
@@ -663,18 +668,19 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
           Consumer(
             builder: (context, ref, child) {
               final displayImage = ref.watch(displayImageProvider);
-              final activeBackgroundUrl =
-                  _currentChatBackgroundUrl ?? widget.chatBackgroundUrl;
-              return activeBackgroundUrl != null &&
-                      activeBackgroundUrl.isNotEmpty &&
-                      displayImage
+              final activeBackgroundUrl = sanitizeMediaUrl(
+                _currentChatBackgroundUrl ?? widget.chatBackgroundUrl,
+              );
+              final bgProvider = safeNetworkImageProvider(activeBackgroundUrl);
+              return bgProvider != null && displayImage
                   ? Container(
                       width: double.infinity,
                       height: double.infinity,
                       decoration: BoxDecoration(
                         image: DecorationImage(
-                          image: CachedNetworkImageProvider(activeBackgroundUrl),
+                          image: bgProvider,
                           fit: BoxFit.cover,
+                          onError: (_, __) {},
                         ),
                       ),
                     )

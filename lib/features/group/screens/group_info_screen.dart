@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
@@ -712,15 +713,19 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
               width: 1.5,
             ),
           ),
-          child: CircleAvatar(
-            radius: 20,
-            backgroundImage: subGroup.groupPic.isNotEmpty
-                ? NetworkImage(subGroup.groupPic)
-                : null,
-            backgroundColor: Colors.grey[850],
-            child: subGroup.groupPic.isEmpty
-                ? const Icon(Icons.person, color: Colors.white, size: 20)
-                : null,
+          child: Builder(
+            builder: (_) {
+              final bgImage = safeNetworkImageProvider(subGroup.groupPic);
+              return CircleAvatar(
+                radius: 20,
+                backgroundImage: bgImage,
+                onBackgroundImageError: bgImage != null ? (_, __) {} : null,
+                backgroundColor: Colors.grey[850],
+                child: bgImage == null
+                    ? const Icon(Icons.person, color: Colors.white, size: 20)
+                    : null,
+              );
+            },
           ),
         ),
         title: QueendomEmblemHelper.buildRichTitle(
@@ -1332,19 +1337,24 @@ class _GroupHeroHeader extends StatelessWidget {
                   badge: _buildProfileEmblemBadge(context),
                   child: Hero(
                     tag: 'group_$groupId',
-                    child: CircleAvatar(
-                      radius: 50,
-                      backgroundImage: groupPic.isNotEmpty
-                          ? NetworkImage(groupPic)
-                          : null,
-                      backgroundColor: Colors.grey[800],
-                      child: groupPic.isEmpty
-                          ? const Icon(
-                              Icons.group,
-                              color: Colors.white,
-                              size: 40,
-                            )
-                          : null,
+                    child: Builder(
+                      builder: (_) {
+                        final bgImage = safeNetworkImageProvider(groupPic);
+                        return CircleAvatar(
+                          radius: 50,
+                          backgroundImage: bgImage,
+                          onBackgroundImageError:
+                              bgImage != null ? (_, __) {} : null,
+                          backgroundColor: Colors.grey[800],
+                          child: bgImage == null
+                              ? const Icon(
+                                  Icons.group,
+                                  color: Colors.white,
+                                  size: 40,
+                                )
+                              : null,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -1999,19 +2009,24 @@ class _MembersTab extends StatelessWidget {
                 children: [
                   Stack(
                     children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundImage: profilePic.isNotEmpty
-                            ? NetworkImage(profilePic)
-                            : null,
-                        backgroundColor: Colors.grey[800],
-                        child: profilePic.isEmpty
-                            ? const Icon(
-                                Icons.person,
-                                color: Colors.white54,
-                                size: 22,
-                              )
-                            : null,
+                      Builder(
+                        builder: (_) {
+                          final bgImage = safeNetworkImageProvider(profilePic);
+                          return CircleAvatar(
+                            radius: 22,
+                            backgroundImage: bgImage,
+                            onBackgroundImageError:
+                                bgImage != null ? (_, __) {} : null,
+                            backgroundColor: Colors.grey[800],
+                            child: bgImage == null
+                                ? const Icon(
+                                    Icons.person,
+                                    color: Colors.white54,
+                                    size: 22,
+                                  )
+                                : null,
+                          );
+                        },
                       ),
                       if (isOnline)
                         Positioned(

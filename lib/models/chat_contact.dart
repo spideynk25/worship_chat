@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 class ChatContact {
@@ -66,13 +67,13 @@ class ChatContact {
 
     return ChatContact(
       name: map['name']?.toString() ?? 'User',
-      profilePic: map['profilePic']?.toString() ?? "",
+      profilePic: sanitizeMediaUrl(map['profilePic']?.toString()) ?? "",
       uid: rawUid,
       timeSent: parsedTime,
       lastMessage: map['lastMessage']?.toString() ?? "",
       fcmToken: map['fcmToken']?.toString() ?? "",
       unseenCount: map['unseenCount'] as bool? ?? false,
-      chatBackgroundUrl: map['chatBackgroundUrl']?.toString() ?? "",
+      chatBackgroundUrl: sanitizeMediaUrl(map['chatBackgroundUrl']?.toString()) ?? "",
     );
   }
 }

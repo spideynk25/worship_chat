@@ -1,4 +1,5 @@
 import 'package:hive/hive.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 part 'group_gallery_image.g.dart';
 
@@ -65,7 +66,7 @@ class GroupGalleryImage extends HiveObject {
   }
 
   factory GroupGalleryImage.fromMap(Map<String, dynamic> map) {
-    final url = map['imageUrl'] as String? ?? '';
+    final url = sanitizeMediaUrl(map['imageUrl']?.toString()) ?? '';
     final detectedIsVideo = url.contains('/video/upload') ||
         url.toLowerCase().endsWith('.mp4') ||
         url.toLowerCase().endsWith('.mov') ||

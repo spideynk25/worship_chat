@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
+import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/screens/one_to_one_chat_screen.dart';
 import 'package:worship_chat/models/chat_contact.dart';
@@ -78,12 +79,10 @@ class ContactList extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          leading: profileImage != null
-                              ? CircleAvatar(
-                                  radius: 30,
-                                  backgroundImage: NetworkImage(profileImage),
-                                )
-                              : CircleAvatar(child: Icon(Icons.person)),
+                          leading: UserAvatar(
+                            url: profileImage,
+                            radius: 30,
+                          ),
                           trailing: Column(
                             children: [
                               chatContactData.timeSent != null

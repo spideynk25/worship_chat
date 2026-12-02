@@ -458,6 +458,7 @@ class _RecentGalleryPhotosScreenState
                                     child: CachedNetworkImage(
                                       imageUrl: thumbUrl,
                                       fit: BoxFit.cover,
+                                      memCacheWidth: 400,
                                       placeholder: (_, __) => Container(
                                         color: const Color(0xFF1C1B29),
                                         child: Center(
@@ -548,6 +549,8 @@ class _RecentGalleryPhotosScreenState
                                             child: CachedNetworkImage(
                                               imageUrl: group.groupPic,
                                               fit: BoxFit.cover,
+                                              memCacheWidth: 96,
+                                              memCacheHeight: 96,
                                               errorWidget: (_, __, ___) =>
                                                   Container(
                                                 color: accent.withValues(

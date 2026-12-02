@@ -327,8 +327,14 @@ class GroupRepository {
       String currentUserFcmToken =
           await FirebaseMessaging.instance.getToken() ?? "";
 
+      final currentUserId = auth.currentUser?.uid;
+      if (currentUserId == null) {
+        log('❌ createGroup: no signed-in user');
+        return;
+      }
+
       Map<String, bool> unseenMessages = {};
-      for (var uid in [auth.currentUser!.uid, ...uids]) {
+      for (var uid in [currentUserId, ...uids]) {
         unseenMessages[uid] = false;
       }
 
@@ -338,12 +344,12 @@ class GroupRepository {
       ];
 
       model.GroupModel group = model.GroupModel(
-        senderId: auth.currentUser!.uid,
+        senderId: currentUserId,
         name: name,
         groupId: groupId,
         lastMessage: '',
         groupPic: groupProfileUrl ?? '',
-        membersUid: [auth.currentUser!.uid, ...uids],
+        membersUid: [currentUserId, ...uids],
         timeSent: DateTime.now(),
         fcmTokens: allFcmTokens,
         unseenMessages: unseenMessages,

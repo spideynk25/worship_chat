@@ -115,26 +115,27 @@ class _ConfirmStatusScreenState extends ConsumerState<ConfirmStatusScreen> {
     });
     _videoController?.pause();
 
+    final statusController = ref.read(statusControllerProvider);
     var userAsync = ref.read(userDataAuthProvider);
     if (userAsync.value == null) {
       for (int i = 0; i < 10; i++) {
         await Future.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
         userAsync = ref.read(userDataAuthProvider);
         if (userAsync.value != null) break;
       }
     }
 
+    if (!mounted) return;
     final user = userAsync.value;
     if (user == null) {
       setState(() => _isUploading = false);
       _videoController?.play();
-      if (mounted) {
-        AppSnackBar.error(context, "Could not load user data. Try again.");
-      }
+      AppSnackBar.error(context, "Could not load user data. Try again.");
       return;
     }
 
-    await ref.read(statusControllerProvider).uploadMultipleStatuses(
+    await statusController.uploadMultipleStatuses(
           userName: user.name ?? '',
           profilePic: user.profilePic ?? '',
           email: user.email ?? '',

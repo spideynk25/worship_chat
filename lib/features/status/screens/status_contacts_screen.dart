@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
+import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/status/controller/status_controller.dart';
 import 'package:worship_chat/features/status/screens/view_status_screen.dart';
 
@@ -34,8 +35,9 @@ class StatusContactsScreen extends ConsumerWidget {
               final latestStatus = userStatuses.last;
 
               return ListTile(
-                leading: CircleAvatar(
-                  backgroundImage: NetworkImage(latestStatus['profilePic']),
+                leading: UserAvatar(
+                  url: latestStatus['profilePic']?.toString(),
+                  radius: 20,
                 ),
                 title: Text(latestStatus['userName']),
                 subtitle: Text(

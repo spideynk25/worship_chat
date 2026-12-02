@@ -1,5 +1,4 @@
 import 'dart:developer';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -481,23 +480,29 @@ class _QueendomGroupListViewState extends State<_QueendomGroupListView>
                           width: 1.5,
                         ),
                       ),
-                      child: CircleAvatar(
-                        radius: 20,
-                        backgroundColor: const Color(0xFF221E36),
-                        backgroundImage: group.groupPic.isNotEmpty
-                            ? CachedNetworkImageProvider(group.groupPic)
-                            : null,
-                        child: group.groupPic.isEmpty
-                            ? Text(
-                                group.name.isNotEmpty
-                                    ? group.name[0].toUpperCase()
-                                    : '?',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              )
-                            : null,
+                      child: Builder(
+                        builder: (_) {
+                          final bgImage =
+                              safeNetworkImageProvider(group.groupPic);
+                          return CircleAvatar(
+                            radius: 20,
+                            backgroundColor: const Color(0xFF221E36),
+                            backgroundImage: bgImage,
+                            onBackgroundImageError:
+                                bgImage != null ? (_, __) {} : null,
+                            child: bgImage == null
+                                ? Text(
+                                    group.name.isNotEmpty
+                                        ? group.name[0].toUpperCase()
+                                        : '?',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  )
+                                : null,
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),

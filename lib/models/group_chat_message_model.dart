@@ -2,6 +2,7 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 part 'group_chat_message_model.g.dart';
 
@@ -9,38 +10,38 @@ part 'group_chat_message_model.g.dart';
 class GroupChatMessageModel {
   @HiveField(0)
   final String senderId;
-  
+
   @HiveField(1)
   final List<String> receiverIds;
-  
+
   @HiveField(2)
   final String groupId;
-  
+
   @HiveField(3)
   final String text;
-  
+
   @HiveField(4)
   final String messageType;
-  
+
   @HiveField(5)
   final DateTime timeSent;
-  
+
   @HiveField(6)
   final String messageId;
-  
+
   @HiveField(7)
   final bool? _isSeen;
   bool get isSeen => _isSeen ?? false;
-  
+
   @HiveField(8)
   String? fileMessageData;
-  
+
   @HiveField(9)
   final String repliedMessage;
-  
+
   @HiveField(10)
   final String repliedTo;
-  
+
   @HiveField(11)
   final String repliedMessageType;
 
@@ -98,14 +99,14 @@ class GroupChatMessageModel {
     bool? isPinned,
     this.pinnedAt,
     this.pinnedBy,
-  })  : _isSeen = isSeen ?? false,
-        _isDelivered = isDelivered ?? false,
-        _isSending = isSending ?? false,
-        reactions = reactions ?? const {},
-        _isEdited = isEdited ?? false,
-        _isDeleted = isDeleted ?? false,
-        _deletedFor = deletedFor ?? const [],
-        _isPinned = isPinned ?? false;
+  }) : _isSeen = isSeen ?? false,
+       _isDelivered = isDelivered ?? false,
+       _isSending = isSending ?? false,
+       reactions = reactions ?? const {},
+       _isEdited = isEdited ?? false,
+       _isDeleted = isDeleted ?? false,
+       _deletedFor = deletedFor ?? const [],
+       _isPinned = isPinned ?? false;
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
@@ -159,7 +160,8 @@ class GroupChatMessageModel {
 
     return GroupChatMessageModel(
       senderId: map['senderId']?.toString() ?? '',
-      receiverIds: (map['receiverIds'] as List<dynamic>?)
+      receiverIds:
+          (map['receiverIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
@@ -168,9 +170,12 @@ class GroupChatMessageModel {
       timeSent: parsedTime,
       messageId: map['messageId']?.toString() ?? '',
       isSeen: map['isSeen'] as bool? ?? false,
-      isDelivered: map['isDelivered'] as bool? ?? (map['isSeen'] as bool? ?? false),
+      isDelivered:
+          map['isDelivered'] as bool? ?? (map['isSeen'] as bool? ?? false),
       isSending: false,
-      fileMessageData: map['fileMessageData']?.toString(),
+      fileMessageData: sanitizeMessageMediaField(
+        map['fileMessageData']?.toString(),
+      ),
       repliedMessage: map['repliedMessage']?.toString() ?? '',
       repliedTo: map['repliedTo']?.toString() ?? '',
       repliedMessageType: map['repliedMessageType']?.toString() ?? 'text',
@@ -178,7 +183,8 @@ class GroupChatMessageModel {
       reactions: parsedReactions,
       isEdited: map['isEdited'] as bool? ?? false,
       isDeleted: map['isDeleted'] as bool? ?? false,
-      deletedFor: (map['deletedFor'] as List<dynamic>?)
+      deletedFor:
+          (map['deletedFor'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
@@ -237,4 +243,4 @@ class GroupChatMessageModel {
       pinnedBy: clearPin ? null : (pinnedBy ?? this.pinnedBy),
     );
   }
-}
+}

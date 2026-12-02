@@ -1,5 +1,6 @@
 // Complete GroupModel class with the hasUnseenForUser method
 
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 
 class GroupModel {
@@ -246,7 +247,7 @@ class GroupModel {
       name: map['name'] ?? '',
       groupId: map['groupId'] ?? '',
       lastMessage: map['lastMessage'] ?? '',
-      groupPic: map['groupPic'] ?? '',
+      groupPic: sanitizeMediaUrl(map['groupPic']?.toString()) ?? '',
       membersUid: map['membersUid'] != null
           ? List<String>.from(map['membersUid'])
           : [],
@@ -262,7 +263,7 @@ class GroupModel {
       priority: priorityVal,
       family: map['family'],
       position: map['position'],
-      chatBackgroundUrl: map['chatBackgroundUrl'],
+      chatBackgroundUrl: sanitizeMediaUrl(map['chatBackgroundUrl']?.toString()),
       wish: map['wish'],
       livingPlace: map['livingPlace'] as String?,
       galleryCount: (map['galleryCount'] as num?)?.toInt() ?? 0,

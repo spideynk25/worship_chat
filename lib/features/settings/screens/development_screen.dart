@@ -26,7 +26,11 @@ class _DevelopmentScreenState extends State<DevelopmentScreen> {
   @override
   void initState() {
     super.initState();
-    DiagnosticsService.instance.initialize();
+    DiagnosticsService.instance.initialize().then((_) {
+      if (mounted) {
+        DiagnosticsService.instance.syncPendingReports();
+      }
+    });
   }
 
   Future<void> _syncCloud() async {

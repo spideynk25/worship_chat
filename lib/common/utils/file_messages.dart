@@ -2,6 +2,7 @@ import 'dart:developer';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 final Dio _uploadDio = Dio(
   BaseOptions(
@@ -78,8 +79,12 @@ Future<String?> uploadVideoToCloudinary(
       );
       log("Upload response $response");
       if (response.statusCode == 200) {
-        log("Media URL: ${response.data["secure_url"]}");
-        return response.data["secure_url"];
+        final raw = response.data["secure_url"] as String? ??
+            response.data["url"] as String? ??
+            '';
+        final cleanUrl = sanitizeMediaUrl(raw) ?? raw;
+        log("Media URL: $cleanUrl");
+        return cleanUrl;
       } else {
         throw Exception('Failed to upload: ${response.data}');
       }

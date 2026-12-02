@@ -122,6 +122,15 @@ void main() {
       }
       expect(DiagnosticsService.instance.reportsNotifier.value, isEmpty);
 
+      // Idle vsync wakeup gap (tiny build+raster work) -> should NOT spam freeze
+      DiagnosticsService.instance.processFrameSample(
+        buildMs: 0.3,
+        rasterMs: 4.0,
+        totalMs: 207.1,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(DiagnosticsService.instance.reportsNotifier.value, isEmpty);
+
       // Frozen 160ms frame -> creates a Performance report
       DiagnosticsService.instance.processFrameSample(
         buildMs: 110.0,
@@ -385,6 +394,64 @@ void main() {
 
       expect(clearAllCalls, 1);
       expect(DiagnosticsService.instance.reportsNotifier.value, isEmpty);
+    });
+
+    test('syncPendingReports prunes synced local reports cleared from backend while preserving offline queue', () async {
+      final cloud = <DiagnosticReport>[];
+      var fetcherShouldFail = false;
+
+      DiagnosticsService.instance.configureForTests(
+        remoteUploader: (report) async {
+          if (report.title == 'Offline Error') {
+            throw Exception('offline');
+          }
+          cloud.add(report.copyWith(isSynced: true));
+        },
+        remoteFetcher: () async {
+          if (fetcherShouldFail) throw Exception('network timeout');
+          return List<DiagnosticReport>.from(cloud);
+        },
+      );
+      await DiagnosticsService.instance.initialize();
+
+      final syncedReport = await DiagnosticsService.instance.recordReport(
+        kind: DiagnosticReportKind.crash,
+        title: 'Synced Crash',
+        message: 'Old crash',
+        allowDuplicateImmediate: true,
+      );
+      final offlineReport = await DiagnosticsService.instance.recordReport(
+        kind: DiagnosticReportKind.error,
+        title: 'Offline Error',
+        message: 'Queued locally',
+        allowDuplicateImmediate: true,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(DiagnosticsService.instance.reportsNotifier.value.length, 2);
+
+      // When backend fetch fails (offline), existing synced local reports are kept
+      fetcherShouldFail = true;
+      await DiagnosticsService.instance.syncPendingReports();
+      expect(DiagnosticsService.instance.reportsNotifier.value.length, 2);
+
+      // Clear backend and sync cleanly -> synced report is removed, offline kept
+      fetcherShouldFail = false;
+      cloud.clear();
+      await DiagnosticsService.instance.syncPendingReports();
+
+      final remainingIds =
+          DiagnosticsService.instance.reportsNotifier.value.map((r) => r.id).toList();
+      expect(remainingIds, isNot(contains(syncedReport!.id)));
+      expect(remainingIds, contains(offlineReport!.id));
+
+      // Re-init from SharedPreferences confirms cleared state persisted
+      DiagnosticsService.instance.resetForTests();
+      await DiagnosticsService.instance.initialize();
+      final reloadedIds =
+          DiagnosticsService.instance.reportsNotifier.value.map((r) => r.id).toList();
+      expect(reloadedIds, isNot(contains(syncedReport.id)));
+      expect(reloadedIds, contains(offlineReport.id));
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 class Event {
   final String id;
@@ -95,7 +96,7 @@ class Event {
       isRecurring: data['isRecurring'] as bool? ?? false,
       connectedGroupId: data['connectedGroupId'] as String?,
       connectedGroupName: data['connectedGroupName'] as String?,
-      connectedGroupPic: data['connectedGroupPic'] as String?,
+      connectedGroupPic: sanitizeMediaUrl(data['connectedGroupPic']?.toString()),
       connectedQueendom: data['connectedQueendom'] as String?,
     );
   }

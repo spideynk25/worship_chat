@@ -78,14 +78,16 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    final user = FirebaseAuth.instance.currentUser!;
-    _currentUserUid = user.uid;
-    _currentUserName = user.displayName ?? 'Unknown';
+    final user = FirebaseAuth.instance.currentUser;
+    _currentUserUid = user?.uid ?? '';
+    _currentUserName = user?.displayName ?? 'Unknown';
 
     // Prefer Hive profile pic (most up-to-date)
     _currentUserProfilePic =
-        Hive.box<UserModel>('userBox').get('currentUser')?.profilePic ??
-        user.photoURL ??
+        (Hive.isBoxOpen('userBox')
+            ? Hive.box<UserModel>('userBox').get('currentUser')?.profilePic
+            : null) ??
+        user?.photoURL ??
         '';
 
     _currentIndex = widget.initialIndex;
@@ -98,6 +100,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
 
     // Pause when reply field gains focus, resume on unfocus
     _replyFocusNode.addListener(() {
+      if (!mounted) return;
       if (_replyFocusNode.hasFocus) {
         _pauseAll();
       } else {

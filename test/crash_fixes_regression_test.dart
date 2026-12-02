@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/widgets/one_to_one_bottom_chat_field_widget.dart';
@@ -16,8 +18,13 @@ import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/group_bottom_chat_field_widget.dart';
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
+import 'package:worship_chat/models/bookmark_model.dart';
+import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
+import 'package:worship_chat/models/group_chat_message_model.dart';
+import 'package:worship_chat/models/group_gallery_image.dart';
+import 'package:worship_chat/models/one_to_one_message_model.dart';
 import 'package:worship_chat/models/user_model.dart';
 
 class _FakeAuthController implements AuthController {
@@ -365,6 +372,99 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
       observer.didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Media URL sanitization & image provider safety', () {
+    test('sanitizeMediaUrl upgrades legacy http:// Cloudinary URLs to https://', () {
+      expect(
+        sanitizeMediaUrl(
+          '  http://res.cloudinary.com/djr22nlx9/image/upload/v1760522323/public/cropped_1760522317990_uefspg.jpg  ',
+        ),
+        'https://res.cloudinary.com/djr22nlx9/image/upload/v1760522323/public/cropped_1760522317990_uefspg.jpg',
+      );
+      expect(sanitizeMediaUrl('http://localhost:8080/img.png'),
+          'http://localhost:8080/img.png');
+      expect(sanitizeMediaUrl('http://192.168.1.5/img.png'),
+          'http://192.168.1.5/img.png');
+      expect(sanitizeMediaUrl('   '), isNull);
+      expect(sanitizeMediaUrl('null'), isNull);
+      expect(
+        sanitizeMessageMediaField('{"lat":12.9,"lng":77.6}'),
+        '{"lat":12.9,"lng":77.6}',
+      );
+    });
+
+    test('Models automatically normalize legacy http:// Cloudinary URLs on parse', () {
+      final group = GroupModel.fromMap({
+        'groupId': 'g1',
+        'name': 'Pooja',
+        'groupPic': 'http://res.cloudinary.com/debeuo9x0/image/upload/v1/a.jpg',
+        'chatBackgroundUrl':
+            'http://res.cloudinary.com/debeuo9x0/image/upload/v1/bg.jpg',
+      });
+      expect(group.groupPic, startsWith('https://'));
+      expect(group.chatBackgroundUrl, startsWith('https://'));
+
+      final galleryImg = GroupGalleryImage.fromMap({
+        'imageId': 'i1',
+        'groupId': 'g1',
+        'imageUrl': 'http://res.cloudinary.com/djr22nlx9/image/upload/v1/g.jpg',
+      });
+      expect(galleryImg.imageUrl, startsWith('https://'));
+
+      final bookmark = BookmarkModel.fromMap({
+        'bookmarkId': 'b1',
+        'imageUrl': 'http://res.cloudinary.com/djr22nlx9/image/upload/v1/b.jpg',
+        'userProfilePic':
+            'http://res.cloudinary.com/djr22nlx9/image/upload/v1/u.jpg',
+      });
+      expect(bookmark.imageUrl, startsWith('https://'));
+      expect(bookmark.userProfilePic, startsWith('https://'));
+
+      final contact = ChatContact.fromMap({
+        'uid': 'c1',
+        'name': 'User',
+        'profilePic':
+            'http://res.cloudinary.com/djr22nlx9/image/upload/v1/p.jpg',
+        'chatBackgroundUrl':
+            'http://res.cloudinary.com/djr22nlx9/image/upload/v1/bg2.jpg',
+      });
+      expect(contact.profilePic, startsWith('https://'));
+      expect(contact.chatBackgroundUrl, startsWith('https://'));
+
+      final msg1 = OneToOneMessageModel.fromMap({
+        'messageId': 'm1',
+        'messageType': 'image',
+        'fileMessageData':
+            'http://res.cloudinary.com/debeuo9x0/image/upload/v1/m.jpg',
+      });
+      expect(msg1.fileMessageData, startsWith('https://'));
+
+      final msg2 = GroupChatMessageModel.fromMap({
+        'messageId': 'm2',
+        'messageType': 'image',
+        'fileMessageData':
+            'http://res.cloudinary.com/debeuo9x0/image/upload/v1/m2.jpg',
+      });
+      expect(msg2.fileMessageData, startsWith('https://'));
+    });
+
+    testWidgets('SafeNetworkCircleAvatar renders cleanly with empty or null URLs',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SafeNetworkCircleAvatar(
+              imageUrl: '',
+              radius: 20,
+              fallbackChild: Icon(Icons.group),
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(Icons.group), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

@@ -41,14 +41,15 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
   }
 
   static ImageProvider? getImageProvider(String? path) {
-    if (path == null || path.isEmpty) return null;
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      return CachedNetworkImageProvider(path);
+    if (path == null || path.trim().isEmpty) return null;
+    final clean = sanitizeMediaUrl(path) ?? path.trim();
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return CachedNetworkImageProvider(clean);
     }
-    if (path.startsWith('assets/')) {
-      return AssetImage(path);
+    if (clean.startsWith('assets/')) {
+      return AssetImage(clean);
     }
-    return FileImage(File(path));
+    return FileImage(File(clean));
   }
 
   static void showAllCelebrantsSheet(
@@ -238,6 +239,8 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                     radius: 36,
                     backgroundColor: const Color(0xFF261D36),
                     backgroundImage: imageProvider,
+                    onBackgroundImageError:
+                        imageProvider != null ? (_, __) {} : null,
                     child: imageProvider == null
                         ? const Icon(Icons.person, color: Colors.white, size: 36)
                         : null,

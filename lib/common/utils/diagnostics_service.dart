@@ -267,7 +267,8 @@ class DiagnosticsService {
 
   static const String storagePrefKey = 'diagnostics_reports_v1';
   static const String firestoreCollection = 'diagnostics_reports';
-  static const int maxStoredReports = 120;
+  static const int maxStoredReports = 80;
+  static const int maxStoredStackLength = 6000;
   static const Duration duplicateCooldown = Duration(seconds: 5);
   static const Duration performanceReportCooldown = Duration(minutes: 2);
   static const double slowFrameThresholdMs = 32.0;
@@ -464,8 +465,10 @@ class DiagnosticsService {
       _worstFrameMs = totalMs;
     }
 
+    final effectiveWorkMs = buildMs + rasterMs;
     final isSlow = totalMs > slowFrameThresholdMs;
-    final isFrozen = totalMs >= frozenFrameThresholdMs;
+    final isFrozen =
+        totalMs >= frozenFrameThresholdMs && effectiveWorkMs >= 80.0;
     if (isSlow) _slowFrames++;
     if (isFrozen) _frozenFrames++;
 
@@ -687,12 +690,18 @@ class DiagnosticsService {
         }
       } catch (_) {}
 
+      final trimmedStack = stackTrace?.trim();
+      final storedStack = (trimmedStack != null &&
+              trimmedStack.length > maxStoredStackLength)
+          ? '${trimmedStack.substring(0, maxStoredStackLength)}\n... (truncated)'
+          : stackTrace;
+
       final report = DiagnosticReport(
         id: const Uuid().v4(),
         kind: kind,
         title: title.trim().isEmpty ? kind.label : title.trim(),
         message: message.trim(),
-        stackTrace: stackTrace,
+        stackTrace: storedStack,
         timestamp: now,
         appVersion: _cachedAppVersion,
         platform: '$_platformName${AppCapabilities.current.isTablet ? ' (tablet)' : ''}',
@@ -745,7 +754,7 @@ class DiagnosticsService {
       }
 
       final remoteList =
-          pullRemote ? await _tryFetchRemoteReports() : const <DiagnosticReport>[];
+          pullRemote ? await _tryFetchRemoteReports() : null;
 
       // Re-read reportsNotifier after awaits so concurrent recordReport() calls
       // made during network I/O are preserved cleanly.
@@ -755,17 +764,45 @@ class DiagnosticsService {
       };
 
       bool changed = newlySyncedIds.isNotEmpty;
-      for (final remote in remoteList) {
-        final local = latestById[remote.id];
-        if (local == null) {
-          latestById[remote.id] = remote.copyWith(isSynced: true);
+      if (remoteList != null) {
+        final remoteIds = <String>{for (final r in remoteList) r.id};
+        final oldestRemoteTimestamp = remoteList.isEmpty
+            ? null
+            : remoteList
+                .map((r) => r.timestamp)
+                .reduce((a, b) => a.isBefore(b) ? a : b);
+
+        final prunedIds = <String>[];
+        for (final entry in latestById.entries) {
+          final local = entry.value;
+          if (!local.isSynced || newlySyncedIds.contains(local.id)) continue;
+          if (remoteList.isEmpty) {
+            prunedIds.add(entry.key);
+          } else if (remoteList.length < 50 && !remoteIds.contains(local.id)) {
+            prunedIds.add(entry.key);
+          } else if (oldestRemoteTimestamp != null &&
+              !local.timestamp.isBefore(oldestRemoteTimestamp) &&
+              !remoteIds.contains(local.id)) {
+            prunedIds.add(entry.key);
+          }
+        }
+        for (final id in prunedIds) {
+          latestById.remove(id);
           changed = true;
-        } else if (!local.isResolved && remote.isResolved) {
-          latestById[remote.id] = local.copyWith(
-            isResolved: true,
-            isSynced: true,
-          );
-          changed = true;
+        }
+
+        for (final remote in remoteList) {
+          final local = latestById[remote.id];
+          if (local == null) {
+            latestById[remote.id] = remote.copyWith(isSynced: true);
+            changed = true;
+          } else if (!local.isResolved && remote.isResolved) {
+            latestById[remote.id] = local.copyWith(
+              isResolved: true,
+              isSynced: true,
+            );
+            changed = true;
+          }
         }
       }
 
@@ -887,15 +924,15 @@ class DiagnosticsService {
     }
   }
 
-  Future<List<DiagnosticReport>> _tryFetchRemoteReports() async {
+  Future<List<DiagnosticReport>?> _tryFetchRemoteReports() async {
     if (_remoteFetcherOverride != null) {
       try {
         return await _remoteFetcherOverride!();
       } catch (_) {
-        return const [];
+        return null;
       }
     }
-    if (Firebase.apps.isEmpty) return const [];
+    if (Firebase.apps.isEmpty) return null;
     try {
       final snap = await FirebaseFirestore.instance
           .collection(firestoreCollection)
@@ -907,7 +944,7 @@ class DiagnosticsService {
           .map((d) => DiagnosticReport.fromMap(d.data()))
           .toList(growable: false);
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 

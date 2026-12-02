@@ -315,7 +315,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(
-        DiagnosticsService.instance.syncPendingReports(pullRemote: false),
+        DiagnosticsService.instance.syncPendingReports(),
       );
       if (AppCapabilities.current.notificationsEnabled &&
           AppCapabilities.current.chatEnabled) {

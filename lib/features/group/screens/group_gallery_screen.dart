@@ -65,6 +65,8 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   late TabController _tabController;
   late final AnimationController _fabAnimController;
   late final Animation<double> _fabScaleAnim;
+  GroupGalleryController? _lastGalleryController;
+  Stream<List<GroupGalleryImage>>? _galleryStream;
 
   Color get _accent {
     final hsl = HSLColor.fromColor(widget.accentColor);
@@ -222,24 +224,23 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
   Future<void> _startUpload(List<File> files) async {
     if (files.isEmpty) return;
+    final galleryController = ref.read(groupGalleryControllerProvider);
     final userData = await ref.read(userDataAuthProvider.future);
-    if (userData == null) return;
+    if (!mounted || userData == null) return;
 
     _isUploadingNotifier.value = true;
     _uploadedCountNotifier.value = 0;
     _totalToUploadNotifier.value = files.length;
 
-    final count = await ref
-        .read(groupGalleryControllerProvider)
-        .uploadImages(
-          groupId: widget.groupId,
-          imageFiles: files,
-          uploaderName: userData.name ?? 'Unknown',
-          caption: null,
-          onProgress: (uploaded, total) {
-            _uploadedCountNotifier.value = uploaded;
-          },
-        );
+    final count = await galleryController.uploadImages(
+      groupId: widget.groupId,
+      imageFiles: files,
+      uploaderName: userData.name ?? 'Unknown',
+      caption: null,
+      onProgress: (uploaded, total) {
+        _uploadedCountNotifier.value = uploaded;
+      },
+    );
 
     if (mounted) {
       _isUploadingNotifier.value = false;
@@ -275,24 +276,23 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
   Future<void> _startVideoUpload(List<File> files) async {
     if (files.isEmpty) return;
+    final galleryController = ref.read(groupGalleryControllerProvider);
     final userData = await ref.read(userDataAuthProvider.future);
-    if (userData == null) return;
+    if (!mounted || userData == null) return;
 
     _isUploadingNotifier.value = true;
     _uploadedCountNotifier.value = 0;
     _totalToUploadNotifier.value = files.length;
 
-    final count = await ref
-        .read(groupGalleryControllerProvider)
-        .uploadVideos(
-          groupId: widget.groupId,
-          videoFiles: files,
-          uploaderName: userData.name ?? 'Unknown',
-          caption: null,
-          onProgress: (uploaded, total) {
-            _uploadedCountNotifier.value = uploaded;
-          },
-        );
+    final count = await galleryController.uploadVideos(
+      groupId: widget.groupId,
+      videoFiles: files,
+      uploaderName: userData.name ?? 'Unknown',
+      caption: null,
+      onProgress: (uploaded, total) {
+        _uploadedCountNotifier.value = uploaded;
+      },
+    );
 
     if (mounted) {
       _isUploadingNotifier.value = false;
@@ -412,10 +412,15 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
     } catch (_) {}
 
+    final galleryController = ref.watch(groupGalleryControllerProvider);
+    if (_galleryStream == null || !identical(_lastGalleryController, galleryController)) {
+      _lastGalleryController = galleryController;
+      _galleryStream =
+          galleryController.getGalleryStream(widget.groupId).asBroadcastStream();
+    }
+
     return StreamBuilder<List<GroupGalleryImage>>(
-      stream: ref
-          .watch(groupGalleryControllerProvider)
-          .getGalleryStream(widget.groupId),
+      stream: _galleryStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
@@ -990,18 +995,17 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
   }
 
   Future<void> _toggleBookmark() async {
+    final bookmarkController = ref.read(bookmarkControllerProvider);
     final userData = await ref.read(userDataAuthProvider.future);
-    if (userData == null) return;
+    if (!mounted || userData == null) return;
     final img = widget.images[_index];
-    final result = await ref
-        .read(bookmarkControllerProvider)
-        .toggleBookmarkWithResult(
-          imageUrl: img.imageUrl,
-          groupId: widget.groupId,
-          groupName: widget.groupName,
-          userName: userData.name ?? 'Unknown',
-          userProfilePic: userData.profilePic ?? '',
-        );
+    final result = await bookmarkController.toggleBookmarkWithResult(
+      imageUrl: img.imageUrl,
+      groupId: widget.groupId,
+      groupName: widget.groupName,
+      userName: userData.name ?? 'Unknown',
+      userProfilePic: userData.profilePic ?? '',
+    );
 
     if (!mounted) return;
 
@@ -2008,6 +2012,7 @@ class _GalleryGrid extends ConsumerWidget {
                         CachedNetworkImage(
                           imageUrl: img.imageUrl,
                           fit: BoxFit.cover,
+                          memCacheWidth: 400,
                           errorWidget: (context, url, error) => Container(
                             color: Colors.grey[900],
                             child: Center(

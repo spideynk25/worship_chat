@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:math' hide log;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -770,6 +769,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       displayImageBox = Hive.box('displayImage');
     }
     final displayImage = displayImageBox.get('displayImage') ?? true;
+    if (!mounted) return;
     ref.read(displayImageProvider.notifier).state = displayImage;
   }
 
@@ -878,6 +878,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       }
 
       if (imageUrl != null) {
+        if (!mounted) return;
         setState(() {
           _currentChatBackgroundUrl = imageUrl;
         });
@@ -891,9 +892,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
               ? Hive.box('displayImage')
               : await Hive.openBox('displayImage');
           await displayImageBox.put('displayImage', true);
+          if (!mounted) return;
           ref.read(displayImageProvider.notifier).state = true;
         }
 
+        if (!mounted) return;
         await ref
             .read(groupControllerProvider)
             .updateChatBackground(widget.groupId, imageUrl);
@@ -922,8 +925,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     } else {
       displayImageBox = Hive.box('displayImage');
     }
+    if (!mounted) return;
     final currentDisplayImage = ref.read(displayImageProvider);
     await displayImageBox.put('displayImage', !currentDisplayImage);
+    if (!mounted) return;
     ref.read(displayImageProvider.notifier).state = !currentDisplayImage;
   }
 
@@ -995,18 +1000,24 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               ),
                               badgeBottomOffset: 0,
                               badgeRightOffset: 0,
-                              child: CircleAvatar(
-                                radius: 21,
-                                backgroundImage:
-                                    pic.isNotEmpty ? NetworkImage(pic) : null,
-                                backgroundColor: Colors.grey[850],
-                                child: pic.isEmpty
-                                    ? const Icon(
-                                        Icons.group,
-                                        color: Colors.white,
-                                        size: 21,
-                                      )
-                                    : null,
+                              child: Builder(
+                                builder: (_) {
+                                  final bgImage = safeNetworkImageProvider(pic);
+                                  return CircleAvatar(
+                                    radius: 21,
+                                    backgroundImage: bgImage,
+                                    onBackgroundImageError:
+                                        bgImage != null ? (_, __) {} : null,
+                                    backgroundColor: Colors.grey[850],
+                                    child: bgImage == null
+                                        ? const Icon(
+                                            Icons.group,
+                                            color: Colors.white,
+                                            size: 21,
+                                          )
+                                        : null,
+                                  );
+                                },
                               ),
                             ),
                           );
@@ -1502,22 +1513,24 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   prefs.setString('group_bg_${widget.groupId}', streamBg);
                 }).catchError((_) {});
               }
-              final effectiveBg = (streamBg != null && streamBg.isNotEmpty)
-                  ? streamBg
-                  : (_currentChatBackgroundUrl ?? widget.chatBackgroundUrl);
+              final effectiveBg = sanitizeMediaUrl(
+                (streamBg != null && streamBg.isNotEmpty)
+                    ? streamBg
+                    : (_currentChatBackgroundUrl ?? widget.chatBackgroundUrl),
+              );
               return Consumer(
                 builder: (context, ref, child) {
                   final displayImage = ref.watch(displayImageProvider);
-                  return effectiveBg != null &&
-                          effectiveBg.isNotEmpty &&
-                          displayImage
+                  final bgProvider = safeNetworkImageProvider(effectiveBg);
+                  return bgProvider != null && displayImage
                       ? Container(
                           width: double.infinity,
                           height: double.infinity,
                           decoration: BoxDecoration(
                             image: DecorationImage(
-                              image: CachedNetworkImageProvider(effectiveBg),
+                              image: bgProvider,
                               fit: BoxFit.cover,
+                              onError: (_, __) {},
                             ),
                           ),
                         )

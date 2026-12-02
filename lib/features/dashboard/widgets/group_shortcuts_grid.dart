@@ -46,6 +46,8 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
   bool _hasLoadedFromStorage = false;
   bool _isSyncingCloud = true;
   StreamSubscription<DocumentSnapshot>? _firestoreSubscription;
+  GroupController? _lastGroupController;
+  Stream<List<GroupModel>>? _mergedStream;
 
   String get _effectiveUid {
     if (widget.currentUserId.trim().isNotEmpty) {
@@ -414,15 +416,19 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
     final cachedGroups = [...cachedPooja, ...cachedRashmika];
 
     // Merge both queendom streams — excludes queendom:None (chat/suggestion groups)
-    final mergedStream = Rx.combineLatest2<List<GroupModel>, List<GroupModel>, List<GroupModel>>(
-      controller.getQueenPoojaStream(),
-      controller.getQueenRashmikaStream(),
-      (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
-    );
+    if (_mergedStream == null || !identical(_lastGroupController, controller)) {
+      _lastGroupController = controller;
+      _mergedStream = Rx.combineLatest2<List<GroupModel>, List<GroupModel>,
+          List<GroupModel>>(
+        controller.getQueenPoojaStream(),
+        controller.getQueenRashmikaStream(),
+        (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
+      ).asBroadcastStream();
+    }
 
     return StreamBuilder<List<GroupModel>>(
       initialData: cachedGroups.isNotEmpty ? cachedGroups : null,
-      stream: mergedStream,
+      stream: _mergedStream,
       builder: (context, snapshot) {
         final allGroups = snapshot.data ?? cachedGroups;
 
@@ -764,6 +770,8 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
                 ? CachedNetworkImage(
                     imageUrl: group.groupPic,
                     fit: BoxFit.cover,
+                    memCacheWidth: 240,
+                    memCacheHeight: 240,
                     placeholder: (_, __) => Container(
                       color: const Color(0xFF1F1F2E),
                       child: Center(
@@ -1161,6 +1169,8 @@ class _ManageShortcutsSheetState extends State<_ManageShortcutsSheet> {
                                         width: 44,
                                         height: 44,
                                         fit: BoxFit.cover,
+                                        memCacheWidth: 144,
+                                        memCacheHeight: 144,
                                         errorWidget: (_, __, ___) =>
                                             _buildGroupPlaceholder(),
                                       )

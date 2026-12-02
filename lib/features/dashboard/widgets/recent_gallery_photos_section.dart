@@ -54,6 +54,8 @@ class RecentGalleryPhotosSectionState
   bool _hasFetchedOnce = false;
   String _lastGallerySignature = '';
   List<GroupModel> _latestGroups = const [];
+  GroupController? _lastGroupController;
+  Stream<List<GroupModel>>? _mergedStream;
 
   String get _effectiveUid {
     if (widget.currentUserId.trim().isNotEmpty) {
@@ -246,16 +248,19 @@ class RecentGalleryPhotosSectionState
     final cachedRashmika = controller.getCachedGroups('groups_rashmika');
     final cachedGroups = [...cachedPooja, ...cachedRashmika];
 
-    final mergedStream =
-        Rx.combineLatest2<List<GroupModel>, List<GroupModel>, List<GroupModel>>(
-      controller.getQueenPoojaStream(),
-      controller.getQueenRashmikaStream(),
-      (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
-    );
+    if (_mergedStream == null || !identical(_lastGroupController, controller)) {
+      _lastGroupController = controller;
+      _mergedStream = Rx.combineLatest2<List<GroupModel>, List<GroupModel>,
+          List<GroupModel>>(
+        controller.getQueenPoojaStream(),
+        controller.getQueenRashmikaStream(),
+        (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
+      ).asBroadcastStream();
+    }
 
     return StreamBuilder<List<GroupModel>>(
       initialData: cachedGroups.isNotEmpty ? cachedGroups : null,
-      stream: mergedStream,
+      stream: _mergedStream,
       builder: (context, snapshot) {
         final groups = snapshot.data ?? cachedGroups;
         if (groups.isEmpty) {
@@ -592,6 +597,7 @@ class RecentGalleryPhotosSectionState
                       child: CachedNetworkImage(
                         imageUrl: thumbUrl,
                         fit: BoxFit.cover,
+                        memCacheWidth: 320,
                         placeholder: (_, __) => Container(
                           color: const Color(0xFF1F1F2E),
                           child: Center(
@@ -667,6 +673,8 @@ class RecentGalleryPhotosSectionState
                               child: CachedNetworkImage(
                                 imageUrl: group.groupPic,
                                 fit: BoxFit.cover,
+                                memCacheWidth: 96,
+                                memCacheHeight: 96,
                                 errorWidget: (_, __, ___) => Container(
                                   color: accent.withValues(alpha: 0.3),
                                 ),

@@ -73,9 +73,11 @@ class ChatRepository {
             final timestamp = (data['timestamp'] as Timestamp?)?.toDate();
             final typingTo = data['typingTo'] ?? '';
 
+            final currentUid = auth.currentUser?.uid;
             if (timestamp != null &&
                 isTyping &&
-                typingTo == auth.currentUser!.uid) {
+                currentUid != null &&
+                typingTo == currentUid) {
               final difference = DateTime.now().difference(timestamp);
               return difference.inSeconds < 5;
             }

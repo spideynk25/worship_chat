@@ -1,3 +1,5 @@
+import 'package:worship_chat/common/utils/utils.dart';
+
 class BookmarkModel {
   final String bookmarkId;
   final String userId;
@@ -34,8 +36,8 @@ class BookmarkModel {
         bookmarkId: map['bookmarkId'] ?? '',
         userId: map['userId'] ?? '',
         userName: map['userName'] ?? '',
-        userProfilePic: map['userProfilePic'] ?? '',
-        imageUrl: map['imageUrl'] ?? '',
+        userProfilePic: sanitizeMediaUrl(map['userProfilePic']?.toString()) ?? '',
+        imageUrl: sanitizeMediaUrl(map['imageUrl']?.toString()) ?? '',
         groupId: map['groupId'] ?? '',
         groupName: map['groupName'] ?? '',
         bookmarkedAt: DateTime.fromMillisecondsSinceEpoch(

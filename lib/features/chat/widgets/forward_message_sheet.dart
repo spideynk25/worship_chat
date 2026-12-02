@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -22,10 +24,11 @@ String _extractCleanMediaUrl(String? raw) {
   try {
     final decoded = jsonDecode(raw);
     if (decoded is Map && decoded.containsKey('url')) {
-      return decoded['url']?.toString() ?? '';
+      final url = decoded['url']?.toString() ?? '';
+      return sanitizeMediaUrl(url) ?? url;
     }
   } catch (_) {}
-  return raw;
+  return sanitizeMediaUrl(raw) ?? raw;
 }
 
 /// Represents the message payload to be forwarded.
@@ -662,12 +665,14 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
                 if (first.isImage && firstMediaUrl.isNotEmpty)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      firstMediaUrl,
+                    child: CachedNetworkImage(
+                      imageUrl: firstMediaUrl,
                       width: 42,
                       height: 42,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      memCacheWidth: 128,
+                      memCacheHeight: 128,
+                      errorWidget: (_, __, ___) => Container(
                         width: 42,
                         height: 42,
                         color: tabColor.withValues(alpha: 0.2),
@@ -775,12 +780,14 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
           if (payload.isImage && mediaUrl.isNotEmpty)
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                mediaUrl,
+              child: CachedNetworkImage(
+                imageUrl: mediaUrl,
                 width: 38,
                 height: 38,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
+                memCacheWidth: 128,
+                memCacheHeight: 128,
+                errorWidget: (_, __, ___) => Container(
                   width: 38,
                   height: 38,
                   color: tabColor.withValues(alpha: 0.2),

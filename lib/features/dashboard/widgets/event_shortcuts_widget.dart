@@ -361,30 +361,35 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                                 )
                               : Row(
                                   children: [
-                                    CircleAvatar(
-                                      radius: 14,
-                                      backgroundColor: const Color(0xFF221E36),
-                                      backgroundImage: selectedQueendomGroup!
-                                              .groupPic.isNotEmpty
-                                          ? CachedNetworkImageProvider(
-                                              selectedQueendomGroup!.groupPic)
-                                          : null,
-                                      child: selectedQueendomGroup!
-                                              .groupPic.isEmpty
-                                          ? Text(
-                                              selectedQueendomGroup!
-                                                      .name.isNotEmpty
-                                                  ? selectedQueendomGroup!
-                                                      .name[0]
-                                                      .toUpperCase()
-                                                  : '?',
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            )
-                                          : null,
+                                    Builder(
+                                      builder: (_) {
+                                        final bgImage = safeNetworkImageProvider(
+                                          selectedQueendomGroup!.groupPic,
+                                        );
+                                        return CircleAvatar(
+                                          radius: 14,
+                                          backgroundColor:
+                                              const Color(0xFF221E36),
+                                          backgroundImage: bgImage,
+                                          onBackgroundImageError:
+                                              bgImage != null ? (_, __) {} : null,
+                                          child: bgImage == null
+                                              ? Text(
+                                                  selectedQueendomGroup!
+                                                          .name.isNotEmpty
+                                                      ? selectedQueendomGroup!
+                                                          .name[0]
+                                                          .toUpperCase()
+                                                      : '?',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                )
+                                              : null,
+                                        );
+                                      },
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(

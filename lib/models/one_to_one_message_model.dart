@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive/hive.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 part 'one_to_one_message_model.g.dart';
 
@@ -92,14 +93,14 @@ class OneToOneMessageModel {
     bool? isPinned,
     this.pinnedAt,
     this.pinnedBy,
-  })  : _isSeen = isSeen ?? false,
-        _isDelivered = isDelivered ?? false,
-        _isSending = isSending ?? false,
-        reactions = reactions ?? const {},
-        _isEdited = isEdited ?? false,
-        _isDeleted = isDeleted ?? false,
-        _deletedFor = deletedFor ?? const [],
-        _isPinned = isPinned ?? false;
+  }) : _isSeen = isSeen ?? false,
+       _isDelivered = isDelivered ?? false,
+       _isSending = isSending ?? false,
+       reactions = reactions ?? const {},
+       _isEdited = isEdited ?? false,
+       _isDeleted = isDeleted ?? false,
+       _deletedFor = deletedFor ?? const [],
+       _isPinned = isPinned ?? false;
 
   OneToOneMessageModel copyWith({
     String? senderId,
@@ -205,16 +206,20 @@ class OneToOneMessageModel {
       timeSent: parsedTime,
       messageId: map['messageId']?.toString() ?? '',
       isSeen: map['isSeen'] as bool? ?? false,
-      isDelivered: map['isDelivered'] as bool? ?? (map['isSeen'] as bool? ?? false),
+      isDelivered:
+          map['isDelivered'] as bool? ?? (map['isSeen'] as bool? ?? false),
       isSending: false,
-      fileMessageData: map['fileMessageData']?.toString(),
+      fileMessageData: sanitizeMessageMediaField(
+        map['fileMessageData']?.toString(),
+      ),
       repliedMessage: map['repliedMessage']?.toString() ?? '',
       repliedTo: map['repliedTo']?.toString() ?? '',
       repliedMessageType: map['repliedMessageType']?.toString() ?? 'text',
       reactions: parsedReactions,
       isEdited: map['isEdited'] as bool? ?? false,
       isDeleted: map['isDeleted'] as bool? ?? false,
-      deletedFor: (map['deletedFor'] as List<dynamic>?)
+      deletedFor:
+          (map['deletedFor'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
@@ -223,4 +228,4 @@ class OneToOneMessageModel {
       pinnedBy: map['pinnedBy']?.toString(),
     );
   }
-}
+}

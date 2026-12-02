@@ -485,7 +485,8 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
                     ? FileImage(File(_localMediaPath!))
                     : (widget.mediaUrl.startsWith('http://') ||
                           widget.mediaUrl.startsWith('https://'))
-                    ? CachedNetworkImageProvider(widget.mediaUrl)
+                    ? (safeNetworkImageProvider(widget.mediaUrl) ??
+                        CachedNetworkImageProvider(widget.mediaUrl))
                     : FileImage(
                             File(widget.mediaUrl.replaceFirst('file://', '')),
                           )

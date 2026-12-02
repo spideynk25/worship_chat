@@ -885,19 +885,22 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                           : null),
                   badgeBottomOffset: 0,
                   badgeRightOffset: 0,
-                  child: CircleAvatar(
-                    backgroundImage: widget.group.groupPic.trim().isNotEmpty
-                        ? NetworkImage(widget.group.groupPic.trim())
-                        : null,
-                    radius: 24,
-                    backgroundColor: Colors.grey[850],
-                    onBackgroundImageError:
-                        widget.group.groupPic.trim().isNotEmpty
-                            ? (_, __) {}
+                  child: Builder(
+                    builder: (_) {
+                      final bgImage =
+                          safeNetworkImageProvider(widget.group.groupPic);
+                      return CircleAvatar(
+                        backgroundImage: bgImage,
+                        radius: 24,
+                        backgroundColor: Colors.grey[850],
+                        onBackgroundImageError:
+                            bgImage != null ? (_, __) {} : null,
+                        child: bgImage == null
+                            ? const Icon(Icons.person,
+                                color: Colors.white, size: 24)
                             : null,
-                    child: widget.group.groupPic.trim().isEmpty
-                        ? const Icon(Icons.person, color: Colors.white, size: 24)
-                        : null,
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1226,15 +1229,22 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                         ),
                       ],
                     ),
-                    child: CircleAvatar(
-                      radius: 17,
-                      backgroundImage: subGroup.groupPic.isNotEmpty
-                          ? NetworkImage(subGroup.groupPic)
-                          : null,
-                      backgroundColor: Colors.grey[850],
-                      child: subGroup.groupPic.isEmpty
-                          ? const Icon(Icons.person, color: Colors.white, size: 16)
-                          : null,
+                    child: Builder(
+                      builder: (_) {
+                        final bgImage =
+                            safeNetworkImageProvider(subGroup.groupPic);
+                        return CircleAvatar(
+                          radius: 17,
+                          backgroundImage: bgImage,
+                          onBackgroundImageError:
+                              bgImage != null ? (_, __) {} : null,
+                          backgroundColor: Colors.grey[850],
+                          child: bgImage == null
+                              ? const Icon(Icons.person,
+                                  color: Colors.white, size: 16)
+                              : null,
+                        );
+                      },
                     ),
                   ),
                   if (hasUnseen)
