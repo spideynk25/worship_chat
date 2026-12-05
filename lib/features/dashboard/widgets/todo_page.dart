@@ -34,45 +34,21 @@ class _TodoPageState extends ConsumerState<TodoPage> {
     _titleController.clear();
     _descriptionController.clear();
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (bottomSheetContext) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(bottomSheetContext).viewInsets.bottom,
-        ),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: mobileChatBoxColor,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(
-              top: BorderSide(color: dividerColor, width: 1.5),
-              left: BorderSide(color: dividerColor, width: 1.5),
-              right: BorderSide(color: dividerColor, width: 1.5),
-            ),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: dividerColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
+      avoidKeyboard: true,
+      scrollable: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.add_task_rounded,
+      cueHint: 'adding a shared task',
+      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
+      builder: (bottomSheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -255,11 +231,7 @@ class _TodoPageState extends ConsumerState<TodoPage> {
               const SizedBox(height: 8),
             ],
           ),
-        ),
-      ),
-    ),
-  ),
-);
+        );
   }
 
   Future<bool> _confirmDeleteTodoDialog(TodoModel todo) {

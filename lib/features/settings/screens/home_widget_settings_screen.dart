@@ -85,41 +85,28 @@ class _HomeWidgetSettingsScreenState
       return;
     }
 
-    await showModalBottomSheet<void>(
+    await showAiModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      isScrollControlled: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.collections_bookmark_rounded,
+      cueHint: 'picking a collection for your widget',
+      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
       builder: (sheetCtx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Sync Bookmark Collection',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Flexible(
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sync Bookmark Collection',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Flexible(
                   child: StreamBuilder<List<BookmarkCollectionModel>>(
                     stream: ref
                         .read(bookmarkControllerProvider)
@@ -184,9 +171,7 @@ class _HomeWidgetSettingsScreenState
                   ),
                 ),
               ],
-            ),
-          ),
-        );
+            );
       },
     );
   }
@@ -249,41 +234,28 @@ class _HomeWidgetSettingsScreenState
     }
 
     final groupsFuture = ref.read(galleryGroupsProvider.future);
-    await showModalBottomSheet<void>(
+    await showAiModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      isScrollControlled: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.photo_library_rounded,
+      cueHint: 'picking a gallery for your widget',
+      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
       builder: (sheetCtx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Sync from Queendom / Group Gallery',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Flexible(
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sync from Queendom / Group Gallery',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Flexible(
                   child: FutureBuilder<List<GroupModel>>(
                     future: groupsFuture,
                     builder: (_, snap) {
@@ -340,9 +312,7 @@ class _HomeWidgetSettingsScreenState
                   ),
                 ),
               ],
-            ),
-          ),
-        );
+            );
       },
     );
   }

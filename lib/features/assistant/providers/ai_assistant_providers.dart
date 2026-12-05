@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/services/ai_action_parser.dart';
+import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
 import 'package:worship_chat/features/assistant/services/ai_assistant_service.dart';
 import 'package:worship_chat/features/assistant/services/ai_context_service.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
@@ -197,24 +199,41 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
     state = state.copyWith(messages: updatedMessages, isSending: true);
     await _persistHistory(updatedMessages, character: activeCharacter);
 
+    final priorNonError = state.messages
+        .where((m) => !m.isError && m.content.trim().isNotEmpty)
+        .toList();
+    final recentContext = priorNonError.isEmpty
+        ? null
+        : priorNonError
+            .skip(math.max(0, priorNonError.length - 3))
+            .map((m) => m.content.trim())
+            .join(' ');
+    AiAppContextSnapshot? snapshot;
+
     try {
       final service = ref.read(aiAssistantServiceProvider);
-      final snapshot = settings.includeAppContext
+      snapshot = settings.includeAppContext
           ? await AiContextService.collectFromRefAsync(
               ref,
               character: activeCharacter,
               activeScreenHint: activeScreenHint,
+              userQuery: trimmed,
+              recentConversationContext: recentContext,
             )
           : AiAppContextSnapshot.empty(activeScreenHint: activeScreenHint);
       final systemPrompt = AiContextService.buildSystemPrompt(
         settings: settings,
         snapshot: snapshot,
       );
+      final requestTemp = AiAppQuerySolver.isFactualDataQuery(trimmed)
+          ? math.min(settings.temperature, 0.15)
+          : settings.temperature;
 
       final result = await service.sendChatCompletion(
         settings: settings,
         systemPrompt: systemPrompt,
         history: updatedMessages,
+        temperatureOverride: requestTemp,
       );
 
       if (!ref.mounted) return;
@@ -244,6 +263,55 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
       }
     } catch (e) {
       if (!ref.mounted) return;
+
+      String? offlineReply;
+      if (settings.includeAppContext &&
+          AiAppQuerySolver.canFallbackForError(e)) {
+        try {
+          snapshot ??= AiContextService.collectFromRef(
+            ref,
+            activeScreenHint: activeScreenHint,
+            userQuery: trimmed,
+            recentConversationContext: recentContext,
+          );
+          final errorCode = e is AiAssistantException ? e.code : 'network_error';
+          offlineReply = AiAppQuerySolver.tryBuildOfflineReply(
+            snapshot: snapshot,
+            character: activeCharacter,
+            userQuery: trimmed,
+            errorCode: errorCode,
+            recentConversationContext: recentContext,
+          );
+        } catch (_) {}
+      }
+
+      if (offlineReply != null && offlineReply.trim().isNotEmpty) {
+        final assistantId = _uuid.v4();
+        final parsed = AiActionParser.parse(
+          offlineReply,
+          messageIdPrefix: assistantId,
+        );
+        const fallbackModel = 'offline-app-solver';
+        final offlineMsg = AiChatMessage(
+          id: assistantId,
+          role: 'assistant',
+          content: parsed.visibleText,
+          createdAt: DateTime.now(),
+          modelUsed: fallbackModel,
+          proposedActions: parsed.actions,
+        );
+        final finalList = [...updatedMessages, offlineMsg];
+        await _persistHistory(finalList, character: activeCharacter);
+        if (ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
+          state = state.copyWith(
+            messages: finalList,
+            isSending: false,
+            lastModelUsed: fallbackModel,
+          );
+        }
+        return;
+      }
+
       final errMsg = AiChatMessage(
         id: _uuid.v4(),
         role: 'assistant',

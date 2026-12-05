@@ -329,9 +329,10 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     final ctrl = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2D),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: tabColor,
+        badgeIcon: Icons.create_new_folder_outlined,
         title: const Text(
           'New Collection',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -451,27 +452,17 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     required int index,
     required bool isMe,
   }) {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1B1728),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-            Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 4),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+      scrollable: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.bookmark_rounded,
+      cueHint: 'managing your bookmark options',
+      contentPadding: const EdgeInsets.only(top: 4, bottom: 12),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             if (AppCapabilities.current.chatEnabled)
               ListTile(
                 leading: const Icon(Icons.forward_rounded, color: tabColor),
@@ -672,8 +663,10 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                   Navigator.pop(ctx);
                   final ok = await showDialog<bool>(
                     context: context,
-                    builder: (_) => AlertDialog(
-                      backgroundColor: Colors.grey[900],
+                    builder: (_) => AiAlertDialog(
+                      backgroundColor: const Color(0xFF1E1A2D),
+                      accentColor: Colors.redAccent,
+                      badgeIcon: Icons.bookmark_remove_rounded,
                       title: const Text(
                         'Remove Bookmark?',
                         style: TextStyle(color: Colors.white),
@@ -711,9 +704,7 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                 },
               ),
           ],
-          ),
         ),
-      ),
     );
   }
 
@@ -1026,9 +1017,10 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     final ctrl = TextEditingController(text: col.name);
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2D),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: tabColor,
+        badgeIcon: Icons.edit_outlined,
         title: const Text(
           'Rename Collection',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -1092,9 +1084,10 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
   Future<void> _confirmDeleteCollection(BookmarkCollectionModel col) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (_) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2D),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Text(
           'Delete Collection?',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -1368,8 +1361,10 @@ class BookmarkFullscreenViewerState
   Future<void> _confirmRemove() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: Colors.grey[900],
+      builder: (_) => AiAlertDialog(
+        backgroundColor: const Color(0xFF1E1A2D),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.bookmark_remove_rounded,
         title: const Text(
           'Remove Bookmark?',
           style: TextStyle(color: Colors.white),

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/widgets/crown_turntable.dart';
 
@@ -464,44 +465,14 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
     final rearAsset = CrownImageCache.getRearPath(widget.assetPath);
     final rearImage = rearAsset != null ? CrownImageCache.get(rearAsset) : null;
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F0E17).withValues(alpha: 0.97),
-        borderRadius: _verticalTopRadius,
-        border: Border.all(
-          color: effectiveColor.withValues(alpha: 0.35),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: effectiveColor.withValues(alpha: 0.25),
-            blurRadius: 30,
-            spreadRadius: 2,
-          ),
-          const BoxShadow(
-            color: Colors.black,
-            blurRadius: 40,
-            spreadRadius: 10,
-          ),
-        ],
-      ),
+    return AiCompanionBottomSheet(
+      accentColor: effectiveColor,
+      badgeIcon: Icons.workspace_premium_rounded,
+      cueHint: 'displaying the 3D royal crown',
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Drag handle
-          Center(
-            child: Container(
-              width: 44,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.25),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
           // Header
           Text(
             widget.title.toUpperCase(),
@@ -756,7 +727,5 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
   }
 }
 
-const BorderRadius _verticalTopRadius =
-    BorderRadius.vertical(top: Radius.circular(28));
 BorderRadius verticalTopRadius(double r) =>
     BorderRadius.vertical(top: Radius.circular(r));

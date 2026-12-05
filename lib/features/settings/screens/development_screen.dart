@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 
 /// Developer diagnostics screen displaying crash reports, non-fatal errors,
@@ -77,9 +79,10 @@ class _DevelopmentScreenState extends State<DevelopmentScreen> {
   Future<void> _confirmClearAll() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        accentColor: const Color(0xFFE53935),
+        badgeIcon: Icons.delete_sweep_rounded,
         title: const Text(
           'Clear All Reports?',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -114,9 +117,10 @@ class _DevelopmentScreenState extends State<DevelopmentScreen> {
   Future<void> _simulateTestCrash() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        accentColor: const Color(0xFFE53935),
+        badgeIcon: Icons.bug_report_rounded,
         title: const Text(
           'Simulate Crash Report?',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -165,31 +169,23 @@ class _DevelopmentScreenState extends State<DevelopmentScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161426),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return SafeArea(
-          child: DraggableScrollableSheet(
-            initialChildSize: 0.78,
-            minChildSize: 0.45,
-            maxChildSize: 0.94,
-            expand: false,
-            builder: (_, scrollController) {
-              return Column(
+        return DraggableScrollableSheet(
+          initialChildSize: 0.78,
+          minChildSize: 0.45,
+          maxChildSize: 0.94,
+          expand: false,
+          builder: (_, scrollController) {
+            return AiCompanionBottomSheet(
+              expandChild: true,
+              accentColor: accent,
+              badgeIcon: _iconForKind(report.kind),
+              cueHint: 'inspecting diagnostic report',
+              child: Column(
                 children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                     child: Row(
                       children: [
                         Container(
@@ -378,9 +374,9 @@ class _DevelopmentScreenState extends State<DevelopmentScreen> {
                     ),
                   ),
                 ],
-              );
-            },
-          ),
+              ),
+            );
+          },
         );
       },
     );

@@ -111,11 +111,8 @@ class PhotoTextRemoverSheet {
 
       final result = await showModalBottomSheet<_PostEditResult>(
         context: context,
-        backgroundColor: const Color(0xFF161426),
+        backgroundColor: Colors.transparent,
         isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        ),
         builder: (_) => _CleanedPhotoResultSheet(
           cleanedFile: edited,
           origin: origin,
@@ -197,22 +194,25 @@ class PhotoTextRemoverSheet {
       barrierDismissible: false,
       builder: (_) => const PopScope(
         canPop: false,
-        child: Center(
-          child: Card(
-            color: Color(0xFF1E1C2E),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(color: Color(0xFF00E5FF)),
-                  SizedBox(height: 14),
-                  Text(
-                    'Preparing photo for Text Remover...',
-                    style: TextStyle(color: Colors.white, fontSize: 13.5),
-                  ),
-                ],
-              ),
+        child: AiCompanionDialogFrame(
+          accentColor: Color(0xFF00E5FF),
+          badgeIcon: Icons.auto_fix_high_rounded,
+          companionCue: 'is preparing your photo...',
+          backgroundColor: Color(0xFF1E1C2E),
+          maxWidth: 320,
+          body: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: Color(0xFF00E5FF)),
+                SizedBox(height: 14),
+                Text(
+                  'Preparing photo for Text Remover...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 13.5),
+                ),
+              ],
             ),
           ),
         ),
@@ -629,26 +629,19 @@ class _CleanedPhotoResultSheetState
         widget.origin == PhotoTextRemoverOrigin.bookmarks ||
         widget.origin == PhotoTextRemoverOrigin.bookmarkCollection;
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom + 14,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 10),
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+    return AiCompanionBottomSheet(
+      avoidKeyboard: true,
+      scrollable: true,
+      accentColor: const Color(0xFF00E5FF),
+      badgeIcon: Icons.text_fields_rounded,
+      cueHint: 'saving your cleaned photo',
+      padding: const EdgeInsets.only(top: 8, bottom: 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
@@ -887,7 +880,6 @@ class _CleanedPhotoResultSheetState
             ],
           ],
         ),
-      ),
     );
   }
 }

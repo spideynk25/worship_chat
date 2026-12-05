@@ -19,6 +19,7 @@ import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/notification_media_helper.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/wish_helper.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/group.dart' as model;
 import 'package:worship_chat/models/group.dart';
@@ -1666,6 +1667,10 @@ class GroupRepository {
           title: 'Sending $messageType to $groupName',
           initialMessage: 'Uploading $messageType...',
           successMessage: '${messageType[0].toUpperCase()}${messageType.substring(1)} sent',
+          kind: AiLiveTaskKind.mediaSend,
+          targetLabel: groupName,
+          currentItemLabel: 'Group $messageType',
+          previewFile: messageType == 'image' ? file : null,
           task: (updateProgress) => performSend(updateProgress),
         );
       } else {

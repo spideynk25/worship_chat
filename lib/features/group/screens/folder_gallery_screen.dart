@@ -694,25 +694,17 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
     } catch (_) {}
     final sizeKb = (size / 1024).toStringAsFixed(1);
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1B1728),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 4),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+      isScrollControlled: true,
+      scrollable: true,
+      accentColor: _accent,
+      badgeIcon: Icons.photo_outlined,
+      cueHint: 'showing folder photo options',
+      contentPadding: const EdgeInsets.only(top: 4, bottom: 12),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             ListTile(
               leading: Icon(Icons.photo_outlined, color: _accent),
               title: Text(
@@ -787,7 +779,6 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -795,20 +786,23 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
     final fileName = p.basename(file.path);
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Row(
           children: [
             Icon(Icons.delete_outline_rounded,
                 color: Colors.redAccent, size: 24),
             SizedBox(width: 8),
-            Text(
-              'Delete Photo?',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                'Delete Photo?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],
@@ -862,20 +856,23 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: Row(
           children: [
             const Icon(Icons.delete_outline_rounded,
                 color: Colors.redAccent, size: 24),
             const SizedBox(width: 8),
-            Text(
-              'Delete $count Photos?',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                'Delete $count Photos?',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],
@@ -942,34 +939,19 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
   // ── Recent Folders Bottom Sheet ────────────────────────────────────────────
 
   void _showRecentFoldersSheet() {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF171324),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      maxHeightFraction: 0.72,
+      accentColor: _accent,
+      badgeIcon: Icons.history_rounded,
+      cueHint: 'picking a recent folder',
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 10, bottom: 6),
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        builder: (context, setSheetState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                   child: Row(
                     children: [
                       Icon(Icons.history_rounded, color: _accent, size: 20),
@@ -1145,8 +1127,6 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
                 ),
               ],
             ),
-          ),
-        ),
       ),
     );
   }
@@ -1924,20 +1904,23 @@ class _LocalFullscreenViewerState extends State<_LocalFullscreenViewer> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Row(
           children: [
             Icon(Icons.delete_outline_rounded,
                 color: Colors.redAccent, size: 24),
             SizedBox(width: 8),
-            Text(
-              'Delete Photo?',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                'Delete Photo?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],

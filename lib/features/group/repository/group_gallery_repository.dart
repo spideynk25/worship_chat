@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
@@ -119,24 +120,63 @@ class GroupGalleryRepository {
 
     if (imageFiles.isEmpty) return 0;
 
+    int? activeTaskId;
+    final totalUnits = imageFiles.length * 100;
     return await BackgroundTaskService.instance.runWithBackgroundTask<int>(
       title: 'Uploading to Gallery',
       initialMessage: 'Uploading 1 of ${imageFiles.length} photos...',
       successMessage: '${imageFiles.length} photo${imageFiles.length == 1 ? '' : 's'} added to gallery',
+      kind: AiLiveTaskKind.galleryUpload,
+      maxProgress: totalUnits,
+      previewFile: imageFiles.first,
+      currentItemLabel: 'Photo 1 of ${imageFiles.length}',
+      onTaskStarted: (id) => activeTaskId = id,
       task: (updateProgress) async {
         int successCount = 0;
 
         for (int i = 0; i < imageFiles.length; i++) {
           try {
             final file = imageFiles[i];
+            final itemLabel = 'Photo ${i + 1} of ${imageFiles.length}';
+            if (activeTaskId != null) {
+              BackgroundTaskService.instance.updateLiveContext(
+                activeTaskId!,
+                previewFile: file,
+                currentItemLabel: itemLabel,
+              );
+            }
             updateProgress(
               'Uploading photo ${i + 1} of ${imageFiles.length}...',
-              progress: i,
-              maxProgress: imageFiles.length,
+              progress: i * 100,
+              maxProgress: totalUnits,
             );
 
+            var lastLiveUpdate = DateTime.fromMillisecondsSinceEpoch(0);
             // Upload to Cloudinary (reuse existing util)
-            final imageUrl = await uploadImageToCloudinary(file, 'gallery');
+            final imageUrl = await uploadImageToCloudinary(
+              file,
+              'gallery',
+              onProgress: (sent, totalBytes) {
+                if (activeTaskId == null || totalBytes <= 0) return;
+                final now = DateTime.now();
+                final fraction = (sent / totalBytes).clamp(0.0, 1.0);
+                if (now.difference(lastLiveUpdate).inMilliseconds < 120 &&
+                    sent < totalBytes) {
+                  return;
+                }
+                lastLiveUpdate = now;
+                final cumulative =
+                    ((i + fraction) * 100).round().clamp(0, totalUnits);
+                BackgroundTaskService.instance.updateLiveContext(
+                  activeTaskId!,
+                  progress: cumulative,
+                  maxProgress: totalUnits,
+                  bytesSent: sent,
+                  totalBytes: totalBytes,
+                  currentItemLabel: itemLabel,
+                );
+              },
+            );
             if (imageUrl == null || imageUrl.isEmpty) {
               log('⚠️ Cloudinary upload returned null for file $i');
               continue;
@@ -167,8 +207,8 @@ class GroupGalleryRepository {
             onProgress?.call(successCount, imageFiles.length);
             updateProgress(
               'Uploaded $successCount of ${imageFiles.length} photos',
-              progress: successCount,
-              maxProgress: imageFiles.length,
+              progress: successCount * 100,
+              maxProgress: totalUnits,
             );
           } catch (e) {
             log('❌ Error uploading gallery image $i: $e');
@@ -207,25 +247,63 @@ class GroupGalleryRepository {
 
     if (videoFiles.isEmpty) return 0;
 
+    int? activeVideoTaskId;
+    final totalVideoUnits = videoFiles.length * 100;
     return await BackgroundTaskService.instance.runWithBackgroundTask<int>(
       title: 'Uploading to Gallery',
       initialMessage: 'Uploading 1 of ${videoFiles.length} videos...',
       successMessage:
           '${videoFiles.length} video${videoFiles.length == 1 ? '' : 's'} added to gallery',
+      kind: AiLiveTaskKind.galleryUpload,
+      maxProgress: totalVideoUnits,
+      currentItemLabel: 'Video 1 of ${videoFiles.length}',
+      onTaskStarted: (id) => activeVideoTaskId = id,
       task: (updateProgress) async {
         int successCount = 0;
 
         for (int i = 0; i < videoFiles.length; i++) {
           try {
             final file = videoFiles[i];
+            final itemLabel = 'Video ${i + 1} of ${videoFiles.length}';
+            if (activeVideoTaskId != null) {
+              BackgroundTaskService.instance.updateLiveContext(
+                activeVideoTaskId!,
+                currentItemLabel: itemLabel,
+              );
+            }
             updateProgress(
               'Uploading video ${i + 1} of ${videoFiles.length}...',
-              progress: i,
-              maxProgress: videoFiles.length,
+              progress: i * 100,
+              maxProgress: totalVideoUnits,
             );
 
+            var lastLiveUpdate = DateTime.fromMillisecondsSinceEpoch(0);
             // Upload video to Cloudinary
-            final videoUrl = await uploadVideoToCloudinary(file, 'gallery');
+            final videoUrl = await uploadVideoToCloudinary(
+              file,
+              'gallery',
+              onProgress: (sent, totalBytes) {
+                if (activeVideoTaskId == null || totalBytes <= 0) return;
+                final now = DateTime.now();
+                final fraction = (sent / totalBytes).clamp(0.0, 1.0);
+                if (now.difference(lastLiveUpdate).inMilliseconds < 120 &&
+                    sent < totalBytes) {
+                  return;
+                }
+                lastLiveUpdate = now;
+                final cumulative = ((i + fraction) * 100)
+                    .round()
+                    .clamp(0, totalVideoUnits);
+                BackgroundTaskService.instance.updateLiveContext(
+                  activeVideoTaskId!,
+                  progress: cumulative,
+                  maxProgress: totalVideoUnits,
+                  bytesSent: sent,
+                  totalBytes: totalBytes,
+                  currentItemLabel: itemLabel,
+                );
+              },
+            );
             if (videoUrl == null || videoUrl.isEmpty) {
               log('⚠️ Cloudinary video upload returned null for file $i');
               continue;
@@ -257,8 +335,8 @@ class GroupGalleryRepository {
             onProgress?.call(successCount, videoFiles.length);
             updateProgress(
               'Uploaded $successCount of ${videoFiles.length} videos',
-              progress: successCount,
-              maxProgress: videoFiles.length,
+              progress: successCount * 100,
+              maxProgress: totalVideoUnits,
             );
           } catch (e) {
             log('❌ Error uploading gallery video $i: $e');

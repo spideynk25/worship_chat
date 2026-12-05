@@ -12,6 +12,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
@@ -962,27 +963,15 @@ class _ManageShortcutsSheetState extends State<_ManageShortcutsSheet> {
           g.name.toLowerCase().contains(q);
     }).toList();
 
-    return Container(
+    return AiCompanionBottomSheet(
       height: MediaQuery.of(context).size.height * 0.78,
-      decoration: const BoxDecoration(
-        color: Color(0xFF14141E),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      expandChild: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.apps_rounded,
+      cueHint: 'picking your dashboard shortcuts',
       child: Column(
         children: [
-          // ── Drag Handle ─────────────────────────────────────────────
-          const SizedBox(height: 10),
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           // ── Sheet Header ────────────────────────────────────────────
           Padding(

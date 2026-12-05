@@ -15,6 +15,7 @@ import 'package:video_player/video_player.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
@@ -157,17 +158,20 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
         if (duplicateFiles.isNotEmpty && mounted) {
           final skipDuplicates = await showDialog<bool>(
             context: context,
-            builder: (ctx) => AlertDialog(
+            builder: (ctx) => AiAlertDialog(
               backgroundColor: const Color(0xFF1B1827),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: _accent.withValues(alpha: 0.3)),
-              ),
+              accentColor: Colors.orangeAccent,
+              badgeIcon: Icons.copy_rounded,
               title: const Row(
                 children: [
                   Icon(Icons.copy_rounded, color: Colors.orangeAccent, size: 20),
                   SizedBox(width: 8),
-                  Text('Duplicate Photos Detected', style: TextStyle(fontSize: 16)),
+                  Expanded(
+                    child: Text(
+                      'Duplicate Photos Detected',
+                      style: TextStyle(fontSize: 16),
+                    ),
+                  ),
                 ],
               ),
               content: Text(
@@ -231,6 +235,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     _isUploadingNotifier.value = true;
     _uploadedCountNotifier.value = 0;
     _totalToUploadNotifier.value = files.length;
+    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
 
     final count = await galleryController.uploadImages(
       groupId: widget.groupId,
@@ -283,6 +288,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     _isUploadingNotifier.value = true;
     _uploadedCountNotifier.value = 0;
     _totalToUploadNotifier.value = files.length;
+    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
 
     final count = await galleryController.uploadVideos(
       groupId: widget.groupId,
@@ -328,9 +334,10 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     if (images.isEmpty) return;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: _accent,
+        badgeIcon: Icons.downloading_rounded,
         title: const Text(
           'Download Gallery',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -1029,25 +1036,16 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
   }
 
   void _showBookmarkActionSheet() {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1B1728),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 4),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+      isScrollControlled: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.bookmark_rounded,
+      cueHint: 'managing bookmark options',
+      contentPadding: const EdgeInsets.only(top: 4, bottom: 12),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             ListTile(
               leading:
                   const Icon(Icons.folder_special_rounded, color: tabColor),
@@ -1075,7 +1073,6 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1444,8 +1441,10 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
   Future<bool?> _confirmDelete() {
     return showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: Colors.grey[900],
+      builder: (_) => AiAlertDialog(
+        backgroundColor: const Color(0xFF1E1A2E),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Text(
           'Delete Photo?',
           style: TextStyle(color: Colors.white),
@@ -1486,29 +1485,17 @@ class _UploadSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.grey[900],
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[700],
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 16),
+    return AiCompanionBottomSheet(
+      avoidKeyboard: true,
+      accentColor: accentColor,
+      badgeIcon: isVideo ? Icons.videocam_rounded : Icons.cloud_upload_rounded,
+      cueHint: isVideo
+          ? 'ready to upload selected videos'
+          : 'ready to upload selected photos',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+            const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -1656,7 +1643,6 @@ class _UploadSheet extends StatelessWidget {
             const SizedBox(height: 20),
           ],
         ),
-      ),
     );
   }
 }
@@ -1797,28 +1783,17 @@ class _GalleryGrid extends ConsumerWidget {
                     }
                   },
                   onLongPress: () {
-                    showModalBottomSheet(
+                    showAiModalBottomSheet(
                       context: context,
-                      backgroundColor: const Color(0xFF1B1728),
                       isScrollControlled: true,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.vertical(top: Radius.circular(20)),
-                      ),
-                      builder: (ctx) => SafeArea(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                            Container(
-                              margin: const EdgeInsets.only(top: 8, bottom: 4),
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: Colors.white24,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
+                      scrollable: true,
+                      accentColor: tabColor,
+                      badgeIcon: Icons.photo_outlined,
+                      cueHint: 'showing gallery photo options',
+                      contentPadding: const EdgeInsets.only(top: 4, bottom: 12),
+                      builder: (ctx) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                             ListTile(
                               leading: const Icon(Icons.forward_rounded,
                                   color: tabColor),
@@ -2000,8 +1975,6 @@ class _GalleryGrid extends ConsumerWidget {
                               ),
                           ],
                           ),
-                        ),
-                      ),
                     );
                   },
                   child: Hero(
@@ -2216,8 +2189,10 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
   Future<bool?> _confirmDelete() {
     return showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: Colors.grey[900],
+      builder: (_) => AiAlertDialog(
+        backgroundColor: const Color(0xFF1E1A2E),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Text(
           'Delete Video?',
           style: TextStyle(color: Colors.white),

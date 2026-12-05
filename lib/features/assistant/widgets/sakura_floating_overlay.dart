@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_chat_components.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
@@ -243,6 +245,8 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   bool _hasUnreadReply = false;
   String? _previewReply;
   Timer? _previewTimer;
+  Timer? _taskLingerTimer;
+  int? _lastScheduledCompletedTaskId;
 
   @override
   void initState() {
@@ -252,7 +256,27 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
         .addListener(_collapseIfHidden);
     SakuraOverlayController.instance.aiScreenOpen
         .addListener(_collapseIfHidden);
+    AiLiveTaskController.instance.activeTaskNotifier
+        .addListener(_onLiveTaskChanged);
     _loadSavedPosition();
+  }
+
+  void _onLiveTaskChanged() {
+    final task = AiLiveTaskController.instance.activeTaskNotifier.value;
+    if (task == null || !task.isCompleted) {
+      _taskLingerTimer?.cancel();
+      _taskLingerTimer = null;
+      _lastScheduledCompletedTaskId = null;
+      return;
+    }
+    if (_lastScheduledCompletedTaskId == task.taskId) return;
+    _lastScheduledCompletedTaskId = task.taskId;
+    _taskLingerTimer?.cancel();
+    _taskLingerTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted) {
+        AiLiveTaskController.instance.dismiss(task.taskId);
+      }
+    });
   }
 
   void _collapseIfHidden() {
@@ -298,7 +322,10 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
         .removeListener(_collapseIfHidden);
     SakuraOverlayController.instance.aiScreenOpen
         .removeListener(_collapseIfHidden);
+    AiLiveTaskController.instance.activeTaskNotifier
+        .removeListener(_onLiveTaskChanged);
     _previewTimer?.cancel();
+    _taskLingerTimer?.cancel();
     super.dispose();
   }
 
@@ -391,11 +418,14 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
     });
 
     final ctrl = SakuraOverlayController.instance;
+    final liveCtrl = AiLiveTaskController.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([
         ctrl.bootGateActive,
         ctrl.hideForRoute,
         ctrl.aiScreenOpen,
+        liveCtrl.activeTaskNotifier,
+        liveCtrl.bottomSnackBarVisibleNotifier,
       ]),
       builder: (context, _) {
         final visible = aiEnabled &&
@@ -411,7 +441,13 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
           children: [
             widget.child,
             if (!_isExpanded)
-              ..._buildFloatingDockItems(context, aiState.isSending, profile),
+              ..._buildFloatingDockItems(
+                context,
+                aiState.isSending,
+                profile,
+                liveTask: liveCtrl.activeTaskNotifier.value,
+                avoidBottomSnackBar: liveCtrl.bottomSnackBarVisibleNotifier.value,
+              ),
             if (_isExpanded)
               Positioned.fill(
                 child: _SakuraPanelOverlayHost(
@@ -448,15 +484,20 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   List<Widget> _buildFloatingDockItems(
     BuildContext context,
     bool isSending,
-    AiCharacterProfile profile,
-  ) {
+    AiCharacterProfile profile, {
+    AiLiveTaskState? liveTask,
+    bool avoidBottomSnackBar = false,
+  }) {
     final media = MediaQuery.of(context);
     final screen = media.size;
     final padding = media.padding;
     final keyboardBottom = media.viewInsets.bottom;
 
-    final minX = _edgeMargin;
-    final maxX = math.max(minX, screen.width - _avatarSize - _edgeMargin);
+    final minX = math.max(_edgeMargin, padding.left + _edgeMargin);
+    final maxX = math.max(
+      minX,
+      screen.width - padding.right - _avatarSize - _edgeMargin,
+    );
     final spanX = math.max(1.0, maxX - minX);
 
     final minY = padding.top + 8.0;
@@ -464,6 +505,8 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
       minY,
       screen.height - padding.bottom - keyboardBottom - _avatarSize - 8.0,
     );
+    final snackClearance = avoidBottomSnackBar ? 104.0 : 0.0;
+    final effectiveMaxY = math.max(minY, maxY - snackClearance);
     final spanY = math.max(1.0, maxY - minY);
 
     final isDragging = _dragOffset != null;
@@ -474,12 +517,12 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
       currentY = _dragOffset!.dy.clamp(minY, maxY);
     } else {
       currentX = (minX + _xFraction * spanX).clamp(minX, maxX);
-      currentY = (minY + _yFraction * spanY).clamp(minY, maxY);
+      currentY = (minY + _yFraction * spanY).clamp(minY, effectiveMaxY);
     }
 
-    final mood = isSending
+    final mood = (isSending || (liveTask != null && !liveTask.isCompleted && !liveTask.isError))
         ? SakuraAvatarMood.thinking
-        : _hasUnreadReply
+        : _hasUnreadReply || (liveTask?.isCompleted == true && !liveTask!.isError)
             ? SakuraAvatarMood.excited
             : SakuraAvatarMood.idle;
 
@@ -580,61 +623,105 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
     );
 
     final items = <Widget>[];
-    if (!isDragging && _previewReply != null && _previewReply!.isNotEmpty) {
-      final centerX = currentX + (_avatarSize / 2);
-      final placeOnLeft = centerX >= (screen.width / 2);
-      final availableWidth = placeOnLeft
-          ? currentX - _edgeMargin - 8.0
-          : screen.width - (currentX + _avatarSize) - _edgeMargin - 8.0;
+    final hasPreview =
+        _previewReply != null && _previewReply!.trim().isNotEmpty;
+    if (!isDragging && (liveTask != null || hasPreview)) {
+      final avatarRect = Rect.fromLTWH(
+        currentX,
+        currentY,
+        _avatarSize,
+        _avatarSize,
+      );
+      final placement = computeFloatingBubblePlacement(
+        screen: screen,
+        safePadding: padding,
+        keyboardBottom: keyboardBottom,
+        avatarRect: avatarRect,
+        snackBarReserveBottom: snackClearance,
+      );
 
-      if (availableWidth >= 80.0) {
-        items.add(
-          Positioned(
-            left: placeOnLeft ? null : currentX + _avatarSize + 8.0,
-            right: placeOnLeft ? screen.width - currentX + 8.0 : null,
-            top: currentY + 8.0,
+      final isLiveTask = liveTask != null;
+      final effectiveAccent = isLiveTask
+          ? (liveTask.isError
+              ? const Color(0xFFFF5252)
+              : liveTask.isCompleted
+                  ? const Color(0xFF00E676)
+                  : switch (liveTask.kind) {
+                      AiLiveTaskKind.wish => const Color(0xFFFF4081),
+                      AiLiveTaskKind.galleryUpload => const Color(0xFF38BDF8),
+                      AiLiveTaskKind.galleryDownload => const Color(0xFF4ADE80),
+                      AiLiveTaskKind.mediaSend ||
+                      AiLiveTaskKind.generic =>
+                        profile.primaryColor,
+                    })
+          : profile.softColor;
+
+      final speakerCue = isLiveTask
+          ? (liveTask.isError
+              ? '🖤 ${profile.shortName} says • Hit a snag'
+              : liveTask.isCompleted
+                  ? '🖤 ${profile.shortName} says • All set!'
+                  : switch (liveTask.kind) {
+                      AiLiveTaskKind.wish =>
+                        '🖤 ${profile.shortName} says • Wishing...',
+                      AiLiveTaskKind.galleryUpload =>
+                        '🖤 ${profile.shortName} says • Uploading...',
+                      AiLiveTaskKind.galleryDownload =>
+                        '🖤 ${profile.shortName} says • Saving...',
+                      AiLiveTaskKind.mediaSend =>
+                        '🖤 ${profile.shortName} says • Sending...',
+                      AiLiveTaskKind.generic =>
+                        '🖤 ${profile.shortName} says • Working...',
+                    })
+          : '🖤 ${profile.shortName} says';
+
+      items.add(
+        Positioned(
+          key: const Key('sakura_floating_chat_bubble'),
+          left: placement.left,
+          right: placement.right,
+          top: placement.top,
+          bottom: placement.bottom,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: placement.maxWidth,
+              maxHeight: placement.maxHeight,
+            ),
             child: Material(
               type: MaterialType.transparency,
-              child: GestureDetector(
-                onTap: _openQuickPanel,
-                child: Container(
-                  constraints: BoxConstraints(
-                    maxWidth: math.min(220.0, availableWidth),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                child: AiSpeechBubbleCard(
+                  cardKey: Key(
+                    isLiveTask
+                        ? 'sakura_floating_progress_bubble_${liveTask.taskId}'
+                        : 'sakura_floating_preview_bubble',
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF19162B).withValues(alpha: 0.96),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: profile.primaryColor.withValues(alpha: 0.55),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    _previewReply!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      height: 1.3,
-                    ),
-                  ),
+                  profile: profile,
+                  accentColor: effectiveAccent,
+                  speakerLine: speakerCue,
+                  message: isLiveTask ? liveTask.message : _previewReply!,
+                  liveTask: liveTask,
+                  tailDirection: placement.tailDirection,
+                  tailFraction: placement.tailFraction,
+                  showRolePill: placement.maxWidth >= 210,
+                  onTapBubble: isLiveTask ? null : _openQuickPanel,
+                  onDismiss: () {
+                    if (isLiveTask) {
+                      AiLiveTaskController.instance.dismiss(liveTask.taskId);
+                    } else {
+                      _previewTimer?.cancel();
+                      if (mounted) {
+                        setState(() => _previewReply = null);
+                      }
+                    }
+                  },
                 ),
               ),
             ),
           ),
-        );
-      }
+        ),
+      );
     }
 
     items.add(
@@ -654,6 +741,148 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
 
     return items;
   }
+}
+
+/// Exact viewport placement for a speech bubble anchored to the dragged floating AI avatar.
+@immutable
+class FloatingBubblePlacement {
+  final double? left;
+  final double? right;
+  final double? top;
+  final double? bottom;
+  final double maxWidth;
+  final double maxHeight;
+  final AiBubbleTailDirection tailDirection;
+  final double tailFraction;
+
+  const FloatingBubblePlacement({
+    this.left,
+    this.right,
+    this.top,
+    this.bottom,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.tailDirection,
+    this.tailFraction = 0.5,
+  });
+}
+
+/// Computes an overflow-safe position beside, above, or below [avatarRect] for
+/// any user-chosen floating position across arbitrary screen sizes and insets.
+FloatingBubblePlacement computeFloatingBubblePlacement({
+  required Size screen,
+  required EdgeInsets safePadding,
+  required double keyboardBottom,
+  required Rect avatarRect,
+  double snackBarReserveBottom = 0.0,
+}) {
+  const double edge = 8.0;
+  const double gap = 6.0;
+  const double minSideWidth = 186.0;
+  const double preferredBubbleWidth = 266.0;
+  const double preferredVertMaxHeight = 280.0;
+
+  final safeLeft = math.max(edge, safePadding.left + edge);
+  final safeRight = math.max(
+    safeLeft + 80.0,
+    screen.width - safePadding.right - edge,
+  );
+  final safeTop = safePadding.top + edge;
+  final safeBottom = math.max(
+    safeTop + 72.0,
+    screen.height -
+        safePadding.bottom -
+        keyboardBottom -
+        snackBarReserveBottom -
+        edge,
+  );
+
+  final usableW = math.max(80.0, safeRight - safeLeft);
+  final usableH = math.max(72.0, safeBottom - safeTop);
+
+  final leftSpace = avatarRect.left - safeLeft - gap;
+  final rightSpace = safeRight - avatarRect.right - gap;
+  final topSpace = avatarRect.top - safeTop - gap;
+  final bottomSpace = safeBottom - avatarRect.bottom - gap;
+
+  // Prefer placing beside the avatar when sufficient horizontal room exists.
+  if (math.max(leftSpace, rightSpace) >= minSideWidth) {
+    final bool placeOnRight = rightSpace >= leftSpace;
+    final double availSideW = math.max(minSideWidth, placeOnRight ? rightSpace : leftSpace);
+    final double bubbleW = math.min(preferredBubbleWidth, math.min(availSideW, usableW));
+
+    final bool inUpperHalf = avatarRect.center.dy <= (safeTop + safeBottom) / 2;
+    if (inUpperHalf) {
+      final double top = avatarRect.top.clamp(
+        safeTop,
+        math.max(safeTop, safeBottom - 84.0),
+      );
+      final double maxH = math.max(60.0, math.min(usableH, safeBottom - top));
+      return FloatingBubblePlacement(
+        left: placeOnRight ? avatarRect.right + gap : null,
+        right: placeOnRight ? null : screen.width - (avatarRect.left - gap),
+        top: top,
+        maxWidth: bubbleW,
+        maxHeight: maxH,
+        tailDirection:
+            placeOnRight ? AiBubbleTailDirection.left : AiBubbleTailDirection.right,
+      );
+    } else {
+      final double bottomAnchorY = avatarRect.bottom.clamp(
+        math.min(safeBottom, safeTop + 84.0),
+        safeBottom,
+      );
+      final double maxH = math.max(60.0, math.min(usableH, bottomAnchorY - safeTop));
+      return FloatingBubblePlacement(
+        left: placeOnRight ? avatarRect.right + gap : null,
+        right: placeOnRight ? null : screen.width - (avatarRect.left - gap),
+        bottom: math.max(edge, screen.height - bottomAnchorY),
+        maxWidth: bubbleW,
+        maxHeight: maxH,
+        tailDirection:
+            placeOnRight ? AiBubbleTailDirection.left : AiBubbleTailDirection.right,
+      );
+    }
+  }
+
+  // Otherwise (avatar placed horizontally near middle on a compact viewport),
+  // stack cleanly ABOVE or BELOW the avatar using full safe width.
+  final double bubbleW = math.min(276.0, usableW);
+  final double bubbleLeft = (avatarRect.center.dx - bubbleW / 2).clamp(
+    safeLeft,
+    math.max(safeLeft, safeRight - bubbleW),
+  );
+  final double tailFrac =
+      ((avatarRect.center.dx - bubbleLeft) / math.max(1.0, bubbleW))
+          .clamp(0.14, 0.86);
+
+  final bool placeAbove = topSpace >= bottomSpace;
+  if (placeAbove) {
+    final double anchorBottomY = avatarRect.top - gap;
+    final double maxH = math.max(56.0, math.min(preferredVertMaxHeight, topSpace));
+    return FloatingBubblePlacement(
+      left: bubbleLeft,
+      bottom: math.max(edge, screen.height - anchorBottomY),
+      maxWidth: bubbleW,
+      maxHeight: maxH,
+      tailDirection: AiBubbleTailDirection.bottom,
+      tailFraction: tailFrac,
+    );
+  }
+
+  final double anchorTopY = (avatarRect.bottom + gap).clamp(
+    safeTop,
+    math.max(safeTop, safeBottom - 56.0),
+  );
+  final double maxH = math.max(56.0, math.min(preferredVertMaxHeight, bottomSpace));
+  return FloatingBubblePlacement(
+    left: bubbleLeft,
+    top: anchorTopY,
+    maxWidth: bubbleW,
+    maxHeight: maxH,
+    tailDirection: AiBubbleTailDirection.top,
+    tailFraction: tailFrac,
+  );
 }
 
 /// Hosts [_SakuraExpandedAssistSheet] inside a dedicated [Overlay] so

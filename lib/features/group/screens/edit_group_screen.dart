@@ -992,27 +992,23 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
     final accentColor =
         isPooja ? const Color(0xFFFFD700) : const Color(0xFFFF4081);
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161324),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      maxHeightFraction: 0.75,
+      accentColor: accentColor,
+      badgeIcon: Icons.cake_rounded,
+      cueHint: 'picking a birthday event',
       builder: (ctx) {
         return StreamBuilder<List<Event>>(
           stream: ref.watch(eventRepositoryProvider).eventsStream(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
-              return const SafeArea(
-                top: false,
-                maintainBottomViewPadding: true,
-                child: Padding(
-                  padding: EdgeInsets.all(24.0),
-                  child: Center(
-                    child: CircularProgressIndicator(),
-                  ),
+              return const Padding(
+                padding: EdgeInsets.all(24.0),
+                child: Center(
+                  child: CircularProgressIndicator(),
                 ),
               );
             }
@@ -1027,12 +1023,9 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             }).toList();
 
             if (filtered.isEmpty) {
-              return SafeArea(
-                top: false,
-                maintainBottomViewPadding: true,
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
+              return Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.cake_outlined,
@@ -1080,40 +1073,28 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                       ),
                     ],
                   ),
-                ),
               );
             }
 
-            return SafeArea(
-              maintainBottomViewPadding: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(top: 8),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          'Select Birthday Event',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: accentColor,
-                          ),
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Select Birthday Event',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  Flexible(
+                ),
+                Flexible(
                     child: ListView.separated(
                       shrinkWrap: true,
                       padding: const EdgeInsets.symmetric(
@@ -1179,8 +1160,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                     ),
                   ),
                 ],
-              ),
-            );
+              );
           },
         );
       },

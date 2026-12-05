@@ -42,11 +42,8 @@ class SetAsProfilePicSheet extends ConsumerStatefulWidget {
   }) {
     return showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (_) => SetAsProfilePicSheet(
         imageUrl: imageUrl,
         localPath: localPath,
@@ -310,33 +307,21 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
           (g.parentGroupName ?? '').toLowerCase().contains(q);
     }).toList();
 
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
+    return AiCompanionBottomSheet(
+      avoidKeyboard: true,
+      scrollable: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      accentColor: tabColor,
+      badgeIcon: Icons.account_circle_rounded,
+      cueHint: 'setting this photo as a profile pic',
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
@@ -669,9 +654,6 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                 ],
               ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }

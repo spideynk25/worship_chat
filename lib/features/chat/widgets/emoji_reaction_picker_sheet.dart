@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 
 class ReactionEmojiEntry {
   final String emoji;
@@ -545,11 +546,8 @@ class EmojiReactionPickerSheet extends StatefulWidget {
   }) {
     return showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (_) => EmojiReactionPickerSheet(selectedEmoji: selectedEmoji),
     );
   }
@@ -603,8 +601,7 @@ class _EmojiReactionPickerSheetState extends State<EmojiReactionPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final bottomInset = media.viewInsets.bottom;
-    final sheetHeight = (media.size.height * 0.54).clamp(280.0, 480.0);
+    final sheetHeight = (media.size.height * 0.50).clamp(260.0, 450.0);
 
     final query = _searchController.text;
     final isSearching = query.trim().isNotEmpty;
@@ -621,23 +618,15 @@ class _EmojiReactionPickerSheetState extends State<EmojiReactionPickerSheet> {
       displayEmojis = cat.entries.map((e) => e.emoji).toList(growable: false);
     }
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: sheetHeight,
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+    return AiCompanionBottomSheet(
+      avoidKeyboard: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.emoji_emotions_rounded,
+      cueHint: 'picking an emoji reaction',
+      child: SizedBox(
+        height: sheetHeight,
+        child: Column(
+          children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
                 child: Row(
@@ -849,7 +838,6 @@ class _EmojiReactionPickerSheetState extends State<EmojiReactionPickerSheet> {
             ],
           ),
         ),
-      ),
     );
   }
 }

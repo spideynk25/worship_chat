@@ -1,9 +1,15 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
 
 class _FakeAiSettingsNotifier extends AiAssistantSettingsNotifier {
   final AiAssistantSettings initial;
@@ -73,11 +79,17 @@ void main() {
   setUp(() {
     sakuraAiEnabledNotifier.value = true;
     sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    BackgroundTaskService.instance.resetForTests();
+    AiLiveTaskController.instance.resetForTests();
+    SakuraOverlayController.instance.resetForTests();
   });
 
   tearDown(() {
     sakuraAiEnabledNotifier.value = true;
     sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    BackgroundTaskService.instance.resetForTests();
+    AiLiveTaskController.instance.resetForTests();
+    SakuraOverlayController.instance.resetForTests();
   });
 
   group('AppSnackBar AI companion voice & avatar', () {
@@ -231,6 +243,287 @@ void main() {
       await tester.tap(find.text('View Chat'));
       await tester.pump();
       expect(actionPressed, isTrue);
+    });
+
+    testWidgets('renders realistic speech bubble and live gallery/wish progression inside AppSnackBar', (
+      tester,
+    ) async {
+      sakuraAiCharacterNotifier.value = AiCharacterId.nami;
+
+      await _pumpSnackBarHarness(
+        tester,
+        viewportSize: const Size(320, 640),
+        onTrigger: (ctx) => AppSnackBar.liveProgress(ctx),
+      );
+
+      AiLiveTaskController.instance.startOrUpdate(
+        const AiLiveTaskState(
+          taskId: 401,
+          kind: AiLiveTaskKind.galleryUpload,
+          title: 'Uploading to Gallery',
+          message: 'Uploading photo 2 of 4...',
+          progress: 180,
+          maxProgress: 400,
+          currentItemLabel: 'Photo 2 of 4',
+          targetLabel: 'Queen Pooja Sanctuary',
+          bytesSent: 1572864,
+          totalBytes: 3145728,
+        ),
+      );
+
+      await tester.tap(find.text('Trigger'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AiBubbleProfileAvatar), findsOneWidget);
+      expect(find.byType(AiSpeechBubbleCard), findsOneWidget);
+      expect(find.text('Uploading to Gallery'), findsOneWidget);
+      expect(find.text('Uploading photo 2 of 4...'), findsOneWidget);
+      expect(find.text('Photo 2 of 4'), findsOneWidget);
+      expect(find.text('1.5 / 3.0 MB'), findsOneWidget);
+      expect(find.text('45%'), findsOneWidget);
+      expect(find.text('live'), findsOneWidget);
+
+      // Update live to wish progression and completion
+      AiLiveTaskController.instance.startOrUpdate(
+        const AiLiveTaskState(
+          taskId: 402,
+          kind: AiLiveTaskKind.wish,
+          title: 'Wishing Queens',
+          message: 'Wishing Queen Rashmika (3/4)...',
+          progress: 3,
+          maxProgress: 4,
+          currentItemLabel: 'Queen Rashmika',
+          targetLabel: 'Queens',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Wishing Queens'), findsOneWidget);
+      expect(find.text('Wishing Queen Rashmika (3/4)...'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
+
+      AiLiveTaskController.instance.complete(
+        402,
+        title: 'Wishing Queens',
+        message: 'Sent royal wishes to 4 mistresses!',
+        success: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('done'), findsOneWidget);
+    });
+  });
+
+  group('SakuraFloatingOverlay near-profile bubble & overflow protection', () {
+    test('computeFloatingBubblePlacement stays strictly inside safe bounds across every quadrant and keyboard state', () {
+      const screen = Size(320, 568);
+      const safePad = EdgeInsets.only(top: 24, bottom: 16);
+
+      final testRects = <String, Rect>{
+        'topLeft': const Rect.fromLTWH(8, 32, 58, 58),
+        'topRight': const Rect.fromLTWH(254, 32, 58, 58),
+        'bottomLeft': const Rect.fromLTWH(8, 486, 58, 58),
+        'bottomRight': const Rect.fromLTWH(254, 486, 58, 58),
+        'center': const Rect.fromLTWH(131, 255, 58, 58),
+      };
+
+      for (final entry in testRects.entries) {
+        final p = computeFloatingBubblePlacement(
+          screen: screen,
+          safePadding: safePad,
+          keyboardBottom: 0,
+          avatarRect: entry.value,
+        );
+        expect(p.maxWidth, greaterThanOrEqualTo(186.0), reason: entry.key);
+        expect(p.maxHeight, greaterThanOrEqualTo(56.0), reason: entry.key);
+        if (p.left != null) {
+          expect(p.left!, greaterThanOrEqualTo(8.0), reason: entry.key);
+          expect(
+            p.left! + p.maxWidth,
+            lessThanOrEqualTo(screen.width - 8.0 + 0.01),
+            reason: entry.key,
+          );
+        }
+        if (p.right != null) {
+          expect(p.right!, greaterThanOrEqualTo(8.0), reason: entry.key);
+          expect(
+            screen.width - p.right! - p.maxWidth,
+            greaterThanOrEqualTo(8.0 - 0.01),
+            reason: entry.key,
+          );
+        }
+        if (p.top != null) {
+          expect(p.top!, greaterThanOrEqualTo(safePad.top + 8.0), reason: entry.key);
+          expect(
+            p.top! + p.maxHeight,
+            lessThanOrEqualTo(screen.height - safePad.bottom - 8.0 + 0.01),
+            reason: entry.key,
+          );
+        }
+        if (p.bottom != null) {
+          expect(p.bottom!, greaterThanOrEqualTo(8.0), reason: entry.key);
+          expect(
+            screen.height - p.bottom! - p.maxHeight,
+            greaterThanOrEqualTo(safePad.top + 8.0 - 0.01),
+            reason: entry.key,
+          );
+        }
+      }
+
+      // Center avatar forces top/bottom stack placement with upward tail
+      final centerPlacement = computeFloatingBubblePlacement(
+        screen: screen,
+        safePadding: EdgeInsets.zero,
+        keyboardBottom: 160,
+        avatarRect: const Rect.fromLTWH(131, 180, 58, 58),
+      );
+      expect(
+        centerPlacement.tailDirection,
+        anyOf(AiBubbleTailDirection.bottom, AiBubbleTailDirection.top),
+      );
+    });
+
+    testWidgets('shows live progression bubble near dragged floating profile without pixel overflow in every corner & center', (
+      tester,
+    ) async {
+      final positions = <({String label, double x, double y, AiBubbleTailDirection expectedTail})>[
+        (label: 'top-left', x: 0.0, y: 0.0, expectedTail: AiBubbleTailDirection.left),
+        (label: 'top-right', x: 1.0, y: 0.0, expectedTail: AiBubbleTailDirection.right),
+        (label: 'bottom-left', x: 0.0, y: 1.0, expectedTail: AiBubbleTailDirection.left),
+        (label: 'bottom-right', x: 1.0, y: 1.0, expectedTail: AiBubbleTailDirection.right),
+        (label: 'center-upper', x: 0.5, y: 0.45, expectedTail: AiBubbleTailDirection.top),
+        (label: 'center-lower', x: 0.5, y: 0.58, expectedTail: AiBubbleTailDirection.bottom),
+      ];
+
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      for (final pos in positions) {
+        SharedPreferences.setMockInitialValues({
+          'worship_ai_floating_pos_v1': jsonEncode({'x': pos.x, 'y': pos.y}),
+        });
+
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
+            taskId: 88,
+            kind: AiLiveTaskKind.wish,
+            title: 'Wishing Aura Elixiria Goddesses',
+            message: 'Wishing Aura Elixiria Goddess Pooja (3/8)...',
+            progress: 3,
+            maxProgress: 8,
+            currentItemLabel: 'Aura Elixiria Goddess Pooja',
+            targetLabel: 'Aura Elixiria Goddesses Sanctuary',
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.nami,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => SakuraFloatingOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const Scaffold(
+                body: Center(child: Text('Gallery Screen')),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+
+        expect(tester.takeException(), isNull, reason: pos.label);
+        final bubbleFinder = find.byKey(const Key('sakura_floating_chat_bubble'));
+        expect(bubbleFinder, findsOneWidget, reason: pos.label);
+
+        final bubbleRect = tester.getRect(bubbleFinder);
+        expect(bubbleRect.left, greaterThanOrEqualTo(0.0), reason: pos.label);
+        expect(bubbleRect.right, lessThanOrEqualTo(320.0), reason: pos.label);
+        expect(bubbleRect.top, greaterThanOrEqualTo(0.0), reason: pos.label);
+        expect(bubbleRect.bottom, lessThanOrEqualTo(568.0), reason: pos.label);
+
+        final card = tester.widget<AiSpeechBubbleCard>(find.byType(AiSpeechBubbleCard));
+        expect(card.tailDirection, pos.expectedTail, reason: pos.label);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+    });
+
+    testWidgets('lifts bottom-docked floating profile cleanly above active bottom AppSnackBar without collision', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 1.0}),
+      });
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            aiAssistantSettingsProvider.overrideWith(
+              () => _FakeAiSettingsNotifier(
+                const AiAssistantSettings(
+                  enabled: true,
+                  character: AiCharacterId.sakura,
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => SakuraFloatingOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => AppSnackBar.success(ctx, 'Task copied'),
+                    child: const Text('Show Toast'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+
+      final avatarFinder = find.byKey(const Key('sakura_floating_avatar_button'));
+      final beforeCenterY = tester.getCenter(avatarFinder).dy;
+
+      await tester.tap(find.text('Show Toast'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SnackBar), findsOneWidget);
+      final afterCenterY = tester.getCenter(avatarFinder).dy;
+      expect(afterCenterY, lessThan(beforeCenterY));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
   });
 }

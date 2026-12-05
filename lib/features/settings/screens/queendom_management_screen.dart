@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
@@ -495,13 +497,13 @@ class _QueendomManagementScreenState
     BuildContext context,
     QueendomCustomizationNotifier notifier,
   ) {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161426),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      avoidKeyboard: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.auto_awesome_rounded,
+      cueHint: 'adding a Queendom category',
       builder: (ctx) => _CategoryFormBottomSheet(
         onSave: (newCat) async {
           final messenger = ScaffoldMessenger.of(context);
@@ -519,13 +521,13 @@ class _QueendomManagementScreenState
     QueendomCustomizationNotifier notifier,
     QueendomCategory category,
   ) {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161426),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      avoidKeyboard: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.edit_note_rounded,
+      cueHint: 'updating a Queendom category',
       builder: (ctx) => _CategoryFormBottomSheet(
         existingCategory: category,
         onSave: (updatedCat) async {
@@ -554,16 +556,19 @@ class _QueendomManagementScreenState
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return AiAlertDialog(
           backgroundColor: const Color(0xFF161426),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          accentColor: const Color(0xFF00E5FF),
+          badgeIcon: Icons.shield_rounded,
           title: const Row(
             children: [
               Icon(Icons.shield_rounded, color: Color(0xFFFFD700), size: 22),
               SizedBox(width: 8),
-              Text(
-                'Add Royal Family',
-                style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  'Add Royal Family',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -635,16 +640,19 @@ class _QueendomManagementScreenState
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return AiAlertDialog(
           backgroundColor: const Color(0xFF161426),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          accentColor: const Color(0xFF00E5FF),
+          badgeIcon: Icons.edit_outlined,
           title: const Row(
             children: [
               Icon(Icons.edit_outlined, color: Color(0xFF00E5FF), size: 22),
               SizedBox(width: 8),
-              Text(
-                'Edit Royal Family',
-                style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  'Edit Royal Family',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -733,8 +741,10 @@ class _QueendomManagementScreenState
   ) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
+        accentColor: const Color(0xFFE53935),
+        badgeIcon: Icons.delete_outline_rounded,
         title: Text('Delete Category "${category.title}"?'),
         content: Text(
           category.isCustom
@@ -772,8 +782,10 @@ class _QueendomManagementScreenState
   ) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
+        accentColor: const Color(0xFFE53935),
+        badgeIcon: Icons.delete_outline_rounded,
         title: Text('Delete Family "$family"?'),
         content: const Text(
           'This Queendom family will be removed from group creation and editing options. Default families can be restored anytime with "Reset to Defaults".',
@@ -808,13 +820,15 @@ class _QueendomManagementScreenState
   ) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
+        accentColor: Colors.orangeAccent,
+        badgeIcon: Icons.restart_alt_rounded,
         title: const Row(
           children: [
             Icon(Icons.restart_alt_rounded, color: Colors.orangeAccent),
             SizedBox(width: 8),
-            Text('Reset to Defaults?'),
+            Expanded(child: Text('Reset to Defaults?')),
           ],
         ),
         content: const Text(
@@ -994,15 +1008,9 @@ class _CategoryFormBottomSheetState extends State<_CategoryFormBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1352,7 +1360,6 @@ class _CategoryFormBottomSheetState extends State<_CategoryFormBottomSheet> {
             ),
           ],
         ),
-      ),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/screens/multi_gallery_shuffled_screen.dart';
@@ -188,45 +189,18 @@ class _MultiGalleryShuffleSheetState
 
     final sheetHeight = MediaQuery.sizeOf(context).height * 0.85;
 
-    return Container(
+    return AiCompanionBottomSheet(
       height: sheetHeight,
-      decoration: BoxDecoration(
-        color: const Color(0xFF141124),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(
-          top: BorderSide(
-            color: Colors.white.withValues(alpha: 0.14),
-            width: 1.2,
-          ),
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black54,
-            blurRadius: 24,
-            offset: Offset(0, -6),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        bottom: true,
-        child: Column(
-          children: [
-            // Drag handle pill
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 12),
-                width: 42,
-                height: 4.5,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-            ),
+      expandChild: true,
+      accentColor: widget.accentColor,
+      badgeIcon: Icons.shuffle_rounded,
+      cueHint: 'picking galleries to shuffle',
+      child: Column(
+        children: [
+          const SizedBox(height: 8),
 
-            // Header Row
-            Padding(
+          // Header Row
+          Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(
                 children: [
@@ -827,7 +801,6 @@ class _MultiGalleryShuffleSheetState
             ],
           ],
         ),
-      ),
     );
   }
 }

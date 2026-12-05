@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
@@ -48,30 +49,17 @@ class DuplicateComparisonSheet extends StatelessWidget {
     final dateFormat = DateFormat('d MMM y, HH:mm');
     final duplicate = duplicateItem.image;
 
-    return Container(
+    return AiCompanionBottomSheet(
       height: MediaQuery.of(context).size.height * 0.88,
-      decoration: const BoxDecoration(
-        color: Color(0xFF13111C),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      expandChild: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.compare_rounded,
+      cueHint: 'comparing duplicate photos',
       child: Column(
         children: [
-          // Drag handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
           // Header
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: Row(
               children: [
                 Container(

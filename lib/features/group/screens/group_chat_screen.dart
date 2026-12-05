@@ -101,49 +101,22 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final accent = _accentColor;
     final presets = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      scrollable: true,
+      accentColor: accent,
+      badgeIcon: Icons.timer_outlined,
+      cueHint: 'tuning roleplay interval',
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            return Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B192A),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(24)),
-                border: Border.all(
-                  color: accent.withValues(alpha: 0.35),
-                  width: 1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    blurRadius: 20,
-                    offset: const Offset(0, -4),
-                  ),
-                ],
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Handle
-                    Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-
-                    // Title
-                    Row(
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Title
+                Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(6),
@@ -348,9 +321,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                       ),
                     ),
                   ],
-                ),
-              ),
-            );
+                );
           },
         );
       },
@@ -862,7 +833,28 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => const Center(child: CircularProgressIndicator()),
+        builder: (context) => const PopScope(
+          canPop: false,
+          child: AiCompanionDialogFrame(
+            companionCue: 'is setting wallpaper...',
+            badgeIcon: Icons.wallpaper_rounded,
+            maxWidth: 300,
+            body: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text(
+                    'Updating sanctuary wallpaper...',
+                    style: TextStyle(color: Colors.white, fontSize: 13.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
 

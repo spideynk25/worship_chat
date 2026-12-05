@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
@@ -160,32 +161,17 @@ class _QueendomGroupPickerSheetState extends State<_QueendomGroupPickerSheet>
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
 
-    return Container(
-      height: mediaQuery.size.height * 0.75,
-      decoration: const BoxDecoration(
-        color: Color(0xFF161324),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-          // Drag handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 8),
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
+    return AiCompanionBottomSheet(
+      height: mediaQuery.size.height * 0.78,
+      expandChild: true,
+      accentColor: const Color(0xFFFFD700),
+      badgeIcon: Icons.groups_rounded,
+      cueHint: 'picking a Queendom group',
+      child: Column(
+        children: [
           // Header
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
             child: Row(
               children: [
                 Container(
@@ -364,8 +350,7 @@ class _QueendomGroupPickerSheetState extends State<_QueendomGroupPickerSheet>
           ),
         ],
       ),
-    ),
-  );
+    );
   }
 }
 
@@ -642,9 +627,10 @@ Future<void> confirmAndWishCategoryGroups({
   final count = groupsToWish.length;
   final confirm = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AiAlertDialog(
       backgroundColor: const Color(0xFF1E1A2E),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      accentColor: accentColor,
+      badgeIcon: Icons.favorite_rounded,
       title: Row(
         children: [
           const Text('🙇🏻‍♂️', style: TextStyle(fontSize: 22)),
@@ -699,12 +685,17 @@ Future<void> confirmAndWishCategoryGroups({
   final snapshotGroups = List<GroupModel>.from(groupsToWish);
 
   try {
+    int? activeTaskId;
     final sentCount =
         await BackgroundTaskService.instance.runWithBackgroundTask<int>(
       title: 'Wishing $categoryTitle',
       initialMessage:
           'Sending wishes to ${snapshotGroups.length} ${snapshotGroups.length == 1 ? 'mistress' : 'mistresses'}...',
       successMessage: 'Sent royal wishes to $categoryTitle',
+      kind: AiLiveTaskKind.wish,
+      targetLabel: categoryTitle,
+      maxProgress: snapshotGroups.length,
+      onTaskStarted: (id) => activeTaskId = id,
       task: (updateProgress) async {
         int sent = 0;
         final total = snapshotGroups.length;
@@ -715,6 +706,13 @@ Future<void> confirmAndWishCategoryGroups({
           final displayName = group.nameWithPosition.trim().isNotEmpty
               ? group.nameWithPosition.trim()
               : group.name;
+          if (activeTaskId != null) {
+            BackgroundTaskService.instance.updateLiveContext(
+              activeTaskId!,
+              currentItemLabel: displayName,
+              previewUrl: group.groupPic,
+            );
+          }
           updateProgress(
             'Wishing $displayName (${sent + 1}/$total)...',
             progress: sent,

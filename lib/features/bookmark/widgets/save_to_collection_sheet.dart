@@ -76,9 +76,10 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
   void _showCreateDialog() {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E1A2D),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        accentColor: tabColor,
+        badgeIcon: Icons.create_new_folder_outlined,
         title: const Text(
           'New Collection',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -127,29 +128,16 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF161322),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.75,
-        ),
-        child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Handle bar
-            Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 8),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-
+    return AiCompanionBottomSheet(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      accentColor: tabColor,
+      badgeIcon: Icons.bookmark_add_rounded,
+      cueHint: 'saving to your collections',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             // Header
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -391,8 +379,6 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
             ),
           ],
         ),
-      ),
-    ),
     );
   }
 }

@@ -255,12 +255,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _confirmPasswordReset(String email) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (dialogCtx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-        ),
+        accentColor: tabColor,
+        badgeIcon: Icons.lock_reset_rounded,
         title: const Text(
           'Reset Password',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
@@ -292,12 +290,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _confirmSignOut() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (dialogCtx) => AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-        ),
+        accentColor: const Color(0xFFFF6B6B),
+        badgeIcon: Icons.logout_rounded,
         title: const Text(
           'Sign Out',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),

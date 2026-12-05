@@ -83,28 +83,14 @@ class _AddBookmarksToCollectionSheetState
   Widget build(BuildContext context) {
     final newlySelectedCount = _selectedIds.length;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-      ),
-      decoration: const BoxDecoration(
-        color: Color(0xFF161322),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Handle bar
-            Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 8),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-
+    return AiCompanionBottomSheet(
+      height: MediaQuery.sizeOf(context).height * 0.85,
+      expandChild: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.library_add_rounded,
+      cueHint: 'adding bookmarks to this collection',
+      child: Column(
+        children: [
             // Header
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -250,7 +236,6 @@ class _AddBookmarksToCollectionSheetState
             ),
           ],
         ),
-      ),
     );
   }
 }

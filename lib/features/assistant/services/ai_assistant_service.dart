@@ -57,7 +57,9 @@ class AiAssistantService {
     required String systemPrompt,
     required List<AiChatMessage> history,
     int maxHistoryMessages = 14,
+    double? temperatureOverride,
   }) async {
+    final effectiveTemperature = temperatureOverride ?? settings.temperature;
     final trimmedHistory = history
         .where((m) => !m.isError && m.content.trim().isNotEmpty)
         .toList();
@@ -74,13 +76,17 @@ class AiAssistantService {
 
     switch (settings.connectionMode) {
       case AiConnectionMode.vercelProxy:
-        return _callVercelProxy(settings, payloadMessages);
+        return _callVercelProxy(
+          settings,
+          payloadMessages,
+          temperature: effectiveTemperature,
+        );
       case AiConnectionMode.directOpenRouter:
         return _callOpenAiCompatibleEndpoint(
           url: kDefaultOpenRouterChatUrl,
           apiKey: settings.apiKey.trim(),
           modelId: settings.effectiveModelId,
-          temperature: settings.temperature,
+          temperature: effectiveTemperature,
           messages: payloadMessages,
           requireApiKey: true,
         );
@@ -96,7 +102,7 @@ class AiAssistantService {
           url: customUrl,
           apiKey: settings.apiKey.trim(),
           modelId: settings.effectiveModelId,
-          temperature: settings.temperature,
+          temperature: effectiveTemperature,
           messages: payloadMessages,
           requireApiKey: false,
         );
@@ -118,8 +124,10 @@ class AiAssistantService {
 
   Future<AiCompletionResult> _callVercelProxy(
     AiAssistantSettings settings,
-    List<Map<String, String>> messages,
-  ) async {
+    List<Map<String, String>> messages, {
+    double? temperature,
+  }) async {
+    final effectiveTemp = temperature ?? settings.temperature;
     final base = (settings.vercelBaseUrl.trim().isEmpty
             ? kDefaultVercelBackendUrl
             : settings.vercelBaseUrl.trim())
@@ -148,7 +156,7 @@ class AiAssistantService {
         data: {
           'model': settings.effectiveModelId,
           'messages': messages,
-          'temperature': settings.temperature,
+          'temperature': effectiveTemp,
           if (userKey.isNotEmpty) 'userApiKey': userKey,
         },
       );

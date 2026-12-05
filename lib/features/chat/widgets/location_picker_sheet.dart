@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/map_style_config.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 
 enum LocationShareType { current, live }
@@ -383,16 +384,12 @@ class _LocationPickerSheetState extends State<LocationPickerSheet>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag handle
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.24),
-                  borderRadius: BorderRadius.circular(2),
-                ),
+            const ClipRRect(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(23)),
+              child: AiCompanionBottomSheetHeader(
+                accentColor: Color(0xFF4FC3F7),
+                badgeIcon: Icons.pin_drop_rounded,
+                cueHint: 'picking a location',
               ),
             ),
 

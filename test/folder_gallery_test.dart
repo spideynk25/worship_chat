@@ -326,7 +326,7 @@ void main() {
       // Confirm dialog appears
       expect(find.text('Delete 2 Photos?'), findsOneWidget);
       final confirmDeleteBtn = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.bySubtype<AlertDialog>(),
         matching: find.widgetWithText(ElevatedButton, 'Delete'),
       );
       await tester.tap(confirmDeleteBtn);
@@ -375,7 +375,7 @@ void main() {
       // Confirm dialog appears
       expect(find.text('Delete Photo?'), findsOneWidget);
       final confirmBtn = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.bySubtype<AlertDialog>(),
         matching: find.widgetWithText(ElevatedButton, 'Delete'),
       );
       await tester.tap(confirmBtn);

@@ -963,9 +963,10 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
   Future<void> _handleStopSharing() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1E2130),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        accentColor: const Color(0xFFFF5252),
+        badgeIcon: Icons.location_off_rounded,
         title: const Text(
           'Stop Sharing Location?',
           style: TextStyle(color: Colors.white, fontSize: 17),
@@ -2036,36 +2037,19 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
   /// Google Maps–style Map Type Picker Bottom Sheet.
   void _openMapTypeSheet() {
     HapticFeedback.selectionClick();
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      accentColor: const Color(0xFF4FC3F7),
+      badgeIcon: Icons.layers_rounded,
+      cueHint: 'choosing map style',
+      contentPadding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
       builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Color(0xFF171926),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    Row(
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
                       children: [
                         const Text(
                           'Map type',
@@ -2099,11 +2083,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
                       ],
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
-        );
+                );
       },
     );
   }
@@ -2244,19 +2224,17 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
         type: MaterialType.transparency,
         child: ListView(
           controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 26),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 26),
           children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.24),
-                borderRadius: BorderRadius.circular(2),
-              ),
+          const ClipRRect(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+            child: AiCompanionBottomSheetHeader(
+              accentColor: Color(0xFF4FC3F7),
+              badgeIcon: Icons.location_on_rounded,
+              cueHint: 'tracking live location',
             ),
           ),
+          const SizedBox(height: 8),
 
           // Title, Speed Pill & Close Pin / Clear
           Row(

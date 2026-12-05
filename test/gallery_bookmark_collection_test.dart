@@ -257,7 +257,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify dialog is shown
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.bySubtype<AlertDialog>(), findsOneWidget);
       expect(find.text('Collection name'), findsOneWidget);
 
       // Enter name and submit
@@ -266,7 +266,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Dialog dismissed
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.bySubtype<AlertDialog>(), findsNothing);
     });
 
     testWidgets('Displays empty state message when no collections exist',

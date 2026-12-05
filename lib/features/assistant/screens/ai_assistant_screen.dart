@@ -89,8 +89,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   Future<void> _confirmClearHistory(AiCharacterProfile profile) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1A172B),
+        accentColor: const Color(0xFFFF5252),
+        badgeIcon: Icons.delete_sweep_rounded,
         title: Text(
           'Clear Chat with ${profile.shortName}?',
           style: const TextStyle(color: Colors.white, fontSize: 17),

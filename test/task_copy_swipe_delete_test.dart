@@ -147,7 +147,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.bySubtype<AlertDialog>(),
           matching: find.text('Delete'),
         ),
       );
@@ -229,7 +229,7 @@ void main() {
 
       await tester.tap(
         find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.bySubtype<AlertDialog>(),
           matching: find.text('Delete'),
         ),
       );

@@ -608,9 +608,13 @@ class _CombinedContactsScreenState
   }
 
   Future<void> _pickAndOpenMedia(BuildContext context) async {
-    await showModalBottomSheet(
+    await showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      accentColor: const Color(0xFF00BFA5),
+      badgeIcon: Icons.auto_awesome_motion_rounded,
+      cueHint: 'adding a new status update',
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
       builder: (_) => _StatusPickerSheet(
         onFilesPicked: (List<File> files, bool isVideo) {
           if (!context.mounted || files.isEmpty) return;
@@ -924,77 +928,66 @@ class _StatusPickerSheet extends StatelessWidget {
 
   Future<void> _pickFromCamera(BuildContext context) async {
     Navigator.pop(context);
-    await showModalBottomSheet(
+    await showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      accentColor: const Color(0xFF00BFA5),
+      badgeIcon: Icons.camera_alt_rounded,
+      cueHint: 'choosing camera photo or video',
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
       builder: (_) => _CameraTypeSheet(onFilesPicked: onFilesPicked),
     );
   }
 
   Future<void> _pickFromGallery(BuildContext context) async {
     Navigator.pop(context);
-    await showModalBottomSheet(
+    await showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      accentColor: const Color(0xFF7C4DFF),
+      badgeIcon: Icons.photo_library_rounded,
+      cueHint: 'choosing gallery photo or video',
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
       builder: (_) => _GalleryTypeSheet(onFilesPicked: onFilesPicked),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF1F1F1F),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Add to status',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 24),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            _PickerOption(
+              icon: Icons.camera_alt_rounded,
+              label: 'Camera',
+              color: const Color(0xFF00BFA5),
+              onTap: () => _pickFromCamera(context),
             ),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Add to status',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            _PickerOption(
+              icon: Icons.photo_library_rounded,
+              label: 'Gallery',
+              color: const Color(0xFF7C4DFF),
+              onTap: () => _pickFromGallery(context),
             ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _PickerOption(
-                  icon: Icons.camera_alt_rounded,
-                  label: 'Camera',
-                  color: const Color(0xFF00BFA5),
-                  onTap: () => _pickFromCamera(context),
-                ),
-                _PickerOption(
-                  icon: Icons.photo_library_rounded,
-                  label: 'Gallery',
-                  color: const Color(0xFF7C4DFF),
-                  onTap: () => _pickFromGallery(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
@@ -1025,59 +1018,40 @@ class _CameraTypeSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF1F1F1F),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Camera',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 24),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            _PickerOption(
+              icon: Icons.photo_camera_rounded,
+              label: 'Photo',
+              color: const Color(0xFF00BFA5),
+              onTap: () => _takePhoto(context),
             ),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Camera',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            _PickerOption(
+              icon: Icons.videocam_rounded,
+              label: 'Video',
+              color: const Color(0xFFE53935),
+              onTap: () => _recordVideo(context),
             ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _PickerOption(
-                  icon: Icons.photo_camera_rounded,
-                  label: 'Photo',
-                  color: const Color(0xFF00BFA5),
-                  onTap: () => _takePhoto(context),
-                ),
-                _PickerOption(
-                  icon: Icons.videocam_rounded,
-                  label: 'Video',
-                  color: const Color(0xFFE53935),
-                  onTap: () => _recordVideo(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
@@ -1115,59 +1089,40 @@ class _GalleryTypeSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF1F1F1F),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Gallery',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 24),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            _PickerOption(
+              icon: Icons.photo_library_rounded,
+              label: 'Photo',
+              color: const Color(0xFF7C4DFF),
+              onTap: () => _pickPhoto(context),
             ),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Gallery',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            _PickerOption(
+              icon: Icons.video_library_rounded,
+              label: 'Video',
+              color: const Color(0xFFE53935),
+              onTap: () => _pickVideo(context),
             ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _PickerOption(
-                  icon: Icons.photo_library_rounded,
-                  label: 'Photo',
-                  color: const Color(0xFF7C4DFF),
-                  onTap: () => _pickPhoto(context),
-                ),
-                _PickerOption(
-                  icon: Icons.video_library_rounded,
-                  label: 'Video',
-                  color: const Color(0xFFE53935),
-                  onTap: () => _pickVideo(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }

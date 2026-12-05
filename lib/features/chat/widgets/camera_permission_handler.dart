@@ -47,7 +47,9 @@ class CameraPermissionHandler {
   static void _showPermissionDeniedDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AiAlertDialog(
+        accentColor: Colors.orangeAccent,
+        badgeIcon: Icons.camera_alt_outlined,
         title: const Text('Camera Permission Required'),
         content: const Text(
           'Camera and microphone permissions are required to take photos and videos. '

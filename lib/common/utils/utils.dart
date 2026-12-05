@@ -14,6 +14,8 @@ import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/models/user_model.dart';
 
+export 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+export 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 export 'package:worship_chat/common/widgets/custom_snackbar.dart';
 
 String? safeCurrentUserId() {

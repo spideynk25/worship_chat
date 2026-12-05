@@ -12,14 +12,19 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/services/ai_action_parser.dart';
+import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
 import 'package:worship_chat/features/assistant/services/ai_assistant_service.dart';
 import 'package:worship_chat/features/assistant/services/ai_context_service.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
+import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
+import 'package:worship_chat/models/bookmark_collection_model.dart';
+import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
+import 'package:worship_chat/models/subtasks.dart';
 import 'package:worship_chat/models/todo.dart';
 import 'package:worship_chat/router.dart';
 
@@ -425,6 +430,455 @@ Checking details now.
         collected.groupLoreById['grp_sakura'],
         equals(['[Pinned] Sakura serves Queen Anupama with healing herbs & loyalty.']),
       );
+    });
+
+    test('accurately highlights today birthdays, wraps recurring dates, and states None today when absent', () {
+      final dec6Today = DateTime(2026, 12, 6);
+      final promptWithToday = AiContextService.buildSystemPrompt(
+        settings: const AiAssistantSettings(),
+        now: dec6Today,
+        snapshot: AiAppContextSnapshot(
+          groups: [
+            GroupModel(
+              senderId: 'u1',
+              name: 'Krithi Shetty',
+              groupId: 'g_krithi',
+              lastMessage: '',
+              groupPic: '',
+              membersUid: const ['u1'],
+              fcmTokens: const [],
+              unseenMessages: const {},
+              position: 'First Born Princess',
+              queendom: 'Queen Pooja',
+              galleryCount: 84,
+            ),
+          ],
+          upcomingEvents: [
+            Event(
+              id: 'bday_today',
+              title: "Krithi Shetty's Birthday",
+              description: 'Royal Birthday',
+              date: DateTime(2003, 12, 6),
+              time: const TimeOfDay(hour: 0, minute: 0),
+              isRecurring: true,
+              createdBy: 'u1',
+              userId: 'u1',
+              connectedGroupId: 'g_krithi',
+              connectedQueendom: 'Queen Pooja',
+            ),
+            Event(
+              id: 'bday_feb',
+              title: "Queen Rashmika's Birthday",
+              description: 'Annual celebration',
+              date: DateTime(1996, 2, 14),
+              time: const TimeOfDay(hour: 0, minute: 0),
+              isRecurring: true,
+              createdBy: 'u1',
+              userId: 'u1',
+              connectedQueendom: 'Queen Rashmika',
+            ),
+            Event(
+              id: 'bday_next_week',
+              title: "Anupama's Birthday",
+              description: 'Upcoming celebration',
+              date: DateTime(1996, 12, 12),
+              time: const TimeOfDay(hour: 0, minute: 0),
+              isRecurring: true,
+              createdBy: 'u1',
+              userId: 'u1',
+              connectedQueendom: 'Queen Anupama',
+            ),
+          ],
+        ),
+      );
+
+      expect(promptWithToday, contains('Birthdays TODAY (Dec 6, 2026):'));
+      expect(
+        promptWithToday,
+        contains('First Born Princess Krithi Shetty [Queen Pooja] — Event: "Krithi Shetty\'s Birthday"'),
+      );
+      expect(promptWithToday, contains('Dec 12 (in 6 days) [Birthday]'));
+      expect(promptWithToday, contains('Feb 14 (in 70 days) [Birthday]'));
+
+      final dec7Prompt = AiContextService.buildSystemPrompt(
+        settings: const AiAssistantSettings(),
+        now: DateTime(2026, 12, 7),
+        snapshot: AiAppContextSnapshot(
+          upcomingEvents: [
+            Event(
+              id: 'bday_dec12',
+              title: "Anupama's Birthday",
+              description: 'Upcoming celebration',
+              date: DateTime(1996, 12, 12),
+              time: const TimeOfDay(hour: 0, minute: 0),
+              isRecurring: true,
+              createdBy: 'u1',
+              userId: 'u1',
+            ),
+          ],
+        ),
+      );
+      expect(dec7Prompt, contains('Birthdays TODAY (Dec 7, 2026):\n  * None today.'));
+      expect(dec7Prompt, contains('Dec 12 (in 5 days) [Birthday]'));
+    });
+
+    test('includes total gallery photos, Queendom counts, bookmarks, custom families, >50 Mistresses, and query-matched Mistress details', () {
+      final bulkMistresses = List.generate(
+        54,
+        (i) => GroupModel(
+          senderId: 'u1',
+          name: i == 53 ? 'Zara Celestia' : 'Mistress_${i.toString().padLeft(2, '0')}',
+          groupId: 'grp_$i',
+          lastMessage: '',
+          groupPic: '',
+          membersUid: const ['u1', 'u2'],
+          fcmTokens: const [],
+          unseenMessages: const {},
+          queendom: i.isEven ? 'Queen Pooja' : 'Queen Rashmika',
+          family: i == 53 ? 'Celestia' : null,
+          galleryCount: i == 53 ? 127 : 10,
+        ),
+      );
+
+      final krithiWife = GroupModel(
+        senderId: 'u1',
+        name: 'Krithi Shetty',
+        groupId: 'grp_krithi',
+        lastMessage: 'Devoted gallery ready',
+        groupPic: '',
+        membersUid: const ['u1', 'u2', 'u3'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        family: 'Celestia',
+        position: 'First Born Princess',
+        galleryCount: 84,
+      );
+
+      final allGroups = [...bulkMistresses, krithiWife];
+      // Total photos = 53 * 10 + 127 + 84 = 741
+      final prompt = AiContextService.buildSystemPrompt(
+        settings: const AiAssistantSettings(),
+        now: DateTime(2026, 12, 6),
+        snapshot: AiAppContextSnapshot(
+          groups: allGroups,
+          bookmarksCount: 19,
+          bookmarksByGroupName: const {'Krithi Shetty': 11, 'Zara Celestia': 8},
+          userQuery: 'how many photos does Krithi have in gallery?',
+          upcomingEvents: [
+            Event(
+              id: 'ev_k',
+              title: "Krithi Shetty's Birthday",
+              description: '',
+              date: DateTime(2003, 12, 20),
+              time: const TimeOfDay(hour: 9, minute: 0),
+              isRecurring: true,
+              createdBy: 'u1',
+              userId: 'u1',
+              connectedGroupId: 'grp_krithi',
+            ),
+          ],
+        ),
+      );
+
+      expect(prompt, contains('Total Gallery Photos across entire app: 741'));
+      expect(prompt, contains('Saved Bookmarks: 19'));
+      expect(prompt, contains('Top Bookmarked Mistresses: Krithi Shetty: 11, Zara Celestia: 8'));
+      expect(prompt, contains('Custom Families (1): Celestia'));
+      expect(prompt, contains('Query-Matched Mistresses (Exact Live Data):'));
+      expect(prompt, contains('Gallery Photos: 84'));
+      expect(prompt, contains('Members: 3'));
+      expect(prompt, contains('Next Birthday: Dec 20 (in 14 days)'));
+      expect(prompt, contains('Zara Celestia — 127 photos'));
+      expect(prompt, contains('All Mistresses & Groups Directory (55 total, Total Gallery Photos: 741)'));
+    });
+
+    test('AiAssistantNotifier forwards userQuery so queried Mistress data enters system prompt', () async {
+      final tempHiveDir = Directory.systemTemp.createTempSync('ai_query_hive_');
+      Hive.init(tempHiveDir.path);
+      final groupsBox = await Hive.openBox('groups_cache');
+      addTearDown(() async {
+        await Hive.close();
+        if (tempHiveDir.existsSync()) {
+          await tempHiveDir.delete(recursive: true);
+        }
+      });
+
+      final targetedGroup = GroupModel(
+        senderId: 'u1',
+        name: 'Deepika Padukone',
+        groupId: 'grp_deepika',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        position: 'Supreme Goddess',
+        queendom: 'Queen Rashmika',
+        family: 'Celestia',
+        galleryCount: 256,
+      );
+      await groupsBox.put('groups_all_u1', [targetedGroup.toMap()]);
+
+      String? capturedSystemPrompt;
+      final dio = Dio();
+      dio.httpClientAdapter = _MockAdapter((options) async {
+        final data = options.data as Map<String, dynamic>;
+        final messages = data['messages'] as List<dynamic>;
+        capturedSystemPrompt = messages.first['content'] as String?;
+        return ResponseBody.fromString(
+          jsonEncode({
+            'reply': 'Supreme Goddess Deepika Padukone has 256 photos in her gallery.',
+            'model': kDefaultOpenRouterModel,
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          aiAssistantServiceProvider.overrideWithValue(
+            AiAssistantService(
+              dio: dio,
+              idTokenProvider: () async => 'test-token',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(aiAssistantProvider.notifier)
+          .sendMessage('How many photos does Deepika have?');
+
+      expect(capturedSystemPrompt, isNotNull);
+      expect(capturedSystemPrompt, contains('Query-Matched Mistresses (Exact Live Data):'));
+      expect(
+        capturedSystemPrompt,
+        contains('Supreme Celestia Goddess Deepika Padukone'),
+      );
+      expect(capturedSystemPrompt, contains('Gallery Photos: 256'));
+      expect(capturedSystemPrompt, contains('Total Gallery Photos across entire app: 256'));
+    });
+
+    test('computes A-to-Z pre-verified facts for subtasks, bookmark collections, wish windows, unread chats, contacts, rankings, and month birthdays', () {
+      final nowEvening = DateTime(2026, 12, 6, 20, 0); // Evening & Night window
+      final pooja = GroupModel(
+        senderId: 'u1',
+        name: 'Pooja',
+        groupId: 'g_pooja',
+        lastMessage: 'Blessings tonight',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {'u1': true},
+        position: 'Queen',
+        queendom: 'Queen Pooja',
+        galleryCount: 310,
+        isRoleplayActive: true,
+        roleplayMode: 'manual',
+      );
+      final krithi = GroupModel(
+        senderId: 'u1',
+        name: 'Krithi Shetty',
+        groupId: 'g_krithi',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        position: 'First Born Princess',
+        queendom: 'Queen Pooja',
+        family: 'Celestia',
+        galleryCount: 84,
+      );
+      final namiWife = GroupModel(
+        senderId: 'u1',
+        name: 'Ananya',
+        groupId: 'g_wife',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        isSubGroup: true,
+        subGroupType: 'wife',
+        parentGroupId: 'g_pooja',
+        parentGroupName: 'Queen Pooja',
+        queendom: 'Queen Pooja',
+        galleryCount: 0,
+      );
+
+      final snapshot = AiAppContextSnapshot(
+        userName: 'Nandha',
+        userHandle: 'nandha_devotee',
+        userEmail: 'nandha@example.com',
+        currentUserUid: 'u1',
+        groups: [pooja, krithi, namiWife],
+        todos: [
+          TodoModel(
+            id: 't1',
+            title: 'Festival Prep',
+            createdBy: 'u1',
+            totalSubtasks: 2,
+            completedSubtasks: 1,
+          ),
+        ],
+        subtasksByTodoId: {
+          't1': [
+            SubtaskModel(
+              id: 's1',
+              title: 'Buy flowers',
+              completed: true,
+              parentTaskId: 't1',
+            ),
+            SubtaskModel(
+              id: 's2',
+              title: 'Prepare lamp',
+              completed: false,
+              parentTaskId: 't1',
+            ),
+          ],
+        },
+        bookmarksCount: 15,
+        bookmarksByGroupName: const {'Queen Pooja': 10, 'Krithi Shetty': 5},
+        bookmarkCollections: [
+          BookmarkCollectionModel(
+            id: 'c1',
+            userId: 'u1',
+            name: 'Golden Favorites',
+            bookmarkIds: const ['b1', 'b2', 'b3'],
+            createdAt: DateTime(2026, 12, 1),
+            updatedAt: DateTime(2026, 12, 6),
+          ),
+        ],
+        directContacts: [
+          ChatContact(
+            name: 'Aria',
+            profilePic: '',
+            uid: 'u2',
+            timeSent: DateTime(2026, 12, 6, 19, 30),
+            lastMessage: 'See you soon',
+            fcmToken: '',
+            unseenCount: true,
+            chatBackgroundUrl: '',
+          ),
+        ],
+        configuredFamilies: const ['Aura', 'Celestia'],
+        wishedGroupIdsInWindow: const {},
+        allEvents: [
+          Event(
+            id: 'e1',
+            title: "Krithi Shetty's Birthday",
+            description: '',
+            date: DateTime(2003, 12, 20),
+            time: const TimeOfDay(hour: 9, minute: 0),
+            isRecurring: true,
+            createdBy: 'u1',
+            userId: 'u1',
+            connectedGroupId: 'g_krithi',
+          ),
+        ],
+        userQuery:
+            'Which mistresses have most or zero photos, pending wishes in window, subtasks, bookmarks, unread chats, and birthdays in December?',
+      );
+
+      final prompt = AiContextService.buildSystemPrompt(
+        settings: const AiAssistantSettings(),
+        snapshot: snapshot,
+        now: nowEvening,
+      );
+
+      expect(prompt, contains('[EXACT PRE-COMPUTED FACTS FOR CURRENT QUESTION]:'));
+      expect(prompt, contains('#1 Queen Pooja: 310 photos'));
+      expect(prompt, contains('Groups with 0 photos (1): Wife of Queen Pooja - Ananya'));
+      expect(prompt, contains('Evening & Night Celestial Devotion'));
+      expect(
+        prompt,
+        contains('Pending = 1 -> First Born Celestia Princess Krithi Shetty'),
+      );
+      expect(prompt, contains('Task "Festival Prep": 1/2 subtasks done -> Subtasks: [✓] Buy flowers, [ ] Prepare lamp'));
+      expect(prompt, contains('Collections Detail: Golden Favorites (3 items)'));
+      expect(prompt, contains('Unread Group Chats (1): Queen Pooja'));
+      expect(prompt, contains('Direct 1-to-1 Contacts (1 total, 1 unread): Aria [UNREAD]'));
+      expect(prompt, contains('All Birthdays & Events in December (1): Dec 20: Krithi Shetty\'s Birthday'));
+      expect(prompt, contains('Username handle: @nandha_devotee'));
+    });
+
+    test('resolves multi-turn follow-up pronouns and clamps temperature for factual data queries', () async {
+      final tempHiveDir = Directory.systemTemp.createTempSync('ai_followup_hive_');
+      Hive.init(tempHiveDir.path);
+      final groupsBox = await Hive.openBox('groups_cache');
+      addTearDown(() async {
+        await Hive.close();
+        if (tempHiveDir.existsSync()) {
+          await tempHiveDir.delete(recursive: true);
+        }
+      });
+
+      final krithiGroup = GroupModel(
+        senderId: 'u1',
+        name: 'Krithi Shetty',
+        groupId: 'grp_krithi_follow',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        position: 'First Born Princess',
+        queendom: 'Queen Pooja',
+        galleryCount: 92,
+      );
+      await groupsBox.put('groups_all_u1', [krithiGroup.toMap()]);
+
+      final capturedPrompts = <String?>[];
+      final capturedTemps = <double?>[];
+      final dio = Dio();
+      dio.httpClientAdapter = _MockAdapter((options) async {
+        final data = options.data as Map<String, dynamic>;
+        final messages = data['messages'] as List<dynamic>;
+        capturedPrompts.add(messages.first['content'] as String?);
+        capturedTemps.add((data['temperature'] as num?)?.toDouble());
+        return ResponseBody.fromString(
+          jsonEncode({
+            'reply': 'First Born Princess Krithi Shetty has 92 photos.',
+            'model': kDefaultOpenRouterModel,
+          }),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          aiAssistantServiceProvider.overrideWithValue(
+            AiAssistantService(
+              dio: dio,
+              idTokenProvider: () async => 'test-token',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Turn 1 mentions Krithi; Turn 2 asks with a pronoun ("she").
+      await container
+          .read(aiAssistantProvider.notifier)
+          .sendMessage('Tell me about Krithi.');
+      await container
+          .read(aiAssistantProvider.notifier)
+          .sendMessage('How many photos does she have?');
+
+      expect(capturedPrompts, hasLength(2));
+      expect(capturedPrompts[1], contains('First Born Princess Krithi Shetty'));
+      expect(capturedPrompts[1], contains('EXACT galleryCount = 92 photos'));
+      expect(AiAppQuerySolver.isFactualDataQuery('How many photos does she have?'), isTrue);
+      expect(capturedTemps[1], 0.15);
     });
   });
 
@@ -1057,6 +1511,169 @@ Checking details now.
       expect(oldestFinder, findsNothing);
     });
   });
+
+  group('Offline & Rate-Limit App Solver Fallback', () {
+    test('answers factual app queries immediately from local data on 429 rate_limited',
+        () async {
+      final tempHiveDir = Directory.systemTemp.createTempSync('ai_offline_hive_');
+      Hive.init(tempHiveDir.path);
+      final groupsBox = await Hive.openBox('groups_cache');
+      addTearDown(() async {
+        await Hive.close();
+        if (tempHiveDir.existsSync()) {
+          await tempHiveDir.delete(recursive: true);
+        }
+      });
+
+      final now = DateTime.now();
+      final deepika = GroupModel(
+        senderId: 'u1',
+        name: 'Deepika Padukone',
+        groupId: 'grp_deepika_offline',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        position: 'Supreme Goddess',
+        queendom: 'Queen Rashmika',
+        family: 'Celestia',
+        galleryCount: 256,
+      );
+      await groupsBox.put('groups_all_u1', [deepika.toMap()]);
+
+      final events = [
+        Event(
+          id: 'ev_bday_today',
+          title: "Deepika Padukone's Birthday",
+          description: 'Celebrate today',
+          date: DateTime(2000, now.month, now.day),
+          time: const TimeOfDay(hour: 9, minute: 0),
+          createdBy: 'u1',
+          userId: 'u1',
+          isRecurring: true,
+          connectedGroupId: 'grp_deepika_offline',
+          connectedGroupName: 'Deepika Padukone',
+        ),
+      ];
+
+      final dio = Dio();
+      dio.httpClientAdapter = _MockAdapter((options) async {
+        return ResponseBody.fromString(
+          jsonEncode({'code': 'rate_limited'}),
+          429,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          aiAssistantServiceProvider.overrideWithValue(
+            AiAssistantService(
+              dio: dio,
+              idTokenProvider: () async => 'test-token',
+            ),
+          ),
+          eventControllerProvider.overrideWith(
+            () => _FakeEventController(events),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(aiAssistantProvider.notifier).sendMessage(
+            'Whose birthday is today and how many photos does Deepika Padukone have?',
+          );
+
+      final chatState = container.read(aiAssistantProvider);
+      expect(chatState.messages.length, 2);
+      final reply = chatState.messages.last;
+      expect(reply.isError, isFalse);
+      expect(reply.modelUsed, 'offline-app-solver');
+      expect(reply.content, contains('256'));
+      expect(reply.content, contains('Deepika Padukone'));
+      expect(reply.content, contains('rate-limited'));
+    });
+
+    test('crafts copyable wish action offline during network failure and errors cleanly on non-app chat',
+        () async {
+      final tempHiveDir = Directory.systemTemp.createTempSync('ai_wish_offline_');
+      Hive.init(tempHiveDir.path);
+      await Hive.openBox('groups_cache');
+      addTearDown(() async {
+        await Hive.close();
+        if (tempHiveDir.existsSync()) {
+          await tempHiveDir.delete(recursive: true);
+        }
+      });
+
+      final dio = Dio();
+      dio.httpClientAdapter = _MockAdapter((options) async {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Offline device',
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          aiAssistantServiceProvider.overrideWithValue(
+            AiAssistantService(
+              dio: dio,
+              idTokenProvider: () async => 'test-token',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(aiAssistantSettingsProvider.notifier)
+          .setCharacter(AiCharacterId.makima);
+
+      // 1) Wish prompt + companion question succeeds offline with copy_wish card
+      await container.read(aiAssistantProvider.notifier).sendMessage(
+            'Who are you and write a birthday wish for Queen Rashmika',
+          );
+
+      var state = container.read(aiAssistantProvider);
+      expect(state.messages.length, 2);
+      final wishReply = state.messages.last;
+      expect(wishReply.isError, isFalse);
+      expect(wishReply.modelUsed, 'offline-app-solver');
+      expect(wishReply.content, contains('Fuck Toy of Queen Rashmika'));
+      expect(wishReply.proposedActions.length, 1);
+      expect(wishReply.proposedActions.first.type, AiActionType.copyWish);
+      expect(
+        wishReply.proposedActions.first.params['text'],
+        contains('Queen Rashmika'),
+      );
+
+      // 2) Unrelated chitchat still surfaces network error honestly
+      await container
+          .read(aiAssistantProvider.notifier)
+          .sendMessage('Compose an original sci-fi sonnet about Saturn rings');
+
+      state = container.read(aiAssistantProvider);
+      expect(state.messages.length, 4);
+      final chitchatErr = state.messages.last;
+      expect(chitchatErr.isError, isTrue);
+      expect(chitchatErr.modelUsed, isNull);
+    });
+  });
+}
+
+class _FakeEventController extends EventController {
+  final List<Event> initialEvents;
+
+  _FakeEventController(this.initialEvents);
+
+  @override
+  EventState build() => EventState(
+        events: {DateTime(2026, 12, 6): initialEvents},
+      );
 }
 
 class _BootGateInitTestWidget extends StatefulWidget {

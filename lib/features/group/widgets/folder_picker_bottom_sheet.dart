@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
 import 'package:worship_chat/features/group/services/recent_folders_service.dart';
 
@@ -101,45 +102,18 @@ class _FolderPickerBottomSheetState extends State<FolderPickerBottomSheet> {
     final mediaQuery = MediaQuery.of(context);
     final maxHeight = mediaQuery.size.height * 0.85;
 
-    return Container(
+    return AiCompanionBottomSheet(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: const Color(0xFF161524),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.08),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ── Drag Handle Pill ──────────────────────────────────────────
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-
+      accentColor: widget.accentColor,
+      badgeIcon: Icons.photo_library_rounded,
+      cueHint: 'opening local storage',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
             // ── Header Row ────────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
+              padding: const EdgeInsets.fromLTRB(20, 10, 16, 12),
               child: Row(
                 children: [
                   Container(
@@ -385,7 +359,6 @@ class _FolderPickerBottomSheetState extends State<FolderPickerBottomSheet> {
             ),
           ],
         ),
-      ),
     );
   }
 

@@ -13,6 +13,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -1489,17 +1490,13 @@ class _ViewersSheet extends ConsumerWidget {
                     snapshot.connectionState == ConnectionState.waiting;
                 return Column(
                   children: [
-                    Container(
-                      width: 32,
-                      height: 4,
-                      margin: const EdgeInsets.symmetric(vertical: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                    const AiCompanionBottomSheetHeader(
+                      accentColor: Color(0xFFA78BFA),
+                      badgeIcon: Icons.visibility_rounded,
+                      cueHint: 'showing who viewed this status',
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
                       child: Row(
                         children: [
                           const Text(

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
 import 'package:worship_chat/models/one_to_one_message_model.dart';
 
@@ -542,31 +543,20 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
         ? '${reversed.length} ${_filter.label}'
         : '${reversed.length} ${reversed.length == 1 ? 'Match' : 'Matches'}${_filter != ChatSearchFilter.all ? ' in ${_filter.label}' : ''}${q.isNotEmpty ? ' for "$q"' : ''}';
 
-    showModalBottomSheet<void>(
+    showAiModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      accentColor: widget.accentColor,
+      badgeIcon: Icons.manage_search_rounded,
+      cueHint: 'showing chat search matches',
       builder: (ctx) {
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * 0.65,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.62,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
                   child: Row(
@@ -667,8 +657,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                 ),
               ],
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -983,35 +972,24 @@ class PinnedMessagesBanner extends StatefulWidget {
     Future<void> Function(String messageId)? onUnpin,
     Color accentColor = tabColor,
   }) {
-    return showModalBottomSheet<void>(
+    return showAiModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      accentColor: accentColor,
+      badgeIcon: Icons.push_pin_rounded,
+      cueHint: 'showing pinned messages',
       builder: (ctx) {
-        return SafeArea(
-          child: ValueListenableBuilder<List<ChatMessageSummary>>(
-            valueListenable: controller.messagesNotifier,
-            builder: (_, allMessages, _) {
-              final pinned = ChatPowerUpHelper.extractPinned(allMessages);
-              return ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.65,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 10),
-                    Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
+        return ValueListenableBuilder<List<ChatMessageSummary>>(
+          valueListenable: controller.messagesNotifier,
+          builder: (_, allMessages, _) {
+            final pinned = ChatPowerUpHelper.extractPinned(allMessages);
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.62,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
                       child: Row(
@@ -1152,8 +1130,7 @@ class PinnedMessagesBanner extends StatefulWidget {
                   ],
                 ),
               );
-            },
-          ),
+          },
         );
       },
     );

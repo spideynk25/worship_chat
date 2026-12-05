@@ -282,7 +282,28 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => const Center(child: CircularProgressIndicator()),
+        builder: (context) => const PopScope(
+          canPop: false,
+          child: AiCompanionDialogFrame(
+            companionCue: 'is setting wallpaper...',
+            badgeIcon: Icons.wallpaper_rounded,
+            maxWidth: 300,
+            body: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text(
+                    'Updating chat wallpaper...',
+                    style: TextStyle(color: Colors.white, fontSize: 13.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
 

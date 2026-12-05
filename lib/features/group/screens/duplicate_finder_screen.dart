@@ -195,20 +195,15 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
     final count = _selectedImageIds.length;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AiAlertDialog(
         backgroundColor: const Color(0xFF1B1827),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            color: widget.accentColor.withValues(alpha: 0.3),
-            width: 1,
-          ),
-        ),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_sweep_rounded,
         title: Row(
           children: [
             const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent),
             const SizedBox(width: 10),
-            Text('Delete $count Duplicates?'),
+            Expanded(child: Text('Delete $count Duplicates?')),
           ],
         ),
         content: Text(
@@ -1008,15 +1003,10 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => AiAlertDialog(
           backgroundColor: const Color(0xFF1B1827),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: widget.accentColor.withValues(alpha: 0.3),
-              width: 1,
-            ),
-          ),
+          accentColor: widget.accentColor,
+          badgeIcon: Icons.tune_rounded,
           title: const Text('Duplicate Detection Sensitivity'),
           content: Column(
             mainAxisSize: MainAxisSize.min,

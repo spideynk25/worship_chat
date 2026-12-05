@@ -45,42 +45,29 @@ Future<void> showProfilePicSourceSheet({
 }) async {
   final isDesktop = AppCapabilities.current.isDesktop;
 
-  await showModalBottomSheet<void>(
+  await showAiModalBottomSheet<void>(
     context: context,
-    backgroundColor: const Color(0xFF161426),
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-    ),
+    scrollable: true,
+    accentColor: tabColor,
+    badgeIcon: Icons.account_circle_rounded,
+    cueHint: 'picking a profile photo source',
+    contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
     builder: (sheetCtx) {
-      return SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Profile Photo',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (hasPhoto && onViewPhoto != null)
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Profile Photo',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (hasPhoto && onViewPhoto != null)
                 _SourceOptionTile(
                   icon: Icons.fullscreen_rounded,
                   color: const Color(0xFF38BDF8),
@@ -178,9 +165,7 @@ Future<void> showProfilePicSourceSheet({
                   },
                 ),
             ],
-          ),
-        ),
-      );
+          );
     },
   );
 }
@@ -258,11 +243,8 @@ class AppMediaPickerSheet extends ConsumerStatefulWidget {
   }) {
     return showModalBottomSheet<PickedAppMedia?>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (_) => AppMediaPickerSheet(
         initialTab: initialTab,
         initialGroupId: initialGroupId,
@@ -397,21 +379,15 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
   Widget build(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height * 0.85;
 
-    return SafeArea(
-      child: SizedBox(
-        height: height,
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 10),
+    return AiCompanionBottomSheet(
+      height: height,
+      expandChild: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.photo_library_rounded,
+      cueHint: 'picking a photo from your app media',
+      child: Column(
+        children: [
+            const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -513,7 +489,6 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
             ),
           ],
         ),
-      ),
     );
   }
 

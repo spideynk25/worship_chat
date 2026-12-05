@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/widgets/emoji_reaction_picker_sheet.dart';
 
@@ -896,32 +897,15 @@ class _ReactionDetailsSheetState extends State<_ReactionDetailsSheet> {
       return entry.value == _selectedFilter;
     }).toList();
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.55,
-      ),
-      decoration: const BoxDecoration(
-        color: Color(0xFF161424),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-          const SizedBox(height: 10),
-          // Drag handle
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
+    return AiCompanionBottomSheet(
+      height: MediaQuery.of(context).size.height * 0.55,
+      expandChild: true,
+      accentColor: tabColor,
+      badgeIcon: Icons.add_reaction_rounded,
+      cueHint: 'showing message reactions',
+      child: Column(
+        children: [
+          const SizedBox(height: 8),
 
           // Header Tabs: All + Each Emoji
           Padding(
@@ -980,8 +964,7 @@ class _ReactionDetailsSheetState extends State<_ReactionDetailsSheet> {
           ),
         ],
       ),
-    ),
-  );
+    );
   }
 }
 

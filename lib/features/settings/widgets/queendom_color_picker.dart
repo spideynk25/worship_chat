@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 
 /// Interactive, full-featured Queendom Color Picker with 2D Saturation/Value area,
 /// Hue slider bar, Hex code input, and royal presets.
@@ -23,10 +24,11 @@ class QueendomColorPicker extends StatefulWidget {
     return showDialog<Color>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return AiAlertDialog(
           backgroundColor: const Color(0xFF161426),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+          accentColor: tabColor,
+          badgeIcon: Icons.colorize_rounded,
+          titlePadding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
           contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           actionsPadding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
           title: Row(

@@ -34,13 +34,12 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
     String title = '',
     String subtitle = '',
   }) {
-    return showModalBottomSheet<void>(
+    return showAiModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161426),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      accentColor: const Color(0xFFFFD700),
+      badgeIcon: Icons.wallpaper_rounded,
+      cueHint: 'customizing wallpaper and home widget',
       builder: (_) => WallpaperAndWidgetSheet(
         photoId: photoId,
         imageUrl: imageUrl,
@@ -157,25 +156,13 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
         cleanLocal != null && cleanLocal.isNotEmpty && File(cleanLocal).existsSync();
     final cleanUrl = widget.imageUrl?.trim() ?? '';
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
@@ -366,7 +353,6 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
             ],
           ],
         ),
-      ),
     );
   }
 

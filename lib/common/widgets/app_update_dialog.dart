@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
+import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 
 enum _UpdateDialogPhase {
   prompt,
@@ -142,16 +143,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_isForced && _phase != _UpdateDialogPhase.downloading,
-      child: AlertDialog(
+      child: AiAlertDialog(
         backgroundColor: const Color(0xFF161426),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: tabColor.withValues(alpha: 0.35),
-            width: 1.2,
-          ),
-        ),
-        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        accentColor: tabColor,
+        badgeIcon: Icons.system_update_rounded,
+        titlePadding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
         contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
         actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
         title: Row(

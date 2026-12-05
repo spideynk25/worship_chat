@@ -303,6 +303,22 @@ class MyApp extends ConsumerStatefulWidget {
       behavior: SnackBarBehavior.floating,
       contentTextStyle: TextStyle(color: textColor),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: const Color(0xFF1A172B),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tabColor.withValues(alpha: 0.3)),
+      ),
+      titleTextStyle: const TextStyle(
+        color: textColor,
+        fontSize: 17,
+        fontWeight: FontWeight.bold,
+      ),
+      contentTextStyle: TextStyle(
+        color: Colors.white.withValues(alpha: 0.78),
+        fontSize: 13.5,
+      ),
+    ),
   );
 
   @override

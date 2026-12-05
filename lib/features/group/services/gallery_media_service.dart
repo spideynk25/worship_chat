@@ -14,6 +14,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
 enum GallerySaveResult { saved, cancelled, failed }
@@ -246,10 +247,15 @@ class GalleryMediaService {
       return const GalleryZipResult(status: GalleryZipStatus.cancelled);
     }
 
+    int? activeTaskId;
     return await BackgroundTaskService.instance.runWithBackgroundTask<GalleryZipResult>(
       title: 'Downloading Gallery ZIP',
       initialMessage: 'Preparing download of ${images.length} photos...',
       successMessage: 'Saved ${images.length} photos to Downloads',
+      kind: AiLiveTaskKind.galleryDownload,
+      targetLabel: groupName,
+      maxProgress: images.length,
+      onTaskStarted: (id) => activeTaskId = id,
       task: (updateNotificationProgress) async {
         onProgress?.call(const GalleryZipProgress(
           completed: 0,
@@ -273,6 +279,13 @@ class GalleryMediaService {
           }
 
           final statusStr = 'Downloading photo ${i + 1} of ${images.length}...';
+          if (activeTaskId != null) {
+            BackgroundTaskService.instance.updateLiveContext(
+              activeTaskId!,
+              currentItemLabel: 'Photo ${i + 1} of ${images.length}',
+              previewUrl: images[i].imageUrl,
+            );
+          }
           onProgress?.call(GalleryZipProgress(
             completed: i,
             total: images.length,

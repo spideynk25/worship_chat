@@ -18,6 +18,7 @@ import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/wish_helper.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/one_to_one_message_model.dart';
 import 'package:worship_chat/models/user_model.dart';
@@ -1436,6 +1437,9 @@ class ChatRepository {
           title: 'Sending $messageType',
           initialMessage: 'Uploading $messageType...',
           successMessage: '${messageType[0].toUpperCase()}${messageType.substring(1)} sent',
+          kind: AiLiveTaskKind.mediaSend,
+          currentItemLabel: 'Chat $messageType',
+          previewFile: messageType == 'image' ? file : null,
           task: (updateProgress) => performSend(updateProgress),
         );
       } else {

@@ -829,32 +829,20 @@ void showGroupInfoBirthdayDetailsModal({
   final diff = occurrence.difference(today).inDays;
   final isToday = diff == 0;
 
-  showModalBottomSheet<void>(
+  showAiModalBottomSheet<void>(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
-    backgroundColor: const Color(0xFF161324),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
+    scrollable: true,
+    accentColor: accentColor,
+    badgeIcon: Icons.cake_rounded,
+    cueHint: 'sharing birthday celebration details',
+    contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
     builder: (ctx) {
-      return SafeArea(
-        maintainBottomViewPadding: true,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 18),
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Container(
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
@@ -981,9 +969,7 @@ void showGroupInfoBirthdayDetailsModal({
                 ),
               ),
             ],
-          ),
-        ),
-      );
+          );
     },
   );
 }

@@ -369,36 +369,14 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
       padding: EdgeInsets.only(bottom: keyboardHeight),
       duration: const Duration(milliseconds: 150),
       curve: Curves.easeOut,
-      child: Container(
+      child: AiCompanionBottomSheet(
         height: maxSheetHeight,
-        decoration: BoxDecoration(
-          color: const Color(0xFF13101E),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-          border: Border.all(
-            color: const Color(0x26FFFFFF),
-            width: 1,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black87,
-              blurRadius: 30,
-              offset: Offset(0, -6),
-            ),
-          ],
-        ),
+        expandChild: true,
+        accentColor: tabColor,
+        badgeIcon: Icons.forward_to_inbox_rounded,
+        cueHint: 'choosing where to forward',
         child: Column(
           children: [
-            // ── Drag Handle ─────────────────────────────────────────────────
-            Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
-              width: 38,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-
             // ── Header: Title & Close ────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),

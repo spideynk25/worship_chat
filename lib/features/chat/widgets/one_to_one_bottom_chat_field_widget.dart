@@ -370,36 +370,16 @@ class _BottomChatFieldState
   }
 
   void showMediaOptions() {
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (context) => Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF161524),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.08),
-            width: 1,
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-            // Drag handle pill
-            Container(
-              width: 38,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 18),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+      accentColor: tabColor,
+      badgeIcon: Icons.attach_file_rounded,
+      cueHint: 'picking what to share',
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -490,10 +470,7 @@ class _BottomChatFieldState
             ),
           ],
         ),
-      ),
-    ),
-  ),
-);
+    );
   }
 
   Widget _buildMediaOptionItem({

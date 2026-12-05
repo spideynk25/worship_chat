@@ -1,25 +1,37 @@
 import 'dart:async';
 import 'dart:developer';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/services/ai_notification_helper.dart';
 
 class _TaskState {
   final int id;
+  final AiLiveTaskKind kind;
   String title;
   String message;
   int? progress;
   int? maxProgress;
+  String? currentItemLabel;
+  String? targetLabel;
+  File? previewFile;
+  String? previewUrl;
 
   _TaskState({
     required this.id,
+    required this.kind,
     required this.title,
     required this.message,
     this.progress,
     this.maxProgress,
+    this.currentItemLabel,
+    this.targetLabel,
+    this.previewFile,
+    this.previewUrl,
   });
 }
 
@@ -47,6 +59,7 @@ class BackgroundTaskService {
     _activeTasks.clear();
     _activeTaskCount = 0;
     _foregroundServiceTaskId = null;
+    AiLiveTaskController.instance.clearAll();
   }
 
   /// Native WakeLock acquisition (Android only)
@@ -201,25 +214,95 @@ class BackgroundTaskService {
     }
   }
 
+  /// Updates rich live metadata inside the AI chat bubble without flooding
+  /// system notification trays on every byte chunk.
+  void updateLiveContext(
+    int taskId, {
+    AiLiveTaskKind? kind,
+    String? title,
+    String? message,
+    int? progress,
+    int? maxProgress,
+    String? currentItemLabel,
+    String? targetLabel,
+    File? previewFile,
+    String? previewUrl,
+    int? bytesSent,
+    int? totalBytes,
+  }) {
+    final taskState = _activeTasks[taskId];
+    if (taskState != null) {
+      if (title != null) taskState.title = title;
+      if (message != null) taskState.message = message;
+      if (currentItemLabel != null) taskState.currentItemLabel = currentItemLabel;
+      if (targetLabel != null) taskState.targetLabel = targetLabel;
+      if (previewFile != null) taskState.previewFile = previewFile;
+      if (previewUrl != null) taskState.previewUrl = previewUrl;
+    }
+
+    AiLiveTaskController.instance.updateMeta(
+      taskId: taskId,
+      kind: kind ?? taskState?.kind,
+      title: title,
+      message: message,
+      progress: progress,
+      maxProgress: maxProgress,
+      currentItemLabel: currentItemLabel,
+      targetLabel: targetLabel,
+      previewFile: previewFile,
+      previewUrl: previewUrl,
+      bytesSent: bytesSent,
+      totalBytes: totalBytes,
+    );
+  }
+
   /// Starts a new tracked background task, acquires WakeLock, starts the foreground
   /// service if this is the first active task, and displays ongoing progress notification.
   Future<int> startTask({
     required String title,
     required String initialMessage,
     int? maxProgress,
+    AiLiveTaskKind? kind,
+    String? targetLabel,
+    String? currentItemLabel,
+    File? previewFile,
+    String? previewUrl,
   }) async {
     _activeTaskCount++;
     final taskId = _nextNotificationId++;
     if (_nextNotificationId > 9999) _nextNotificationId = 9100;
 
+    final resolvedKind = inferAiLiveTaskKind(title, explicit: kind);
+    final resolvedTarget =
+        targetLabel ?? AiLiveTaskController.instance.consumePendingTargetLabel();
     final taskState = _TaskState(
       id: taskId,
+      kind: resolvedKind,
       title: title,
       message: initialMessage,
       progress: maxProgress != null ? 0 : null,
       maxProgress: maxProgress,
+      currentItemLabel: currentItemLabel,
+      targetLabel: resolvedTarget,
+      previewFile: previewFile,
+      previewUrl: previewUrl,
     );
     _activeTasks[taskId] = taskState;
+
+    AiLiveTaskController.instance.startOrUpdate(
+      AiLiveTaskState(
+        taskId: taskId,
+        kind: resolvedKind,
+        title: title,
+        message: initialMessage,
+        progress: taskState.progress,
+        maxProgress: maxProgress,
+        currentItemLabel: currentItemLabel,
+        targetLabel: resolvedTarget,
+        previewFile: previewFile,
+        previewUrl: previewUrl,
+      ),
+    );
 
     if (_activeTaskCount == 1 || _foregroundServiceTaskId == null) {
       _foregroundServiceTaskId = taskId;
@@ -256,11 +339,21 @@ class BackgroundTaskService {
       taskState.maxProgress = maxProgress;
     }
 
+    AiLiveTaskController.instance.updateMeta(
+      taskId: taskId,
+      kind: taskState?.kind ?? inferAiLiveTaskKind(title),
+      title: title,
+      message: message,
+      progress: progress,
+      maxProgress: maxProgress,
+    );
+
     if (taskId == _foregroundServiceTaskId) {
       await _startForegroundService(
         taskState ??
             _TaskState(
               id: taskId,
+              kind: inferAiLiveTaskKind(title),
               title: title,
               message: message,
               progress: progress,
@@ -289,6 +382,13 @@ class BackgroundTaskService {
   }) async {
     _activeTasks.remove(taskId);
     _activeTaskCount = (_activeTaskCount - 1).clamp(0, 9999);
+
+    AiLiveTaskController.instance.complete(
+      taskId,
+      title: title,
+      message: message,
+      success: success,
+    );
 
     // Immediately cancel the task notification so progression is cleared
     await cancelNotification(taskId);
@@ -327,11 +427,25 @@ class BackgroundTaskService {
     ) task,
     String? successMessage,
     String? errorMessage,
+    int? maxProgress,
+    AiLiveTaskKind? kind,
+    String? targetLabel,
+    String? currentItemLabel,
+    File? previewFile,
+    String? previewUrl,
+    void Function(int taskId)? onTaskStarted,
   }) async {
     final taskId = await startTask(
       title: title,
       initialMessage: initialMessage,
+      maxProgress: maxProgress,
+      kind: kind,
+      targetLabel: targetLabel,
+      currentItemLabel: currentItemLabel,
+      previewFile: previewFile,
+      previewUrl: previewUrl,
     );
+    onTaskStarted?.call(taskId);
 
     try {
       final result = await task((message, {int? progress, int? maxProgress}) {

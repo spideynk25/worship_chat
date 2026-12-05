@@ -58,41 +58,19 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
   ) {
     if (celebrants.isEmpty) return;
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      accentColor: const Color(0xFFD2B46E),
+      badgeIcon: Icons.cake_rounded,
+      cueHint: 'presenting today\'s birthdays',
+      contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          decoration: BoxDecoration(
-            color: const Color(0xFF151320),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-            border: Border(
-              top: BorderSide(
-                color: const Color(0xFFD2B46E).withValues(alpha: 0.28),
-                width: 1.0,
-              ),
-            ),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
                   "Today's Birthdays (${celebrants.length})",
                   style: const TextStyle(
                     color: Color(0xFFF3F0FA),
@@ -164,9 +142,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                   ),
                 ),
               ],
-            ),
-          ),
-        );
+            );
       },
     );
   }
@@ -180,45 +156,19 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
     final pic = resolveCelebrantPic(celebrant);
     final imageProvider = getImageProvider(pic);
 
-    showModalBottomSheet(
+    showAiModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      accentColor: const Color(0xFFFFD700),
+      scrollable: true,
+      badgeIcon: Icons.cake_rounded,
+      cueHint: 'celebrating $cleanName\'s birthday',
+      contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          decoration: BoxDecoration(
-            color: const Color(0xFF161224),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border.all(
-              color: const Color(0xFFFFD700).withValues(alpha: 0.35),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.7),
-                blurRadius: 24,
-                offset: const Offset(0, -6),
-              ),
-            ],
-          ),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Handle indicator
-                Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-
-                // Celebrant Avatar with Golden Aura
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Celebrant Avatar with Golden Aura
                 Container(
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
@@ -368,9 +318,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                   ),
                 ),
               ],
-            ),
-          ),
-        );
+            );
       },
     );
   }

@@ -116,12 +116,10 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: Colors.grey[900],
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: tabColor.withValues(alpha: 0.3)),
-          ),
+        builder: (context, setDialogState) => AiAlertDialog(
+          backgroundColor: const Color(0xFF1B1528),
+          accentColor: tabColor,
+          badgeIcon: Icons.cake_outlined,
           title: Row(
             children: [
               Container(
@@ -137,12 +135,14 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                 ),
               ),
               const SizedBox(width: 10),
-              const Text(
-                'Add Birthday / Event',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
+              const Expanded(
+                child: Text(
+                  'Add Birthday / Event',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
                 ),
               ),
             ],

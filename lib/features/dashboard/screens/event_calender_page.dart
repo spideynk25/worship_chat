@@ -64,12 +64,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AiAlertDialog(
           backgroundColor: const Color(0xFF1B1528),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: tabColor.withValues(alpha: 0.35)),
-          ),
+          accentColor: tabColor,
+          badgeIcon: Icons.cake_rounded,
           title: Row(
             children: [
               Container(
@@ -87,12 +85,14 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Text(
-                'Create Event',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
+              const Expanded(
+                child: Text(
+                  'Create Event',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
                 ),
               ),
             ],
@@ -501,12 +501,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AiAlertDialog(
           backgroundColor: const Color(0xFF1B1528),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: tabColor.withValues(alpha: 0.35)),
-          ),
+          accentColor: tabColor,
+          badgeIcon: Icons.edit_calendar_rounded,
           title: Row(
             children: [
               Container(
@@ -524,12 +522,14 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Text(
-                'Edit Event',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
+              const Expanded(
+                child: Text(
+                  'Edit Event',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
                 ),
               ),
             ],
@@ -1028,19 +1028,19 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
   void _confirmDeleteEvent(Event event) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AiAlertDialog(
         backgroundColor: const Color(0xFF1B1528),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
-        ),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.delete_outline_rounded,
         title: const Row(
           children: [
             Icon(Icons.delete_outline, color: Colors.redAccent, size: 22),
             SizedBox(width: 8),
-            Text(
-              'Delete Event',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            Expanded(
+              child: Text(
+                'Delete Event',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

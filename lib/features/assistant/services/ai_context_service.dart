@@ -1,36 +1,75 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
+import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
+import 'package:worship_chat/models/bookmark_collection_model.dart';
+import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
+import 'package:worship_chat/models/subtasks.dart';
 import 'package:worship_chat/models/todo.dart';
 import 'package:worship_chat/models/user_model.dart';
 
 class AiAppContextSnapshot {
   final String userName;
+  final String userHandle;
+  final String userEmail;
+  final String? currentUserUid;
+  final List<Event> todayBirthdays;
   final List<Event> upcomingEvents;
+  final List<Event> allEvents;
   final List<TodoModel> todos;
+  final Map<String, List<SubtaskModel>> subtasksByTodoId;
   final List<GroupModel> groups;
+  final int bookmarksCount;
+  final Map<String, int> bookmarksByGroupName;
+  final List<BookmarkCollectionModel> bookmarkCollections;
+  final List<ChatContact> directContacts;
+  final List<String> configuredFamilies;
+  final List<String> configuredCategories;
+  final Set<String> wishedGroupIdsInWindow;
+  final List<String> recentStatusAuthors;
   final bool chatEnabled;
   final String? activeScreenHint;
+  final String? userQuery;
+  final String? recentConversationContext;
   final Map<String, List<String>> groupLoreById;
 
   const AiAppContextSnapshot({
     this.userName = 'User',
+    this.userHandle = '',
+    this.userEmail = '',
+    this.currentUserUid,
+    this.todayBirthdays = const [],
     this.upcomingEvents = const [],
+    this.allEvents = const [],
     this.todos = const [],
+    this.subtasksByTodoId = const {},
     this.groups = const [],
+    this.bookmarksCount = 0,
+    this.bookmarksByGroupName = const {},
+    this.bookmarkCollections = const [],
+    this.directContacts = const [],
+    this.configuredFamilies = const [],
+    this.configuredCategories = const [],
+    this.wishedGroupIdsInWindow = const {},
+    this.recentStatusAuthors = const [],
     this.chatEnabled = true,
     this.activeScreenHint,
+    this.userQuery,
+    this.recentConversationContext,
     this.groupLoreById = const {},
   });
 
@@ -77,9 +116,65 @@ class AiContextService {
       'You are ${characterProfile.name} (${characterProfile.sanctuaryRole}). When asked who you are, who your Mistress / Queen is, or about your sanctuary/group details, answer accurately in character using the Queendom roster and any sanctuary group details below.',
     );
 
+    String verifiedQueryBlock = '';
     if (settings.includeAppContext) {
+      final today = DateTime(currentTime.year, currentTime.month, currentTime.day);
+      final eventPartition = AiAppQuerySolver.partitionEvents(
+        [
+          ...snapshot.todayBirthdays,
+          ...snapshot.upcomingEvents,
+          ...snapshot.allEvents,
+        ],
+        today,
+      );
+      final galleryStats = AiAppQuerySolver.computeGalleryAnalytics(
+        snapshot.groups,
+        currentUserUid: snapshot.currentUserUid,
+      );
+      final matchedGroups = AiAppQuerySolver.matchGroupsForQuery(
+        snapshot.groups,
+        snapshot.userQuery,
+        recentConversationContext: snapshot.recentConversationContext,
+      );
+      final wishWindow = WishWindowInfo.forDateTime(currentTime);
+      final inWindowGroups = snapshot.groups
+          .where((g) => WishReminderService.isGroupInWindow(g, wishWindow.type))
+          .toList();
+      final pendingWindowGroups = inWindowGroups
+          .where((g) => !snapshot.wishedGroupIdsInWindow.contains(g.groupId))
+          .toList();
+      final mergedFamilies = <String>{
+        ...snapshot.configuredFamilies,
+        ...galleryStats.families,
+      }.toList()
+        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+      verifiedQueryBlock = AiAppQuerySolver.buildExactQueryFacts(
+        snapshot: snapshot,
+        now: currentTime,
+        eventPartition: eventPartition,
+        galleryStats: galleryStats,
+        matchedGroups: matchedGroups,
+      );
+
+      buf.writeln('\n${AiAppQuerySolver.buildAppKnowledgeGuide()}');
+      buf.writeln(
+        '- Strict Accuracy Rules: You MUST answer every question about birthdays, events, gallery photo counts, individual Mistresses, Wives, Fuck Toys, custom families, categories, wishes/devotion windows, tasks/subtasks, bookmarks/collections, unread chats, contacts, statuses, and profile details with 100% precision using ONLY the verified data in the Current App Context below. Never guess, round, approximate, omit, or claim "I don\'t know". If something has count 0 or "None today", state that explicitly and quote the exact next item if available.',
+      );
+
+      if (verifiedQueryBlock.isNotEmpty) {
+        buf.writeln('\n[EXACT PRE-COMPUTED FACTS FOR CURRENT QUESTION]:');
+        buf.writeln(verifiedQueryBlock);
+      }
+
       buf.writeln('\nCurrent App Context (${dateFmt.format(currentTime)}):');
       buf.writeln('- Signed-in user: ${snapshot.userName}');
+      if (snapshot.userHandle.isNotEmpty) {
+        buf.writeln('- Username handle: @${snapshot.userHandle}');
+      }
+      if (snapshot.userEmail.isNotEmpty) {
+        buf.writeln('- Email: ${snapshot.userEmail}');
+      }
       buf.writeln(
         '- Device mode: ${snapshot.chatEnabled ? "Phone (Chat + Gallery)" : "Gallery / Desktop"}',
       );
@@ -90,22 +185,171 @@ class AiContextService {
         );
       }
 
-      if (snapshot.upcomingEvents.isNotEmpty) {
-        buf.writeln('- Upcoming Events & Birthdays:');
-        for (final ev in snapshot.upcomingEvents.take(8)) {
-          final d = DateFormat('MMM d').format(ev.date);
+      buf.writeln('\nVerified Live App Analytics (A to Z):');
+      buf.writeln(
+        '- Total Mistresses & Groups: ${snapshot.groups.length} (${galleryStats.primaryCount} Primary Mistresses, ${galleryStats.wifeCount} Wives, ${galleryStats.fuckToyCount} Fuck Toys)',
+      );
+      buf.writeln(
+        '- Total Gallery Photos across entire app: ${galleryStats.totalPhotos}',
+      );
+      if (galleryStats.photosByQueendom.isNotEmpty) {
+        final qParts = galleryStats.photosByQueendom.entries
+            .map(
+              (e) =>
+                  '${e.key}: ${e.value} photos (${galleryStats.groupsByQueendom[e.key] ?? 0} groups)',
+            )
+            .join('; ');
+        buf.writeln('- Gallery Photos by Queendom: $qParts');
+      }
+      if (galleryStats.wifeCount > 0 || galleryStats.fuckToyCount > 0) {
+        buf.writeln(
+          '- Gallery Photos by Subgroup Role: Wives: ${galleryStats.wifePhotos} photos; Fuck Toys: ${galleryStats.fuckToyPhotos} photos',
+        );
+      }
+      if (galleryStats.photosByPosition.isNotEmpty) {
+        final pParts = galleryStats.photosByPosition.entries
+            .map(
+              (e) =>
+                  '${e.key}: ${galleryStats.groupsByPosition[e.key] ?? 0} groups (${e.value} photos)',
+            )
+            .join('; ');
+        buf.writeln('- Breakdown by Rank/Category: $pParts');
+      }
+      if (mergedFamilies.isNotEmpty) {
+        buf.writeln(
+          '- Custom Families (${mergedFamilies.length}): ${mergedFamilies.join(', ')}',
+        );
+      }
+      if (snapshot.configuredCategories.isNotEmpty) {
+        buf.writeln(
+          '- Configured Categories (${snapshot.configuredCategories.length}): ${snapshot.configuredCategories.join(', ')}',
+        );
+      }
+      if (galleryStats.sortedByPhotosDesc.isNotEmpty) {
+        final top5 = galleryStats.sortedByPhotosDesc
+            .take(5)
+            .map((g) => '${g.nameWithPosition} (${g.galleryCount})')
+            .join(', ');
+        buf.writeln('- Top Mistresses by Photo Count: $top5');
+      }
+      buf.writeln(
+        '- Active Devotion Wish Window: ${wishWindow.title} (${(wishWindow.getElapsedFraction(currentTime) * 100).round()}% elapsed, ${inWindowGroups.length} Mistresses due, ${pendingWindowGroups.length} still pending wish)',
+      );
+      buf.writeln(
+        '- Unread/Unseen Group Chats: ${galleryStats.unseenGroupsCount} | Active Roleplay Sanctuaries: ${galleryStats.activeRoleplayCount}',
+      );
+      buf.writeln(
+        '- Saved Bookmarks: ${snapshot.bookmarksCount} (Collections: ${snapshot.bookmarkCollections.length})',
+      );
+      if (snapshot.bookmarksByGroupName.isNotEmpty) {
+        final topBm = snapshot.bookmarksByGroupName.entries
+            .take(8)
+            .map((e) => '${e.key}: ${e.value}')
+            .join(', ');
+        buf.writeln('- Top Bookmarked Mistresses: $topBm');
+      }
+      if (snapshot.bookmarkCollections.isNotEmpty) {
+        final colSummary = snapshot.bookmarkCollections
+            .map((c) => '${c.name} (${c.count})')
+            .join(', ');
+        buf.writeln('- Bookmark Collections: $colSummary');
+      }
+      if (snapshot.directContacts.isNotEmpty) {
+        final unreadDirect =
+            snapshot.directContacts.where((c) => c.unseenCount == true).length;
+        final names = snapshot.directContacts
+            .take(15)
+            .map((c) => c.unseenCount == true ? '${c.name} [unread]' : c.name)
+            .join(', ');
+        buf.writeln(
+          '- Direct 1-to-1 Contacts (${snapshot.directContacts.length}, $unreadDirect unread): $names',
+        );
+      }
+      if (snapshot.recentStatusAuthors.isNotEmpty) {
+        buf.writeln(
+          '- Recent Statuses (${snapshot.recentStatusAuthors.length}): ${snapshot.recentStatusAuthors.join(', ')}',
+        );
+      }
+
+      buf.writeln('\nBirthdays TODAY (${DateFormat('MMM d, y').format(today)}):');
+      if (eventPartition.todayBirthdays.isEmpty) {
+        buf.writeln('  * None today.');
+      } else {
+        for (final ev in eventPartition.todayBirthdays) {
+          final celebrant = AiAppQuerySolver.extractCelebrantDisplay(
+            ev,
+            snapshot.groups,
+          );
+          final qTag = (ev.connectedQueendom ?? '').trim().isNotEmpty
+              ? ' [${ev.connectedQueendom!.trim()}]'
+              : '';
+          buf.writeln('  * $celebrant$qTag — Event: "${ev.title}"');
+        }
+      }
+
+      if (eventPartition.todayOtherEvents.isNotEmpty) {
+        buf.writeln('Other Events TODAY (${DateFormat('MMM d').format(today)}):');
+        for (final ev in eventPartition.todayOtherEvents) {
           final target = ev.connectedGroupName ?? ev.connectedQueendom ?? '';
           final tag = target.isNotEmpty ? ' ($target)' : '';
-          buf.writeln('  * $d: ${ev.title}$tag');
+          buf.writeln('  * ${ev.title}$tag');
+        }
+      }
+
+      if (eventPartition.upcoming.isNotEmpty) {
+        buf.writeln(
+          '- All Upcoming Birthdays & Events (${eventPartition.upcoming.length} total, nearest first):',
+        );
+        for (final item in eventPartition.upcoming.take(40)) {
+          final ev = item.event;
+          final d = DateFormat('MMM d').format(item.nextDate);
+          final rel = item.daysUntil == 0
+              ? 'TODAY'
+              : item.daysUntil == 1
+                  ? 'tomorrow'
+                  : 'in ${item.daysUntil} days';
+          final kind = item.isBirthday ? 'Birthday' : 'Event';
+          final target = ev.connectedGroupName ?? ev.connectedQueendom ?? '';
+          final tag = target.isNotEmpty ? ' ($target)' : '';
+          buf.writeln('  * $d ($rel) [$kind]: ${ev.title}$tag');
+        }
+      }
+
+      if (matchedGroups.isNotEmpty) {
+        buf.writeln('\nQuery-Matched Mistresses (Exact Live Data):');
+        for (final g in matchedGroups.take(10)) {
+          _writeDetailedGroupEntry(
+            buf,
+            group: g,
+            allGroups: snapshot.groups,
+            loreLines: snapshot.groupLoreById[g.groupId] ?? const [],
+            upcomingEvents: eventPartition.upcoming,
+          );
         }
       }
 
       if (snapshot.todos.isNotEmpty) {
-        buf.writeln('- Active Shared Tasks (${snapshot.todos.length} total):');
-        for (final t in snapshot.todos.take(8)) {
+        final totalSubs =
+            snapshot.todos.fold<int>(0, (s, t) => s + t.totalSubtasks);
+        final doneSubs =
+            snapshot.todos.fold<int>(0, (s, t) => s + t.completedSubtasks);
+        buf.writeln(
+          '\n- Active Shared Tasks (${snapshot.todos.length} total, $doneSubs/$totalSubs subtasks done):',
+        );
+        for (final t in snapshot.todos.take(25)) {
           buf.writeln(
             '  * ${t.title} (${t.completedSubtasks}/${t.totalSubtasks} subtasks done)',
           );
+          final todoId = (t.id ?? '').trim();
+          final subs = todoId.isNotEmpty
+              ? (snapshot.subtasksByTodoId[todoId] ?? const [])
+              : const <SubtaskModel>[];
+          if (subs.isNotEmpty) {
+            final subLine = subs
+                .map((s) => '${s.completed ? '[✓]' : '[ ]'} ${s.title}')
+                .join('; ');
+            buf.writeln('    Subtasks: $subLine');
+          }
         }
       }
 
@@ -122,12 +366,16 @@ class AiContextService {
 
         if (focalGroups.isNotEmpty) {
           buf.writeln(
-            '- Respective Sanctuary & Queen Group Details for ${characterProfile.shortName}:',
+            '\n- Respective Sanctuary & Queen Group Details for ${characterProfile.shortName}:',
           );
           for (final g in focalGroups) {
             final metaParts = <String>[
+              'Gallery Photos: ${g.galleryCount}',
+              'Members: ${g.membersUid.length}',
               if (g.queendom != null && g.queendom!.trim().isNotEmpty)
                 'Queendom: ${g.queendom!.trim()}',
+              if (g.family != null && g.family!.trim().isNotEmpty)
+                'Family: ${g.family!.trim()}',
               if (g.parentGroupName != null &&
                   g.parentGroupName!.trim().isNotEmpty)
                 'Parent: ${g.parentGroupName!.trim()}',
@@ -157,18 +405,44 @@ class AiContextService {
           }
         }
 
-        buf.writeln('- User Queendom Groups (${snapshot.groups.length} total):');
-        for (final entry in rankedGroups.take(35)) {
-          final g = entry.group;
-          final q = g.queendom != null ? ' [${g.queendom}]' : '';
-          final place = g.effectiveLivingPlace.trim();
-          final placeTag =
-              place.isNotEmpty && place != g.name.trim() && entry.score >= 1
-                  ? ' — $place'
-                  : '';
-          buf.writeln('  * ${g.nameWithPosition}$q$placeTag');
+        final focalIds = focalGroups.map((g) => g.groupId).toSet();
+        final matchedIds = matchedGroups.map((g) => g.groupId).toSet();
+        final orderedDirectory = <GroupModel>[
+          ...snapshot.groups.where((g) => matchedIds.contains(g.groupId)),
+          ...snapshot.groups.where(
+            (g) => !matchedIds.contains(g.groupId) && focalIds.contains(g.groupId),
+          ),
+          ...snapshot.groups.where(
+            (g) => !matchedIds.contains(g.groupId) && !focalIds.contains(g.groupId),
+          ),
+        ];
+
+        buf.writeln(
+          '\n- All Mistresses & Groups Directory (${snapshot.groups.length} total, Total Gallery Photos: ${galleryStats.totalPhotos}):',
+        );
+        const softRichLimit = 18000;
+        const hardPromptLimit = 36000;
+        var omittedCount = 0;
+        for (final g in orderedDirectory) {
+          final compact = buf.length > softRichLimit;
+          final line = _formatCompactDirectoryLine(g, ultraCompact: compact);
+          if (buf.length + line.length + 220 > hardPromptLimit) {
+            omittedCount++;
+            continue;
+          }
+          buf.writeln(line);
+        }
+        if (omittedCount > 0) {
+          buf.writeln(
+            '  * ... ($omittedCount additional lower-priority groups omitted for context length)',
+          );
         }
       }
+    }
+
+    if (verifiedQueryBlock.isNotEmpty) {
+      buf.writeln('\n[REMINDER — USE THESE EXACT VERIFIED FACTS IN YOUR ANSWER]:');
+      buf.writeln(verifiedQueryBlock);
     }
 
     buf.writeln('''
@@ -186,40 +460,59 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
   static AiAppContextSnapshot collectFromRef(
     Ref ref, {
     String? activeScreenHint,
+    String? userQuery,
+    String? recentConversationContext,
+    DateTime? now,
   }) {
+    final currentTime = now ?? DateTime.now();
+    final today = DateTime(currentTime.year, currentTime.month, currentTime.day);
+
     var userName = 'User';
+    var userHandle = '';
+    var userEmail = '';
+    String? currentUid;
     try {
       if (Hive.isBoxOpen('userBox')) {
         final user = Hive.box<UserModel>('userBox').get('currentUser');
-        if (user?.name != null && user!.name!.trim().isNotEmpty) {
-          userName = user.name!.trim();
+        if (user != null) {
+          if (user.name != null && user.name!.trim().isNotEmpty) {
+            userName = user.name!.trim();
+          }
+          if (user.userName != null && user.userName!.trim().isNotEmpty) {
+            userHandle = user.userName!.trim();
+          }
+          if (user.email != null && user.email!.trim().isNotEmpty) {
+            userEmail = user.email!.trim();
+          }
+          if (user.uid != null && user.uid!.trim().isNotEmpty) {
+            currentUid = user.uid!.trim();
+          }
         }
       }
-      if (userName == 'User' && Firebase.apps.isNotEmpty) {
-        final authName = FirebaseAuth.instance.currentUser?.displayName;
-        if (authName != null && authName.trim().isNotEmpty) {
-          userName = authName.trim();
+      if (Firebase.apps.isNotEmpty) {
+        final authUser = FirebaseAuth.instance.currentUser;
+        currentUid ??= authUser?.uid;
+        if (userName == 'User' &&
+            authUser?.displayName != null &&
+            authUser!.displayName!.trim().isNotEmpty) {
+          userName = authUser.displayName!.trim();
+        }
+        if (userEmail.isEmpty &&
+            authUser?.email != null &&
+            authUser!.email!.trim().isNotEmpty) {
+          userEmail = authUser.email!.trim();
         }
       }
     } catch (_) {}
 
-    List<Event> upcomingEvents = const [];
+    final rawEvents = <Event>[];
     try {
       final eventState = ref.read(eventControllerProvider);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final flat = <Event>[];
       for (final list in eventState.events.values) {
-        flat.addAll(list);
+        rawEvents.addAll(list);
       }
-      upcomingEvents = flat.where((e) {
-        final nextOccurrence = e.isRecurring
-            ? DateTime(today.year, e.date.month, e.date.day)
-            : DateTime(e.date.year, e.date.month, e.date.day);
-        return !nextOccurrence.isBefore(today);
-      }).toList()
-        ..sort((a, b) => a.date.compareTo(b.date));
     } catch (_) {}
+    final partitionedEvents = AiAppQuerySolver.partitionEvents(rawEvents, today);
 
     List<TodoModel> todos = const [];
     try {
@@ -228,78 +521,373 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
 
     final groups = _collectLocalGroups(ref);
     final groupLoreById = <String, List<String>>{};
+    final wishWindow = WishWindowInfo.forDateTime(currentTime);
+    final wishedGroupIds = <String>{};
+
     for (final g in groups) {
-      final cachedLines = _readCachedGroupMessages(g.groupId);
+      final cachedMsgs = _readRawCachedMessages(g.groupId);
+      final cachedLines = _extractLoreLines(cachedMsgs);
       if (cachedLines.isNotEmpty) {
         groupLoreById[g.groupId] = cachedLines;
       }
+      if (currentUid != null &&
+          currentUid.isNotEmpty &&
+          WishReminderService.isGroupInWindow(g, wishWindow.type) &&
+          _hasLocalWishInWindow(cachedMsgs, currentUid, wishWindow)) {
+        wishedGroupIds.add(g.groupId);
+      }
     }
+
+    List<String> configuredFamilies = const [];
+    List<String> configuredCategories = const [];
+    try {
+      final custState = ref.read(queendomCustomizationProvider);
+      configuredFamilies = custState.allFamilies;
+      configuredCategories =
+          custState.allCategories.map((c) => '${c.title} (${c.position})').toList();
+    } catch (_) {
+      final fallbackState = QueendomCustomizationService.instance.state;
+      configuredFamilies = fallbackState.allFamilies;
+      configuredCategories =
+          fallbackState.allCategories.map((c) => '${c.title} (${c.position})').toList();
+    }
+
+    final directContacts = _collectLocalDirectContacts();
+    final recentStatusAuthors = _collectLocalStatusAuthors();
 
     return AiAppContextSnapshot(
       userName: userName,
-      upcomingEvents: upcomingEvents,
+      userHandle: userHandle,
+      userEmail: userEmail,
+      currentUserUid: currentUid,
+      todayBirthdays: partitionedEvents.todayBirthdays,
+      upcomingEvents: partitionedEvents.upcoming.map((e) => e.event).toList(),
+      allEvents: partitionedEvents.allUniqueEvents,
       todos: todos,
       groups: groups,
+      directContacts: directContacts,
+      configuredFamilies: configuredFamilies,
+      configuredCategories: configuredCategories,
+      wishedGroupIdsInWindow: wishedGroupIds,
+      recentStatusAuthors: recentStatusAuthors,
       chatEnabled: AppCapabilities.current.chatEnabled,
       activeScreenHint: activeScreenHint,
+      userQuery: userQuery,
+      recentConversationContext: recentConversationContext,
       groupLoreById: groupLoreById,
     );
   }
 
-  /// Collects context asynchronously, enriching matched companion & Queen groups
-  /// with cached or freshly fetched group chat details so the AI knows who they are.
+  /// Collects A-to-Z app context asynchronously, refreshing Firestore groups,
+  /// events/birthdays, tasks, subtasks, bookmarks, bookmark collections,
+  /// 1-to-1 contacts, statuses, and subcollection photo counts in parallel.
   static Future<AiAppContextSnapshot> collectFromRefAsync(
     Ref ref, {
     required AiCharacterId character,
     String? activeScreenHint,
+    String? userQuery,
+    String? recentConversationContext,
     FirebaseFirestore? firestoreOverride,
+    @visibleForTesting String? uidOverride,
+    @visibleForTesting DateTime? nowOverride,
   }) async {
-    final base = collectFromRef(ref, activeScreenHint: activeScreenHint);
+    final base = collectFromRef(
+      ref,
+      activeScreenHint: activeScreenHint,
+      userQuery: userQuery,
+      recentConversationContext: recentConversationContext,
+      now: nowOverride,
+    );
+    final currentTime = nowOverride ?? DateTime.now();
+    final today = DateTime(currentTime.year, currentTime.month, currentTime.day);
     final profile = aiCharacterById(character);
     final firestore = firestoreOverride ??
         (Firebase.apps.isNotEmpty ? FirebaseFirestore.instance : null);
+    final uid = uidOverride ??
+        base.currentUserUid ??
+        (Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null);
 
     var groups = base.groups;
-    final hasDirectCharacterGroup = _rankGroupsForCharacter(groups, profile)
-        .any((entry) => entry.score == 4);
+    final mergedEvents = <Event>[...base.allEvents];
+    var todos = base.todos;
+    final subtasksByTodoId = <String, List<SubtaskModel>>{};
+    var bookmarksCount = base.bookmarksCount;
+    final bookmarksByGroup = <String, int>{};
+    var bookmarkCollections = <BookmarkCollectionModel>[];
+    var directContacts = List<ChatContact>.of(base.directContacts);
+    var userName = base.userName;
+    var userHandle = base.userHandle;
+    var userEmail = base.userEmail;
+    var recentStatusAuthors = List<String>.of(base.recentStatusAuthors);
 
-    if (!hasDirectCharacterGroup && firestore != null) {
-      final uid = Firebase.apps.isNotEmpty
-          ? FirebaseAuth.instance.currentUser?.uid
-          : null;
-      if (uid != null && uid.isNotEmpty) {
-        try {
-          final snap = await firestore
-              .collection('groups')
-              .where('membersUid', arrayContains: uid)
-              .get()
-              .timeout(const Duration(seconds: 3));
-          final merged = <String, GroupModel>{
-            for (final g in groups) g.groupId: g,
-          };
-          for (final doc in snap.docs) {
+    if (firestore != null) {
+      await Future.wait([
+        // 1. Groups
+        if (uid != null && uid.isNotEmpty)
+          () async {
             try {
-              final g = GroupModel.fromMap({...doc.data(), 'groupId': doc.id});
-              merged[g.groupId] = g;
+              final snap = await firestore
+                  .collection('groups')
+                  .where('membersUid', arrayContains: uid)
+                  .get()
+                  .timeout(const Duration(seconds: 4));
+              final merged = <String, GroupModel>{
+                for (final g in groups) g.groupId: g,
+              };
+              for (final doc in snap.docs) {
+                try {
+                  final g =
+                      GroupModel.fromMap({...doc.data(), 'groupId': doc.id});
+                  merged[g.groupId] = g;
+                } catch (_) {}
+              }
+              groups = merged.values.toList()
+                ..sort(
+                  (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                );
             } catch (_) {}
+          }(),
+
+        // 2. Events & Birthdays
+        () async {
+          try {
+            final snap = await firestore
+                .collection('events')
+                .get()
+                .timeout(const Duration(seconds: 4));
+            for (final doc in snap.docs) {
+              try {
+                mergedEvents.add(Event.fromFirestore(doc));
+              } catch (_) {}
+            }
+          } catch (_) {}
+        }(),
+
+        // 3. Todos & Subtasks
+        () async {
+          try {
+            if (todos.isEmpty) {
+              final snap = await firestore
+                  .collection('shared_tasks')
+                  .get()
+                  .timeout(const Duration(seconds: 4));
+              final loaded = <TodoModel>[];
+              for (final doc in snap.docs) {
+                try {
+                  loaded.add(TodoModel.fromFirestore(doc));
+                } catch (_) {}
+              }
+              loaded.sort(
+                (a, b) => (b.createdAt ?? DateTime(0))
+                    .compareTo(a.createdAt ?? DateTime(0)),
+              );
+              if (loaded.isNotEmpty) todos = loaded;
+            }
+            final subSnap = await firestore
+                .collection('subtasks')
+                .get()
+                .timeout(const Duration(seconds: 4));
+            for (final doc in subSnap.docs) {
+              try {
+                final sub = SubtaskModel.fromFirestore(doc);
+                if (sub.parentTaskId.isNotEmpty) {
+                  subtasksByTodoId
+                      .putIfAbsent(sub.parentTaskId, () => [])
+                      .add(sub);
+                }
+              } catch (_) {}
+            }
+          } catch (_) {}
+        }(),
+
+        // 4. Bookmarks & Collections
+        if (uid != null && uid.isNotEmpty)
+          () async {
+            try {
+              final bmSnap = await firestore
+                  .collection('bookmarks')
+                  .where('userId', isEqualTo: uid)
+                  .get()
+                  .timeout(const Duration(seconds: 4));
+              bookmarksCount = bmSnap.docs.length;
+              for (final doc in bmSnap.docs) {
+                final groupName =
+                    (doc.data()['groupName'] as String? ?? '').trim();
+                if (groupName.isNotEmpty) {
+                  bookmarksByGroup[groupName] =
+                      (bookmarksByGroup[groupName] ?? 0) + 1;
+                }
+              }
+
+              final colSnap = await firestore
+                  .collection('bookmark_collections')
+                  .where('userId', isEqualTo: uid)
+                  .get()
+                  .timeout(const Duration(seconds: 4));
+              final cols = colSnap.docs
+                  .map(
+                    (d) => BookmarkCollectionModel.fromMap({
+                      ...d.data(),
+                      'id': d.id,
+                    }),
+                  )
+                  .toList()
+                ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+              bookmarkCollections = cols;
+            } catch (_) {}
+          }(),
+
+        // 5. Direct 1-to-1 Contacts & User Profile
+        if (uid != null && uid.isNotEmpty)
+          () async {
+            try {
+              final contactSnap = await firestore
+                  .collection('users')
+                  .doc(uid)
+                  .collection('chats')
+                  .get()
+                  .timeout(const Duration(seconds: 3));
+              if (contactSnap.docs.isNotEmpty) {
+                final byUid = <String, ChatContact>{
+                  for (final c in directContacts) c.uid: c,
+                };
+                for (final doc in contactSnap.docs) {
+                  try {
+                    final c = ChatContact.fromMap(
+                      doc.data(),
+                      documentId: doc.id,
+                    );
+                    if (c.uid.isNotEmpty) byUid[c.uid] = c;
+                  } catch (_) {}
+                }
+                directContacts = byUid.values.toList()
+                  ..sort(
+                    (a, b) => (b.timeSent ?? DateTime(0))
+                        .compareTo(a.timeSent ?? DateTime(0)),
+                  );
+              }
+
+              if (userHandle.isEmpty || userEmail.isEmpty || userName == 'User') {
+                final userDoc = await firestore
+                    .collection('users')
+                    .doc(uid)
+                    .get()
+                    .timeout(const Duration(seconds: 3));
+                final data = userDoc.data();
+                if (data != null) {
+                  final fetchedName = (data['name'] as String? ?? '').trim();
+                  final fetchedHandle =
+                      (data['userName'] as String? ?? '').trim();
+                  final fetchedEmail = (data['email'] as String? ?? '').trim();
+                  if (userName == 'User' && fetchedName.isNotEmpty) {
+                    userName = fetchedName;
+                  }
+                  if (userHandle.isEmpty && fetchedHandle.isNotEmpty) {
+                    userHandle = fetchedHandle;
+                  }
+                  if (userEmail.isEmpty && fetchedEmail.isNotEmpty) {
+                    userEmail = fetchedEmail;
+                  }
+                }
+              }
+            } catch (_) {}
+          }(),
+
+        // 6. Statuses
+        if (recentStatusAuthors.isEmpty)
+          () async {
+            try {
+              final statusSnap = await firestore
+                  .collection('status')
+                  .limit(20)
+                  .get()
+                  .timeout(const Duration(seconds: 3));
+              final authors = <String>{};
+              for (final doc in statusSnap.docs) {
+                final uname = (doc.data()['username'] as String? ?? '').trim();
+                if (uname.isNotEmpty) authors.add(uname);
+              }
+              recentStatusAuthors = authors.toList();
+            } catch (_) {}
+          }(),
+      ]);
+    }
+
+    final partitionedEvents = AiAppQuerySolver.partitionEvents(
+      mergedEvents,
+      today,
+    );
+
+    final matchedGroups = AiAppQuerySolver.matchGroupsForQuery(
+      groups,
+      userQuery,
+      recentConversationContext: recentConversationContext,
+    );
+
+    // Cross-check live subcollection gallery counts for queried Mistresses (and
+    // legacy 0-count groups when the user specifically asks about photo counts).
+    if (firestore != null && groups.isNotEmpty) {
+      final lowerQuery = (userQuery ?? '').toLowerCase();
+      final asksPhotos = RegExp(
+        r'\b(photo|photos|gallery|count|total|zero|empty|most|least)\b',
+      ).hasMatch(lowerQuery);
+      final toVerify = <GroupModel>[
+        ...matchedGroups.take(6),
+        if (asksPhotos) ...groups.where((g) => g.galleryCount == 0).take(12),
+      ];
+      final seenVerify = <String>{};
+      final uniqueVerify =
+          toVerify.where((g) => seenVerify.add(g.groupId)).toList();
+
+      if (uniqueVerify.isNotEmpty) {
+        final verifiedCounts = await Future.wait(
+          uniqueVerify.map((g) async {
+            try {
+              final agg = await firestore
+                  .collection('groups')
+                  .doc(g.groupId)
+                  .collection('gallery')
+                  .count()
+                  .get()
+                  .timeout(const Duration(seconds: 3));
+              return agg.count;
+            } catch (_) {
+              return null;
+            }
+          }),
+        );
+        final countUpdates = <String, int>{};
+        for (int i = 0; i < uniqueVerify.length; i++) {
+          final liveCount = verifiedCounts[i];
+          if (liveCount != null && liveCount != uniqueVerify[i].galleryCount) {
+            countUpdates[uniqueVerify[i].groupId] = liveCount;
           }
-          groups = merged.values.toList()
-            ..sort(
-              (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-            );
-        } catch (_) {}
+        }
+        if (countUpdates.isNotEmpty) {
+          groups = groups
+              .map(
+                (g) => countUpdates.containsKey(g.groupId)
+                    ? g.copyWith(galleryCount: countUpdates[g.groupId])
+                    : g,
+              )
+              .toList();
+        }
       }
     }
 
     final loreMap = <String, List<String>>{...base.groupLoreById};
     final ranked = _rankGroupsForCharacter(groups, profile);
-    final focalGroups = ranked
-        .where((entry) => entry.score >= 2)
-        .map((entry) => entry.group)
-        .take(6)
-        .toList();
+    final focalGroups = <GroupModel>[
+      ...matchedGroups.take(5),
+      ...ranked
+          .where((entry) => entry.score >= 2)
+          .map((entry) => entry.group)
+          .take(6),
+    ];
+    final seenFocal = <String>{};
+    final dedupedFocal = focalGroups.where((g) => seenFocal.add(g.groupId)).toList();
 
-    for (final g in focalGroups) {
+    for (final g in dedupedFocal) {
       if (!loreMap.containsKey(g.groupId)) {
         final local = _readCachedGroupMessages(g.groupId);
         if (local.isNotEmpty) {
@@ -308,10 +896,10 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
       }
     }
 
-    if (firestore != null && focalGroups.isNotEmpty) {
-      final groupsToFetch = focalGroups
+    if (firestore != null && dedupedFocal.isNotEmpty) {
+      final groupsToFetch = dedupedFocal
           .where((g) => (loreMap[g.groupId] ?? const []).isEmpty)
-          .take(4)
+          .take(5)
           .toList();
       if (groupsToFetch.isNotEmpty) {
         final fetched = await Future.wait(
@@ -325,13 +913,34 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
       }
     }
 
+    final sortedBookmarkEntries = bookmarksByGroup.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
     return AiAppContextSnapshot(
-      userName: base.userName,
-      upcomingEvents: base.upcomingEvents,
-      todos: base.todos,
+      userName: userName,
+      userHandle: userHandle,
+      userEmail: userEmail,
+      currentUserUid: uid,
+      todayBirthdays: partitionedEvents.todayBirthdays,
+      upcomingEvents: partitionedEvents.upcoming.map((e) => e.event).toList(),
+      allEvents: partitionedEvents.allUniqueEvents,
+      todos: todos,
+      subtasksByTodoId: subtasksByTodoId,
       groups: groups,
+      bookmarksCount: bookmarksCount,
+      bookmarksByGroupName: {
+        for (final entry in sortedBookmarkEntries) entry.key: entry.value,
+      },
+      bookmarkCollections: bookmarkCollections,
+      directContacts: directContacts,
+      configuredFamilies: base.configuredFamilies,
+      configuredCategories: base.configuredCategories,
+      wishedGroupIdsInWindow: base.wishedGroupIdsInWindow,
+      recentStatusAuthors: recentStatusAuthors,
       chatEnabled: base.chatEnabled,
       activeScreenHint: base.activeScreenHint,
+      userQuery: userQuery,
+      recentConversationContext: recentConversationContext,
       groupLoreById: loreMap,
     );
   }
@@ -369,9 +978,77 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
       }
     } catch (_) {}
 
+    try {
+      if (Hive.isBoxOpen('groupsBox')) {
+        final box = Hive.box<GroupModel>('groupsBox');
+        for (final g in box.values) {
+          byId.putIfAbsent(g.groupId, () => g);
+        }
+      }
+    } catch (_) {}
+
     final list = byId.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return list;
+  }
+
+  static List<ChatContact> _collectLocalDirectContacts() {
+    final byUid = <String, ChatContact>{};
+    try {
+      if (Hive.isBoxOpen('chatContactsBox')) {
+        final box = Hive.box<ChatContact>('chatContactsBox');
+        for (final c in box.values) {
+          if (c.uid.isNotEmpty) byUid[c.uid] = c;
+        }
+      }
+    } catch (_) {}
+    try {
+      if (Hive.isBoxOpen('contacts_cache')) {
+        final box = Hive.box('contacts_cache');
+        for (final key in box.keys) {
+          final raw = box.get(key);
+          if (raw is List) {
+            for (final item in raw) {
+              if (item is Map) {
+                try {
+                  final c = ChatContact.fromMap(Map<String, dynamic>.from(item));
+                  if (c.uid.isNotEmpty) byUid.putIfAbsent(c.uid, () => c);
+                } catch (_) {}
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    final list = byUid.values.toList()
+      ..sort(
+        (a, b) => (b.timeSent ?? DateTime(0)).compareTo(a.timeSent ?? DateTime(0)),
+      );
+    return list;
+  }
+
+  static List<String> _collectLocalStatusAuthors() {
+    final authors = <String>{};
+    try {
+      if (Hive.isBoxOpen('status_cache')) {
+        final box = Hive.box('status_cache');
+        for (final key in box.keys) {
+          final raw = box.get(key);
+          if (raw is List) {
+            for (final item in raw) {
+              if (item is Map) {
+                final name = (item['username'] ?? item['name'] ?? '').toString().trim();
+                if (name.isNotEmpty) authors.add(name);
+              }
+            }
+          } else if (raw is Map) {
+            final name = (raw['username'] ?? raw['name'] ?? '').toString().trim();
+            if (name.isNotEmpty) authors.add(name);
+          }
+        }
+      }
+    } catch (_) {}
+    return authors.toList();
   }
 
   static List<({GroupModel group, int score})> _rankGroupsForCharacter(
@@ -388,16 +1065,16 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
     final matchedQueenGroupIds = <String>{};
 
     for (final g in groups) {
-      if (_containsWholeWord(g.name, charTerm) ||
-          _containsWholeWord(g.nameWithPosition, charTerm)) {
+      if (AiAppQuerySolver.containsWholeWord(g.name, charTerm) ||
+          AiAppQuerySolver.containsWholeWord(g.nameWithPosition, charTerm)) {
         directCharGroupIds.add(g.groupId);
         if (g.parentGroupId != null && g.parentGroupId!.isNotEmpty) {
           matchedQueenGroupIds.add(g.parentGroupId!);
         }
       }
       if (!g.isSubGroup &&
-          (_containsWholeWord(g.name, queenShort) ||
-              _containsWholeWord(g.nameWithPosition, queenShort))) {
+          (AiAppQuerySolver.containsWholeWord(g.name, queenShort) ||
+              AiAppQuerySolver.containsWholeWord(g.nameWithPosition, queenShort))) {
         matchedQueenGroupIds.add(g.groupId);
       }
     }
@@ -438,23 +1115,14 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
   }
 
   static bool _groupMatchesTerm(GroupModel g, String term) {
-    return _containsWholeWord(g.name, term) ||
-        _containsWholeWord(g.nameWithPosition, term) ||
-        _containsWholeWord(g.parentGroupName ?? '', term) ||
-        _containsWholeWord(g.queendom ?? '', term) ||
-        _containsWholeWord(g.effectiveLivingPlace, term);
+    return AiAppQuerySolver.containsWholeWord(g.name, term) ||
+        AiAppQuerySolver.containsWholeWord(g.nameWithPosition, term) ||
+        AiAppQuerySolver.containsWholeWord(g.parentGroupName ?? '', term) ||
+        AiAppQuerySolver.containsWholeWord(g.queendom ?? '', term) ||
+        AiAppQuerySolver.containsWholeWord(g.effectiveLivingPlace, term);
   }
 
-  static bool _containsWholeWord(String text, String term) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty || term.trim().isEmpty) return false;
-    return RegExp(
-      r'\b' + RegExp.escape(term.trim()) + r'\b',
-      caseSensitive: false,
-    ).hasMatch(trimmed);
-  }
-
-  static List<String> _readCachedGroupMessages(String groupId) {
+  static List<GroupChatMessageModel> _readRawCachedMessages(String groupId) {
     try {
       if (!Hive.isBoxOpen('messages')) return const [];
       final raw = Hive.box('messages').get(groupId);
@@ -471,11 +1139,30 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
           } catch (_) {}
         }
       }
-      return _extractLoreLines(parsed);
+      return parsed;
     } catch (_) {
       return const [];
     }
   }
+
+  static bool _hasLocalWishInWindow(
+    List<GroupChatMessageModel> msgs,
+    String uid,
+    WishWindowInfo window,
+  ) {
+    for (final m in msgs) {
+      if (m.senderId == uid &&
+          !m.isSending &&
+          !m.timeSent.isBefore(window.startTime) &&
+          !m.timeSent.isAfter(window.endTime)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static List<String> _readCachedGroupMessages(String groupId) =>
+      _extractLoreLines(_readRawCachedMessages(groupId));
 
   static Future<List<String>> _fetchRemoteGroupMessages(
     FirebaseFirestore firestore,
@@ -536,5 +1223,85 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
     }
     if (compact.length <= maxLength) return compact;
     return '${compact.substring(0, maxLength - 3)}...';
+  }
+
+  static void _writeDetailedGroupEntry(
+    StringBuffer buf, {
+    required GroupModel group,
+    required List<GroupModel> allGroups,
+    required List<String> loreLines,
+    required List<PartitionedEventItem> upcomingEvents,
+  }) {
+    final role = group.isSubGroup
+        ? '${group.subGroupDisplayCategory}${group.parentGroupName != null && group.parentGroupName!.trim().isNotEmpty ? ' of ${group.parentGroupName!.trim()}' : ''}'
+        : (group.position != null &&
+                group.position!.trim().isNotEmpty &&
+                group.position != 'None'
+            ? group.position!.trim()
+            : 'Mistress');
+
+    final parts = <String>[
+      'Gallery Photos: ${group.galleryCount}',
+      'Role: $role',
+      'Members: ${group.membersUid.length}',
+      if ((group.queendom ?? '').trim().isNotEmpty)
+        'Queendom: ${group.queendom!.trim()}',
+      if ((group.family ?? '').trim().isNotEmpty)
+        'Family: ${group.family!.trim()}',
+      if (group.effectiveLivingPlace.trim().isNotEmpty &&
+          group.effectiveLivingPlace.trim() != group.name.trim())
+        'Sanctuary: ${group.effectiveLivingPlace.trim()}',
+      if (group.isRoleplayActive) 'Roleplay: Active (${group.roleplayMode})',
+    ];
+    buf.writeln('  * ${group.nameWithPosition} (${parts.join(' • ')})');
+
+    final children = AiAppQuerySolver.childrenForGroup(group, allGroups);
+    if (children.wives.isNotEmpty) {
+      buf.writeln(
+        '    Wives (${children.wives.length}): ${children.wives.map((w) => '${w.name} (${w.galleryCount} photos)').join(', ')}',
+      );
+    }
+    if (children.fuckToys.isNotEmpty) {
+      buf.writeln(
+        '    Fuck Toys (${children.fuckToys.length}): ${children.fuckToys.map((t) => '${t.name} (${t.galleryCount} photos)').join(', ')}',
+      );
+    }
+
+    final matchedBday = upcomingEvents.where((item) {
+      if (!item.isBirthday) return false;
+      final ev = item.event;
+      return ev.connectedGroupId == group.groupId ||
+          AiAppQuerySolver.containsWholeWord(ev.title, group.name) ||
+          AiAppQuerySolver.containsWholeWord(ev.connectedGroupName ?? '', group.name);
+    }).toList();
+    if (matchedBday.isNotEmpty) {
+      final next = matchedBday.first;
+      final d = DateFormat('MMM d').format(next.nextDate);
+      final when = next.daysUntil == 0 ? 'TODAY' : 'in ${next.daysUntil} days';
+      buf.writeln('    Next Birthday: $d ($when) — ${next.event.title}');
+    }
+    if ((group.wish ?? '').trim().isNotEmpty) {
+      buf.writeln('    Royal Wish / Bio: ${group.wish!.trim()}');
+    }
+    if (loreLines.isNotEmpty) {
+      buf.writeln('    Recent Lore: ${loreLines.take(4).join(' | ')}');
+    }
+  }
+
+  static String _formatCompactDirectoryLine(
+    GroupModel g, {
+    bool ultraCompact = false,
+  }) {
+    if (ultraCompact) {
+      final role = g.isSubGroup ? '|${g.subGroupDisplayCategory}' : '';
+      return '  * ${g.nameWithPosition}$role:${g.galleryCount}p';
+    }
+    final tags = <String>[
+      if ((g.queendom ?? '').trim().isNotEmpty) g.queendom!.trim(),
+      if ((g.family ?? '').trim().isNotEmpty) 'Family: ${g.family!.trim()}',
+      if (g.isSubGroup) g.subGroupDisplayCategory,
+    ];
+    final tagSuffix = tags.isNotEmpty ? ' [${tags.join(' | ')}]' : '';
+    return '  * ${g.nameWithPosition} — ${g.galleryCount} photos$tagSuffix';
   }
 }

@@ -42,12 +42,10 @@ Future<bool> showTaskDeleteConfirmDialog(
 }) async {
   final confirm = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => AiAlertDialog(
       backgroundColor: mobileChatBoxColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: dividerColor),
-      ),
+      accentColor: Colors.redAccent,
+      badgeIcon: Icons.delete_outline_rounded,
       title: Row(
         children: [
           Container(
@@ -63,12 +61,14 @@ Future<bool> showTaskDeleteConfirmDialog(
             ),
           ),
           const SizedBox(width: 12),
-          Text(
-            dialogTitle,
-            style: const TextStyle(
-              color: textColor,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: Text(
+              dialogTitle,
+              style: const TextStyle(
+                color: textColor,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],
