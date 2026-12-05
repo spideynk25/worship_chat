@@ -22,11 +22,40 @@ class SakuraOverlayController {
 
   final ValueNotifier<bool> bootGateActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> hideForRoute = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> aiScreenOpen = ValueNotifier<bool>(false);
   final ValueNotifier<String?> activeScreenHint = ValueNotifier<String?>(null);
+  int _aiScreenDepth = 0;
+
+  void enterAiScreen() {
+    _aiScreenDepth += 1;
+    if (_aiScreenDepth > 0 && !aiScreenOpen.value) {
+      _updateSafe(() {
+        if (_aiScreenDepth > 0 && !aiScreenOpen.value) {
+          aiScreenOpen.value = true;
+        }
+      });
+    }
+  }
+
+  void exitAiScreen() {
+    if (_aiScreenDepth > 0) {
+      _aiScreenDepth -= 1;
+    }
+    if (_aiScreenDepth == 0 && aiScreenOpen.value) {
+      _updateSafe(() {
+        if (_aiScreenDepth == 0 && aiScreenOpen.value) {
+          aiScreenOpen.value = false;
+        }
+      });
+    }
+  }
 
   void setBootGateActive(bool active) {
+    if (bootGateActive.value == active) return;
     _updateSafe(() {
-      bootGateActive.value = active;
+      if (bootGateActive.value != active) {
+        bootGateActive.value = active;
+      }
     });
   }
 
@@ -34,22 +63,32 @@ class SakuraOverlayController {
     required bool hide,
     required String? screenHint,
   }) {
+    if (hideForRoute.value == hide && activeScreenHint.value == screenHint) {
+      return;
+    }
     _updateSafe(() {
-      hideForRoute.value = hide;
-      activeScreenHint.value = screenHint;
+      if (hideForRoute.value != hide) {
+        hideForRoute.value = hide;
+      }
+      if (activeScreenHint.value != screenHint) {
+        activeScreenHint.value = screenHint;
+      }
     });
   }
 
   void resetForTests() {
+    _aiScreenDepth = 0;
     bootGateActive.value = false;
     hideForRoute.value = false;
+    aiScreenOpen.value = false;
     activeScreenHint.value = null;
   }
 
   void _updateSafe(VoidCallback fn) {
     final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks ||
-        phase == SchedulerPhase.midFrameMicrotasks) {
+    // Defer updates unless the scheduler is completely idle so ValueNotifier
+    // listeners mounting inside warm-up or build frames never rebuild mid-frame.
+    if (phase != SchedulerPhase.idle) {
       WidgetsBinding.instance.addPostFrameCallback((_) => fn());
     } else {
       fn();
@@ -209,7 +248,20 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SakuraOverlayController.instance.hideForRoute
+        .addListener(_collapseIfHidden);
+    SakuraOverlayController.instance.aiScreenOpen
+        .addListener(_collapseIfHidden);
     _loadSavedPosition();
+  }
+
+  void _collapseIfHidden() {
+    final ctrl = SakuraOverlayController.instance;
+    if ((ctrl.hideForRoute.value || ctrl.aiScreenOpen.value) &&
+        _isExpanded &&
+        mounted) {
+      setState(() => _isExpanded = false);
+    }
   }
 
   Future<void> _loadSavedPosition() async {
@@ -242,6 +294,10 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SakuraOverlayController.instance.hideForRoute
+        .removeListener(_collapseIfHidden);
+    SakuraOverlayController.instance.aiScreenOpen
+        .removeListener(_collapseIfHidden);
     _previewTimer?.cancel();
     super.dispose();
   }
@@ -335,34 +391,36 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
     });
 
     final ctrl = SakuraOverlayController.instance;
-    return ValueListenableBuilder<bool>(
-      valueListenable: ctrl.bootGateActive,
-      builder: (context, isBooting, _) {
-        return ValueListenableBuilder<bool>(
-          valueListenable: ctrl.hideForRoute,
-          builder: (context, hideRoute, _) {
-            final visible = aiEnabled && !isBooting && !hideRoute;
-            if (!visible) {
-              return widget.child;
-            }
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        ctrl.bootGateActive,
+        ctrl.hideForRoute,
+        ctrl.aiScreenOpen,
+      ]),
+      builder: (context, _) {
+        final visible = aiEnabled &&
+            !ctrl.bootGateActive.value &&
+            !ctrl.hideForRoute.value &&
+            !ctrl.aiScreenOpen.value;
+        if (!visible) {
+          return widget.child;
+        }
 
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                widget.child,
-                if (!_isExpanded)
-                  ..._buildFloatingDockItems(context, aiState.isSending, profile),
-                if (_isExpanded)
-                  Positioned.fill(
-                    child: _SakuraPanelOverlayHost(
-                      navigatorKey: widget.navigatorKey,
-                      onMinimize: _minimizeQuickPanel,
-                      onExpandFullScreen: _openFullScreenChat,
-                    ),
-                  ),
-              ],
-            );
-          },
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            if (!_isExpanded)
+              ..._buildFloatingDockItems(context, aiState.isSending, profile),
+            if (_isExpanded)
+              Positioned.fill(
+                child: _SakuraPanelOverlayHost(
+                  navigatorKey: widget.navigatorKey,
+                  onMinimize: _minimizeQuickPanel,
+                  onExpandFullScreen: _openFullScreenChat,
+                ),
+              ),
+          ],
         );
       },
     );
@@ -681,17 +739,11 @@ class _SakuraExpandedAssistSheetState
   }
 
   void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      final target = position.maxScrollExtent;
-      if (target <= 0 || (target - position.pixels).abs() <= 1.0) return;
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-    });
+    scrollAiChatToBottom(
+      _scrollController,
+      isMounted: () => mounted,
+      duration: const Duration(milliseconds: 220),
+    );
   }
 
   @override
@@ -802,34 +854,24 @@ class _SakuraExpandedAssistSheetState
                                       profile: profile,
                                       screenHint: screenHint,
                                     )
-                                  : ListView.builder(
+                                  : SakuraChatMessagesList(
                                       controller: _scrollController,
+                                      messages: state.messages,
+                                      isSending: state.isSending,
+                                      mood: mood,
+                                      character: characterId,
                                       padding: const EdgeInsets.fromLTRB(
                                         12,
                                         10,
                                         12,
                                         10,
                                       ),
-                                      itemCount: state.messages.length +
-                                          (state.isSending ? 1 : 0),
-                                      itemBuilder: (context, index) {
-                                        if (index >= state.messages.length) {
-                                          return SakuraTypingBubble(
-                                            mood: mood,
-                                            character: characterId,
-                                          );
-                                        }
-                                        final msg = state.messages[index];
-                                        return SakuraMessageBubble(
-                                          message: msg,
-                                          character: characterId,
-                                          bubbleMaxWidth: panelWidth *
-                                              (msg.isUser ? 0.78 : 0.72),
-                                          navigationContext: navContext,
-                                          onBeforeNavigateAction: (_) =>
-                                              widget.onMinimize(),
-                                        );
-                                      },
+                                      bubbleMaxWidthBuilder: (msg) =>
+                                          panelWidth *
+                                          (msg.isUser ? 0.78 : 0.72),
+                                      navigationContext: navContext,
+                                      onBeforeNavigateAction: (_) =>
+                                          widget.onMinimize(),
                                     ),
                             ),
                             SakuraChatInputBar(
@@ -864,7 +906,7 @@ class _SakuraExpandedAssistSheetState
         ? profile.thinkingStatus
         : screenHint != null && screenHint.isNotEmpty
             ? 'Helping on $screenHint'
-            : profile.roleSubtitle;
+            : profile.sanctuaryRole;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
@@ -930,17 +972,28 @@ class _SakuraExpandedAssistSheetState
                   ],
                 ),
                 Text(
-                  subtitle,
+                  '🖤 ${profile.sanctuaryRole}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: isSending
-                        ? profile.thinkingColor
-                        : profile.softColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    color: profile.softColor.withValues(alpha: 0.9),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (subtitle != profile.sanctuaryRole)
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSending
+                          ? profile.thinkingColor
+                          : Colors.white70,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
               ],
             ),
           ),

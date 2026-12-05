@@ -272,6 +272,7 @@ class DiagnosticsService {
   static const Duration duplicateCooldown = Duration(seconds: 5);
   static const Duration performanceReportCooldown = Duration(minutes: 2);
   static const double slowFrameThresholdMs = 32.0;
+  static const double slowFrameWorkThresholdMs = 20.0;
   static const double frozenFrameThresholdMs = 120.0;
   static const int jankBurstThreshold = 6;
 
@@ -284,7 +285,7 @@ class DiagnosticsService {
 
   final List<String> _breadcrumbs = <String>[];
   final Map<String, DateTime> _recentSignatures = <String, DateTime>{};
-  final List<double> _recentSlowWindow = <double>[];
+  final List<bool> _recentSlowWindow = <bool>[];
 
   String _cachedAppVersion = 'unknown';
   String? _currentRoute;
@@ -466,13 +467,14 @@ class DiagnosticsService {
     }
 
     final effectiveWorkMs = buildMs + rasterMs;
-    final isSlow = totalMs > slowFrameThresholdMs;
+    final isSlow = totalMs > slowFrameThresholdMs &&
+        effectiveWorkMs >= slowFrameWorkThresholdMs;
     final isFrozen =
         totalMs >= frozenFrameThresholdMs && effectiveWorkMs >= 80.0;
     if (isSlow) _slowFrames++;
     if (isFrozen) _frozenFrames++;
 
-    _recentSlowWindow.add(totalMs);
+    _recentSlowWindow.add(isSlow);
     if (_recentSlowWindow.length > 60) {
       _recentSlowWindow.removeAt(0);
     }
@@ -497,7 +499,7 @@ class DiagnosticsService {
     );
 
     final slowInWindow =
-        _recentSlowWindow.where((ms) => ms > slowFrameThresholdMs).length;
+        _recentSlowWindow.where((wasSlow) => wasSlow).length;
     if (isFrozen || slowInWindow >= jankBurstThreshold) {
       final now = _nowProvider();
       final lastAt = _lastPerformanceReportAt;

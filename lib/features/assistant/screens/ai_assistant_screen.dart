@@ -8,6 +8,7 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_chat_components.dart';
 import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
 
 class AiAssistantScreen extends ConsumerStatefulWidget {
   static const String routeName = '/ai-assistant';
@@ -27,7 +28,14 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   int _reactionIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    SakuraOverlayController.instance.enterAiScreen();
+  }
+
+  @override
   void dispose() {
+    SakuraOverlayController.instance.exitAiScreen();
     _moodTimer?.cancel();
     _inputController.dispose();
     _scrollController.dispose();
@@ -72,17 +80,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   }
 
   void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      final target = position.maxScrollExtent;
-      if (target <= 0 || (target - position.pixels).abs() <= 1.0) return;
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
-    });
+    scrollAiChatToBottom(
+      _scrollController,
+      isMounted: () => mounted,
+    );
   }
 
   Future<void> _confirmClearHistory(AiCharacterProfile profile) async {
@@ -205,14 +206,14 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                             color: profile.primaryColor.withValues(alpha: 0.35),
                           ),
                         ),
-                        child: Text(
-                          profile.mistressQueen,
-                          style: TextStyle(
-                            color: profile.softColor,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      child: Text(
+                        '🖤 ${profile.mistressQueen}',
+                        style: TextStyle(
+                          color: profile.softColor,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
                         ),
+                      ),
                       ),
                     ],
                   ),
@@ -278,26 +279,16 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                       mood: mood,
                       reactionIndex: safeReactionIndex,
                     )
-                  : ListView.builder(
+                  : SakuraChatMessagesList(
                       controller: _scrollController,
+                      messages: state.messages,
+                      isSending: state.isSending,
+                      mood: mood,
+                      character: characterId,
                       padding: const EdgeInsets.fromLTRB(12, 12, 14, 10),
-                      itemCount:
-                          state.messages.length + (state.isSending ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index >= state.messages.length) {
-                          return SakuraTypingBubble(
-                            mood: mood,
-                            character: characterId,
-                          );
-                        }
-                        final msg = state.messages[index];
-                        return SakuraMessageBubble(
-                          message: msg,
-                          character: characterId,
-                          bubbleMaxWidth: MediaQuery.sizeOf(context).width *
-                              (msg.isUser ? 0.80 : 0.76),
-                        );
-                      },
+                      bubbleMaxWidthBuilder: (msg) =>
+                          MediaQuery.sizeOf(context).width *
+                          (msg.isUser ? 0.80 : 0.76),
                     ),
             ),
             SakuraChatInputBar(

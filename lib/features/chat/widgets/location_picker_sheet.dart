@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/map_style_config.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 
 enum LocationShareType { current, live }
 
@@ -672,7 +673,8 @@ class _LocationPickerSheetState extends State<LocationPickerSheet>
           alignment: Alignment.center,
           children: [
             Container(color: spec.canvasBackgroundColor),
-            FlutterMap(
+            FlutterMaterialBridge(
+              child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
                 initialCenter: activePoint,
@@ -767,6 +769,7 @@ class _LocationPickerSheetState extends State<LocationPickerSheet>
                   lineColor: spec.isDarkCanvas ? Colors.white70 : Colors.black87,
                 ),
               ],
+            ),
             ),
 
             // Animated center teardrop pin (lifts cleanly while panning)

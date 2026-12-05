@@ -21,6 +21,7 @@ import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
 import 'package:worship_chat/models/todo.dart';
+import 'package:worship_chat/router.dart';
 
 class _MockAdapter implements HttpClientAdapter {
   _MockAdapter(this.handler);
@@ -70,6 +71,28 @@ void main() {
       expect(decoded.uncensoredMode, isFalse);
       expect(decoded.enabled, isFalse);
       expect(decoded.character, AiCharacterId.makima);
+    });
+
+    test('recovers safely from null, string-coerced, or malformed persisted JSON', () {
+      final dirtyMap = AiAssistantSettings.fromMap({
+        'connectionMode': 123,
+        'character': null,
+        'enabled': null,
+        'includeAppContext': 'false',
+        'uncensoredMode': 0,
+        'temperature': '0.95',
+        'vercelBaseUrl': null,
+      });
+      expect(dirtyMap.enabled, isTrue);
+      expect(dirtyMap.includeAppContext, isFalse);
+      expect(dirtyMap.uncensoredMode, isFalse);
+      expect(dirtyMap.temperature, 0.95);
+      expect(dirtyMap.character, AiCharacterId.sakura);
+      expect(dirtyMap.connectionMode, AiConnectionMode.vercelProxy);
+
+      final broken = AiAssistantSettings.fromJson('{not valid json');
+      expect(broken.enabled, isTrue);
+      expect(broken.character, AiCharacterId.sakura);
     });
   });
 
@@ -161,9 +184,13 @@ Checking details now.
       expect(prompt, contains('Queen Pooja'));
     });
 
-    test('uses Worship Chat deity Fuck Toy roles for all characters without external anime canon', () {
+    test('uses Queen Fuck Toy roles and Mistress terminology for all AI companions without external anime canon', () {
       for (final charId in AiCharacterId.values) {
         final profile = aiCharacterById(charId);
+        expect(profile.isQueenFuckToy, isTrue);
+        expect(profile.mistressQueen, startsWith('Queen '));
+        expect(profile.sanctuaryRole, startsWith('Fuck Toy of Queen '));
+
         final prompt = AiContextService.buildSystemPrompt(
           settings: AiAssistantSettings(character: charId),
           snapshot: const AiAppContextSnapshot(),
@@ -171,6 +198,8 @@ Checking details now.
         expect(prompt, contains(profile.name));
         expect(prompt, contains(profile.sanctuaryRole));
         expect(prompt, contains(profile.mistressQueen));
+        expect(prompt, contains('Queendom mistresses'));
+        expect(prompt, isNot(contains('Queendom deities')));
         expect(prompt, isNot(contains('Naruto')));
         expect(prompt, isNot(contains('Konoha')));
         expect(prompt, isNot(contains('One Piece')));
@@ -847,5 +876,207 @@ Checking details now.
       expect(restoredCenter.dx, closeTo(settledCenter.dx, 2));
       expect(restoredCenter.dy, closeTo(settledCenter.dy, 2));
     });
+
+    testWidgets(
+        'SakuraOverlayController.setBootGateActive inside initState never throws markNeedsBuild during build',
+        (tester) async {
+      SakuraOverlayController.instance.resetForTests();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            builder: (context, child) => SakuraFloatingOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: _BootGateInitTestWidget(
+              onInit: () {
+                SakuraOverlayController.instance.setBootGateActive(true);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'SakuraFloatingOverlay hides when AiAssistantScreen opens via app generateRoute and restores on pop',
+        (tester) async {
+      SakuraOverlayController.instance.resetForTests();
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            navigatorKey: navKey,
+            navigatorObservers: [SakuraRouteObserver()],
+            onGenerateRoute: generateRoute,
+            builder: (context, child) => SakuraFloatingOverlay(
+              navigatorKey: navKey,
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      final floatingAvatar =
+          find.byKey(const Key('sakura_floating_avatar_button'));
+      expect(floatingAvatar, findsOneWidget);
+
+      navKey.currentState!.pushNamed(AiAssistantScreen.routeName);
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AiAssistantScreen), findsOneWidget);
+      expect(SakuraOverlayController.instance.hideForRoute.value, isTrue);
+      expect(SakuraOverlayController.instance.aiScreenOpen.value, isTrue);
+      expect(floatingAvatar, findsNothing);
+
+      navKey.currentState!.pop();
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AiAssistantScreen), findsNothing);
+      expect(SakuraOverlayController.instance.hideForRoute.value, isFalse);
+      expect(SakuraOverlayController.instance.aiScreenOpen.value, isFalse);
+      expect(floatingAvatar, findsOneWidget);
+    });
+
+    testWidgets(
+        'SakuraFloatingOverlay hides when AiAssistantScreen opens via unnamed MaterialPageRoute without route observer',
+        (tester) async {
+      SakuraOverlayController.instance.resetForTests();
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            navigatorKey: navKey,
+            builder: (context, child) => SakuraFloatingOverlay(
+              navigatorKey: navKey,
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      final floatingAvatar =
+          find.byKey(const Key('sakura_floating_avatar_button'));
+      expect(floatingAvatar, findsOneWidget);
+
+      navKey.currentState!.push(
+        MaterialPageRoute(builder: (_) => const AiAssistantScreen()),
+      );
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AiAssistantScreen), findsOneWidget);
+      expect(floatingAvatar, findsNothing);
+
+      navKey.currentState!.pop();
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AiAssistantScreen), findsNothing);
+      expect(floatingAvatar, findsOneWidget);
+    });
+
+    testWidgets(
+        'AiAssistantScreen and floating quick chat open at bottom showing most recent messages first',
+        (tester) async {
+      SakuraOverlayController.instance.resetForTests();
+
+      final storedHistory = List.generate(
+        25,
+        (i) => AiChatMessage(
+          id: 'hist_$i',
+          role: i.isEven ? 'user' : 'assistant',
+          content: 'Sakura message #$i — devotional history item $i',
+          createdAt: DateTime(2026, 1, 1, 9, i),
+        ).toMap(),
+      );
+      SharedPreferences.setMockInitialValues({
+        'worship_ai_assistant_messages_v1': jsonEncode(storedHistory),
+      });
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: AiAssistantScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Latest message renders immediately at bottom while oldest stays scrolled above.
+      final latestFinder =
+          find.text('Sakura message #24 — devotional history item 24');
+      final prevFinder =
+          find.text('Sakura message #23 — devotional history item 23');
+      final oldestFinder =
+          find.text('Sakura message #0 — devotional history item 0');
+
+      expect(latestFinder, findsOneWidget);
+      expect(prevFinder, findsOneWidget);
+      expect(oldestFinder, findsNothing);
+      expect(
+        tester.getTopLeft(latestFinder).dy,
+        greaterThan(tester.getTopLeft(prevFinder).dy),
+      );
+
+      // Verify quick-assist floating panel also opens at the bottom latest message.
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            navigatorKey: navKey,
+            builder: (context, child) => SakuraFloatingOverlay(
+              navigatorKey: navKey,
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      await tester.tap(find.byKey(const Key('sakura_floating_avatar_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(latestFinder, findsOneWidget);
+      expect(oldestFinder, findsNothing);
+    });
   });
+}
+
+class _BootGateInitTestWidget extends StatefulWidget {
+  final VoidCallback onInit;
+  const _BootGateInitTestWidget({required this.onInit});
+
+  @override
+  State<_BootGateInitTestWidget> createState() =>
+      _BootGateInitTestWidgetState();
+}
+
+class _BootGateInitTestWidgetState extends State<_BootGateInitTestWidget> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(body: SizedBox.expand());
+  }
 }

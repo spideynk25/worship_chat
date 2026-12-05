@@ -497,7 +497,7 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Sub-Groups of ${group.nameWithPosition}',
+                    'Wives & Fuck Toys of ${group.nameWithPosition}',
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
@@ -612,7 +612,7 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Center(
                       child: Text(
-                        'No sub-groups yet. Tap "+ Wife" or "+ Fuck Toy" to create one.',
+                        'No wives or fuck toys yet. Tap "+ Wife" or "+ Fuck Toy" to add one for this mistress.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: Colors.white.withValues(alpha: 0.5),
@@ -659,14 +659,14 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                           top: wives.isNotEmpty ? 8 : 0,
                           bottom: 6,
                         ),
-                        child: const Row(
+                      child: Row(
                           children: [
-                            Icon(Icons.local_fire_department_rounded,
+                            const Icon(Icons.local_fire_department_rounded,
                                 size: 14, color: Color(0xFFE040FB)),
-                            SizedBox(width: 5),
+                            const SizedBox(width: 5),
                             Text(
-                              'Fuck Toys',
-                              style: TextStyle(
+                              'Fuck Toys (${fuckToys.length})',
+                              style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFFE040FB),
@@ -784,190 +784,208 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
     Event event,
     GroupModel? group,
   ) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    DateTime occurrence;
-    if (event.isRecurring) {
-      final thisYear = DateTime(
-        now.year,
-        event.date.month,
-        event.date.day,
-      );
-      if (thisYear.isBefore(today)) {
-        occurrence = DateTime(
-          now.year + 1,
-          event.date.month,
-          event.date.day,
-        );
-      } else {
-        occurrence = thisYear;
-      }
-    } else {
-      occurrence = DateTime(
-        event.date.year,
-        event.date.month,
-        event.date.day,
-      );
-    }
-    final diff = occurrence.difference(today).inDays;
-    final isToday = diff == 0;
-
-    showModalBottomSheet(
+    showGroupInfoBirthdayDetailsModal(
       context: context,
-      backgroundColor: const Color(0xFF161324),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 18),
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
+      event: event,
+      group: group,
+      accentColor: _accentColor,
+    );
+  }
+}
+
+/// Displays the connected Royal Birthday details modal inside [GroupInfoScreen]
+/// with top/bottom [SafeArea] and scroll protection so system bars never overlap actions.
+void showGroupInfoBirthdayDetailsModal({
+  required BuildContext context,
+  required Event event,
+  required GroupModel? group,
+  required Color accentColor,
+}) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  DateTime occurrence;
+  if (event.isRecurring) {
+    final thisYear = DateTime(
+      now.year,
+      event.date.month,
+      event.date.day,
+    );
+    if (thisYear.isBefore(today)) {
+      occurrence = DateTime(
+        now.year + 1,
+        event.date.month,
+        event.date.day,
+      );
+    } else {
+      occurrence = thisYear;
+    }
+  } else {
+    occurrence = DateTime(
+      event.date.year,
+      event.date.month,
+      event.date.day,
+    );
+  }
+  final diff = occurrence.difference(today).inDays;
+  final isToday = diff == 0;
+
+  showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF161324),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) {
+      return SafeArea(
+        maintainBottomViewPadding: true,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [
+                      accentColor.withValues(alpha: 0.3),
+                      accentColor.withValues(alpha: 0.1),
+                    ],
+                  ),
+                  border: Border.all(color: accentColor, width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accentColor.withValues(alpha: 0.3),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: const Text('🎂', style: TextStyle(fontSize: 32)),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                event.title,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isToday
+                      ? accentColor.withValues(alpha: 0.25)
+                      : Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isToday
+                        ? accentColor
+                        : Colors.white.withValues(alpha: 0.15),
                   ),
                 ),
+                child: Text(
+                  isToday
+                      ? '🎉 TODAY IS THE CELEBRATION! ✨'
+                      : '🎂 In $diff days (${DateFormat('EEEE, d MMMM').format(event.date)})',
+                  style: TextStyle(
+                    color: isToday ? accentColor : Colors.white70,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (group?.wish != null && group!.wish!.trim().isNotEmpty) ...[
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        _accentColor.withValues(alpha: 0.3),
-                        _accentColor.withValues(alpha: 0.1),
-                      ],
-                    ),
-                    border: Border.all(color: _accentColor, width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _accentColor.withValues(alpha: 0.3),
-                        blurRadius: 16,
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.favorite, size: 14, color: accentColor),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Royal Wish Message',
+                            style: TextStyle(
+                              color: accentColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        group.wish!.trim(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
-                  child: const Text('🎂', style: TextStyle(fontSize: 32)),
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  event.title,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isToday
-                        ? _accentColor.withValues(alpha: 0.25)
-                        : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isToday
-                          ? _accentColor
-                          : Colors.white.withValues(alpha: 0.15),
-                    ),
-                  ),
-                  child: Text(
-                    isToday
-                        ? '🎉 TODAY IS THE CELEBRATION! ✨'
-                        : '🎂 In $diff days (${DateFormat('EEEE, d MMMM').format(event.date)})',
-                    style: TextStyle(
-                      color: isToday ? _accentColor : Colors.white70,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                if (group?.wish != null && group!.wish!.trim().isNotEmpty) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.04),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.favorite,
-                                size: 14, color: _accentColor),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Royal Wish Message',
-                              style: TextStyle(
-                                color: _accentColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          group.wish!.trim(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    if (group != null) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => EditGroupScreen(
-                            group: group,
-                            type: group.queendom == 'Queen Pooja'
-                                ? 'queenPooja'
-                                : group.queendom == 'Queen Rashmika'
-                                    ? 'queenRashmika'
-                                    : 'others',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('Edit Birthday in Group Settings'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _accentColor,
-                    foregroundColor: Colors.black,
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
+                const SizedBox(height: 16),
               ],
-            ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  if (group != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EditGroupScreen(
+                          group: group,
+                          type: group.queendom == 'Queen Pooja'
+                              ? 'queenPooja'
+                              : group.queendom == 'Queen Rashmika'
+                                  ? 'queenRashmika'
+                                  : 'others',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit Birthday in Group Settings'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
 }
 
 // ── Custom tab bar ────────────────────────────────────────────────────────────

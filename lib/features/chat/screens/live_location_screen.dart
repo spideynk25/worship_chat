@@ -17,6 +17,7 @@ import 'package:latlong2/latlong.dart' hide Path;
 import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/map_style_config.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/models/user_model.dart';
 
 /// Represents an active participant sharing live location in this chat.
@@ -1096,7 +1097,8 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
       body: Stack(
         children: [
           // ── Google Maps–style Open-Source Map Canvas ────────────────────
-          FlutterMap(
+          FlutterMaterialBridge(
+            child: FlutterMap(
             mapController: _mapController,
             options: MapOptions(
               initialCenter: centerPos,
@@ -1270,6 +1272,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
                 lineColor: spec.isDarkCanvas ? Colors.white70 : Colors.black87,
               ),
             ],
+          ),
           ),
 
           // ── Top Floating Google-Maps Search Bar + Next-Turn Banner ──────

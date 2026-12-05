@@ -53,6 +53,7 @@ class _QueenRashmikaQueendomListState
     final cached = ref.read(groupControllerProvider).getCachedGroups('groups_rashmika');
     if (cached.isNotEmpty) {
       _groups = cached;
+      _syncFamiliesFromGroups(cached);
     }
     _groupsSubscription = ref
         .read(groupControllerProvider)
@@ -66,7 +67,19 @@ class _QueenRashmikaQueendomListState
     });
   }
 
+  void _syncFamiliesFromGroups(List<GroupModel> groups) {
+    Future.microtask(() {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(queendomCustomizationProvider.notifier)
+            .mergeDiscoveredFamilies(groups.map((g) => g.family)),
+      );
+    });
+  }
+
   void _onStreamData(List<GroupModel> groups) {
+    _syncFamiliesFromGroups(groups);
     if (_isWishingCategory.value) {
       // Freeze UI updates during wishing to eliminate multiple rebuild cascades
       _pendingGroups = groups;
@@ -976,8 +989,8 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                               ),
                             ),
                           if (widget.group.family != null &&
-                              widget.group.family!.isNotEmpty &&
-                              widget.group.family != 'None')
+                              widget.group.family!.trim().isNotEmpty &&
+                              widget.group.family!.trim() != 'None')
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
@@ -999,15 +1012,19 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                                     size: 13,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    '${widget.group.family} Family',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: HSLColor.fromColor(color)
-                                          .withLightness(0.85)
-                                          .withSaturation(0.6)
-                                          .toColor(),
-                                      fontWeight: FontWeight.w600,
+                                  Flexible(
+                                    child: Text(
+                                      '${widget.group.family!.trim()} Family',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: HSLColor.fromColor(color)
+                                            .withLightness(0.85)
+                                            .withSaturation(0.6)
+                                            .toColor(),
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 ],

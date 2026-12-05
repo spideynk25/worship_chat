@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/screens/multi_gallery_shuffled_screen.dart';
 import 'package:worship_chat/features/group/utils/multi_gallery_shuffler_helper.dart';
@@ -146,8 +147,10 @@ class _MultiGalleryShuffleSheetState
     if (!mounted) return;
 
     if (images.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No photos found in selected galleries')),
+      AppSnackBar.warning(
+        context,
+        'No photos found in selected galleries',
+        messengerOverride: messenger,
       );
       return;
     }

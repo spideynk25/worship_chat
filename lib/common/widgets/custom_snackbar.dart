@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 
 enum SnackBarType {
   info,
@@ -23,6 +26,7 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    EdgeInsetsGeometry? margin,
   }) {
     final colors = _getColorsForType(type);
     final iconData = customIcon ?? _getIconForType(type);
@@ -34,10 +38,11 @@ class AppSnackBar {
       backgroundColor: Colors.transparent,
       duration: duration,
       padding: EdgeInsets.zero,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      margin: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 16),
       content: _SnackBarContent(
         message: message,
         title: title,
+        type: type,
         accentColor: colors.accent,
         iconData: iconData,
         actionLabel: actionLabel,
@@ -59,8 +64,12 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    ScaffoldMessengerState? messengerOverride,
+    EdgeInsetsGeometry? margin,
   }) {
-    if (!context.mounted) return;
+    if (messengerOverride == null && !context.mounted) return;
+    final messenger = messengerOverride ?? ScaffoldMessenger.maybeOf(context);
+    if (messenger == null || !messenger.mounted) return;
 
     final resolvedType = type ?? _inferType(message);
 
@@ -71,12 +80,11 @@ class AppSnackBar {
       HapticFeedback.lightImpact();
     }
 
-    final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
 
     messenger.showSnackBar(
       create(
-        context: context,
+        context: messenger.context,
         message: message,
         title: title,
         type: resolvedType,
@@ -84,6 +92,7 @@ class AppSnackBar {
         actionLabel: actionLabel,
         onAction: onAction,
         customIcon: customIcon,
+        margin: margin,
       ),
     );
   }
@@ -97,6 +106,8 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    ScaffoldMessengerState? messengerOverride,
+    EdgeInsetsGeometry? margin,
   }) {
     show(
       context,
@@ -107,6 +118,8 @@ class AppSnackBar {
       actionLabel: actionLabel,
       onAction: onAction,
       customIcon: customIcon,
+      messengerOverride: messengerOverride,
+      margin: margin,
     );
   }
 
@@ -119,6 +132,8 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    ScaffoldMessengerState? messengerOverride,
+    EdgeInsetsGeometry? margin,
   }) {
     show(
       context,
@@ -129,6 +144,8 @@ class AppSnackBar {
       actionLabel: actionLabel,
       onAction: onAction,
       customIcon: customIcon,
+      messengerOverride: messengerOverride,
+      margin: margin,
     );
   }
 
@@ -141,6 +158,8 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    ScaffoldMessengerState? messengerOverride,
+    EdgeInsetsGeometry? margin,
   }) {
     show(
       context,
@@ -151,6 +170,8 @@ class AppSnackBar {
       actionLabel: actionLabel,
       onAction: onAction,
       customIcon: customIcon,
+      messengerOverride: messengerOverride,
+      margin: margin,
     );
   }
 
@@ -163,6 +184,8 @@ class AppSnackBar {
     String? actionLabel,
     VoidCallback? onAction,
     IconData? customIcon,
+    ScaffoldMessengerState? messengerOverride,
+    EdgeInsetsGeometry? margin,
   }) {
     show(
       context,
@@ -173,6 +196,8 @@ class AppSnackBar {
       actionLabel: actionLabel,
       onAction: onAction,
       customIcon: customIcon,
+      messengerOverride: messengerOverride,
+      margin: margin,
     );
   }
 
@@ -248,9 +273,70 @@ class _SnackBarColors {
   const _SnackBarColors({required this.accent});
 }
 
+class _AiSnackBarVoice {
+  final String emoji;
+  final String successCue;
+  final String errorCue;
+  final String warningCue;
+  final String infoCue;
+
+  const _AiSnackBarVoice({
+    required this.emoji,
+    required this.successCue,
+    required this.errorCue,
+    required this.warningCue,
+    required this.infoCue,
+  });
+
+  String cueFor(SnackBarType type) {
+    switch (type) {
+      case SnackBarType.success:
+        return successCue;
+      case SnackBarType.error:
+        return errorCue;
+      case SnackBarType.warning:
+        return warningCue;
+      case SnackBarType.info:
+        return infoCue;
+    }
+  }
+}
+
+const Map<AiCharacterId, _AiSnackBarVoice> _aiSnackBarVoices = {
+  AiCharacterId.sakura: _AiSnackBarVoice(
+    emoji: '🖤',
+    successCue: 'All set!',
+    errorCue: 'Oh no, hit a snag!',
+    warningCue: 'Quick heads-up!',
+    infoCue: 'Here you go!',
+  ),
+  AiCharacterId.hinata: _AiSnackBarVoice(
+    emoji: '🖤',
+    successCue: 'All done for you...',
+    errorCue: 'I’m sorry, something slipped...',
+    warningCue: 'Please take a quick look...',
+    infoCue: 'Softly letting you know...',
+  ),
+  AiCharacterId.nami: _AiSnackBarVoice(
+    emoji: '🖤',
+    successCue: 'Handled smoothly!',
+    errorCue: 'Hold on — ran into trouble!',
+    warningCue: 'Heads up on this!',
+    infoCue: 'Quick note from me!',
+  ),
+  AiCharacterId.makima: _AiSnackBarVoice(
+    emoji: '🖤',
+    successCue: 'Taken care of.',
+    errorCue: 'Needs your attention.',
+    warningCue: 'A quiet caution.',
+    infoCue: 'A quiet note for you.',
+  ),
+};
+
 class _SnackBarContent extends StatelessWidget {
   final String message;
   final String? title;
+  final SnackBarType type;
   final Color accentColor;
   final IconData iconData;
   final String? actionLabel;
@@ -260,6 +346,7 @@ class _SnackBarContent extends StatelessWidget {
   const _SnackBarContent({
     required this.message,
     this.title,
+    required this.type,
     required this.accentColor,
     required this.iconData,
     this.actionLabel,
@@ -269,13 +356,88 @@ class _SnackBarContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    var hasScope = false;
+    try {
+      ProviderScope.containerOf(context, listen: false);
+      hasScope = true;
+    } catch (_) {
+      hasScope = false;
+    }
+
+    if (hasScope) {
+      return Consumer(
+        builder: (context, ref, _) {
+          final settings = ref.watch(aiAssistantSettingsProvider);
+          return _buildCard(
+            aiEnabled: settings.enabled,
+            character: settings.character,
+          );
+        },
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        sakuraAiEnabledNotifier,
+        sakuraAiCharacterNotifier,
+      ]),
+      builder: (context, _) => _buildCard(
+        aiEnabled: sakuraAiEnabledNotifier.value,
+        character: sakuraAiCharacterNotifier.value,
+      ),
+    );
+  }
+
+  Widget _buildCard({
+    required bool aiEnabled,
+    required AiCharacterId character,
+  }) {
+    final profile = aiEnabled ? aiCharacterById(character) : null;
+    final voice = profile != null ? _aiSnackBarVoices[profile.id] : null;
+    final isAlertType =
+        type == SnackBarType.error || type == SnackBarType.warning;
+    final borderColor = profile == null
+        ? accentColor.withValues(alpha: 0.38)
+        : Color.lerp(
+            profile.primaryColor,
+            accentColor,
+            isAlertType ? 0.65 : 0.4,
+          )!
+            .withValues(alpha: 0.5);
+    final surfaceStart = profile == null
+        ? const Color(0xFF1B172B)
+        : Color.lerp(const Color(0xFF1A162B), profile.primaryColor, 0.14)!;
+    final surfaceEnd = profile == null
+        ? const Color(0xFF1B172B)
+        : Color.lerp(const Color(0xFF161224), accentColor, 0.08)!;
+    final hasExplicitTitle = title != null && title!.trim().isNotEmpty;
+    final speakerLine = profile != null && voice != null
+        ? hasExplicitTitle
+            ? '${voice.emoji} ${profile.shortName} says'
+            : '${voice.emoji} ${profile.shortName} says • ${voice.cueFor(type)}'
+        : null;
+    final actionTint =
+        profile == null || isAlertType ? accentColor : profile.softColor;
+
     return Container(
+      key: Key(
+        profile != null
+            ? 'app_snackbar_ai_card_${profile.id.name}'
+            : 'app_snackbar_neutral_card',
+      ),
       decoration: BoxDecoration(
-        color: const Color(0xFF1B172B),
+        color: profile == null ? const Color(0xFF1B172B) : null,
+        gradient: profile == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [surfaceStart, surfaceEnd],
+              ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: accentColor.withValues(alpha: 0.38),
-          width: 1.1,
+          color: borderColor,
+          width: profile == null ? 1.1 : 1.2,
         ),
         boxShadow: [
           BoxShadow(
@@ -285,67 +447,133 @@ class _SnackBarContent extends StatelessWidget {
             offset: const Offset(0, 6),
           ),
           BoxShadow(
-            color: accentColor.withValues(alpha: 0.16),
+            color: (profile?.primaryColor ?? accentColor).withValues(alpha: 0.18),
             blurRadius: 14,
             offset: const Offset(0, 2),
           ),
         ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
         children: [
-          // Icon badge with soft background glow
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: accentColor.withValues(alpha: 0.14),
-              border: Border.all(
-                color: accentColor.withValues(alpha: 0.3),
-                width: 1.0,
+          if (profile != null)
+            _AiSnackBarAvatar(
+              profile: profile,
+              accentColor: accentColor,
+              fallbackIcon: iconData,
+            )
+          else
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: accentColor.withValues(alpha: 0.14),
+                border: Border.all(
+                  color: accentColor.withValues(alpha: 0.3),
+                  width: 1.0,
+                ),
+              ),
+              child: Icon(
+                iconData,
+                color: accentColor,
+                size: 20,
               ),
             ),
-            child: Icon(
-              iconData,
-              color: accentColor,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 11),
 
-          // Message & optional title
+          // Dialogue block: speaker attribution, optional title, & exact message
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (title != null && title!.isNotEmpty) ...[
-                  Text(
-                    title!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.1,
+            child: Container(
+              decoration: profile == null
+                  ? null
+                  : BoxDecoration(
+                      border: Border(
+                        left: BorderSide(
+                          color: profile.primaryColor.withValues(alpha: 0.55),
+                          width: 2.2,
+                        ),
+                      ),
                     ),
-                    maxLines: 1,
+              padding:
+                  profile == null ? EdgeInsets.zero : const EdgeInsets.only(left: 9),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (speakerLine != null) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          speakerLine,
+                          style: TextStyle(
+                            color: profile!.softColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.15,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: profile.primaryColor.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color:
+                                  profile.primaryColor.withValues(alpha: 0.36),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: Text(
+                            profile.sanctuaryRole,
+                            style: TextStyle(
+                              color: profile.softColor,
+                              fontSize: 9.0,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                  ],
+                  if (hasExplicitTitle) ...[
+                    Text(
+                      title!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.1,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                  ],
+                  Text(
+                    message,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      height: 1.25,
+                    ),
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 2),
                 ],
-                Text(
-                  message,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    height: 1.25,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+              ),
             ),
           ),
 
@@ -358,7 +586,7 @@ class _SnackBarContent extends StatelessWidget {
                 onAction!();
               },
               style: TextButton.styleFrom(
-                foregroundColor: accentColor,
+                foregroundColor: actionTint,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -366,7 +594,7 @@ class _SnackBarContent extends StatelessWidget {
               child: Text(
                 actionLabel!,
                 style: TextStyle(
-                  color: accentColor,
+                  color: actionTint,
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
                 ),
@@ -390,6 +618,89 @@ class _SnackBarContent extends StatelessWidget {
                 Icons.close_rounded,
                 size: 14,
                 color: Colors.white54,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AiSnackBarAvatar extends StatelessWidget {
+  final AiCharacterProfile profile;
+  final Color accentColor;
+  final IconData fallbackIcon;
+
+  const _AiSnackBarAvatar({
+    required this.profile,
+    required this.accentColor,
+    required this.fallbackIcon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: Key('app_snackbar_ai_avatar_${profile.id.name}'),
+      width: 42,
+      height: 42,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: profile.primaryColor.withValues(alpha: 0.9),
+                width: 1.6,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: profile.primaryColor.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  spreadRadius: 0.5,
+                ),
+              ],
+            ),
+            child: ClipOval(
+              child: Image.asset(
+                profile.assetPath,
+                key: ValueKey('snackbar_${profile.assetPath}'),
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
+                cacheWidth: 120,
+                errorBuilder: (_, _, _) => Container(
+                  color: const Color(0xFF281934),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    fallbackIcon,
+                    color: accentColor,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: 17,
+              height: 17,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF151224),
+                border: Border.all(
+                  color: accentColor,
+                  width: 1.2,
+                ),
+              ),
+              child: Icon(
+                fallbackIcon,
+                color: accentColor,
+                size: 10.5,
               ),
             ),
           ),

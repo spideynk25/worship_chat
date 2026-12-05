@@ -211,12 +211,18 @@ class _CollectionDetailScreenState
     );
 
     if (ok == true) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       await ref
           .read(bookmarkControllerProvider)
           .deleteCollection(_collection.id);
       if (mounted) {
         Navigator.pop(context);
-        AppSnackBar.show(context, message: 'Collection deleted');
+        AppSnackBar.show(
+          context,
+          message: 'Collection deleted',
+          messengerOverride: messenger,
+        );
       }
     }
   }

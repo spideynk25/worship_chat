@@ -25,6 +25,9 @@ import 'package:worship_chat/features/settings/screens/home_widget_settings_scre
 import 'package:worship_chat/features/settings/screens/queendom_management_screen.dart';
 
 Route<dynamic> generateRoute(RouteSettings settings) {
+  MaterialPageRoute<dynamic> page(WidgetBuilder builder) =>
+      MaterialPageRoute<dynamic>(settings: settings, builder: builder);
+
   const phoneOnlyRoutes = {
     AllUserScreen.routeName,
     OneToOneChatScreen.routeName,
@@ -33,36 +36,31 @@ Route<dynamic> generateRoute(RouteSettings settings) {
     ViewStatusesScreen.routeName,
   };
   if (!AppCapabilities.current.chatEnabled && phoneOnlyRoutes.contains(settings.name)) {
-    return MaterialPageRoute(settings: settings, builder: (_) => const ChatUnavailableScreen());
+    return page((_) => const ChatUnavailableScreen());
   }
   switch (settings.name) {
     case LoginScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const LoginScreen());
+      return page((context) => const LoginScreen());
 
     case RegisterScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const RegisterScreen());
+      return page((context) => const RegisterScreen());
 
     case ForgetPasswordScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const ForgetPasswordScreen());
+      return page((context) => const ForgetPasswordScreen());
 
     case UserInformationScreen.routeName:
-      return MaterialPageRoute(
-        builder: (context) => const UserInformationScreen(),
-      );
+      return page((context) => const UserInformationScreen());
 
     case AllUserScreen.routeName:
-      return MaterialPageRoute(builder: (context) => AllUserScreen());
+      return page((context) => AllUserScreen());
 
     case ConfirmStatusScreen.routeName:
-      return MaterialPageRoute(
-        settings: settings,
-        builder: (context) => const ConfirmStatusScreen(),
-      );
+      return page((context) => const ConfirmStatusScreen());
 
     case ViewStatusesScreen.routeName:
       final arguments = settings.arguments as Map<String, dynamic>;
-      return MaterialPageRoute(
-        builder: (context) => ViewStatusesScreen(
+      return page(
+        (context) => ViewStatusesScreen(
           statuses: List<Map<String, dynamic>>.from(arguments['statuses']),
           initialIndex: arguments['initialIndex'] as int? ?? 0,
         ),
@@ -71,8 +69,8 @@ Route<dynamic> generateRoute(RouteSettings settings) {
     // ── Notification tap navigates here via senderUid data ────────────────
     case OneToOneChatScreen.routeName:
       final args = settings.arguments as Map<String, dynamic>;
-      return MaterialPageRoute(
-        builder: (context) => OneToOneChatScreen(
+      return page(
+        (context) => OneToOneChatScreen(
           name: args['name'] as String,
           uid: args['uid'] as String,
           fcmToken: args['fcmToken'] as String? ?? '',
@@ -83,10 +81,10 @@ Route<dynamic> generateRoute(RouteSettings settings) {
       );
 
     case CreateGroupScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const CreateGroupScreen());
+      return page((context) => const CreateGroupScreen());
 
     case TodoPage.routeName:
-      return MaterialPageRoute(builder: (context) => const TodoPage());
+      return page((context) => const TodoPage());
 
     case EventsCalendarPage.routeName:
       final args = settings.arguments;
@@ -96,38 +94,35 @@ Route<dynamic> generateRoute(RouteSettings settings) {
       } else if (args is Map<String, dynamic> && args['initialDate'] is DateTime) {
         initialDate = args['initialDate'] as DateTime;
       }
-      return MaterialPageRoute(
-        builder: (context) => EventsCalendarPage(initialSelectedDay: initialDate),
+      return page(
+        (context) => EventsCalendarPage(initialSelectedDay: initialDate),
       );
 
     case SettingsScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const SettingsScreen());
+      return page((context) => const SettingsScreen());
 
     case DisplaySettingsScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const DisplaySettingsScreen());
+      return page((context) => const DisplaySettingsScreen());
 
     case HomeWidgetSettingsScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const HomeWidgetSettingsScreen());
+      return page((context) => const HomeWidgetSettingsScreen());
 
     case QueendomManagementScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const QueendomManagementScreen());
+      return page((context) => const QueendomManagementScreen());
 
     case DevelopmentScreen.routeName:
-      return MaterialPageRoute(
-        settings: settings,
-        builder: (context) => const DevelopmentScreen(),
-      );
+      return page((context) => const DevelopmentScreen());
 
     case GalleryHomeScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const GalleryHomeScreen());
+      return page((context) => const GalleryHomeScreen());
 
     case PhotoCountScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const PhotoCountScreen());
+      return page((context) => const PhotoCountScreen());
 
     case DuplicateFinderScreen.routeName:
       final args = settings.arguments as Map<String, dynamic>?;
-      return MaterialPageRoute(
-        builder: (context) => DuplicateFinderScreen(
+      return page(
+        (context) => DuplicateFinderScreen(
           initialImages: args?['initialImages'] as List<GroupGalleryImage>?,
           groupId: args?['groupId'] as String?,
           groupName: args?['groupName'] as String?,
@@ -136,11 +131,11 @@ Route<dynamic> generateRoute(RouteSettings settings) {
       );
 
     case AiAssistantScreen.routeName:
-      return MaterialPageRoute(builder: (context) => const AiAssistantScreen());
+      return page((context) => const AiAssistantScreen());
 
     default:
-      return MaterialPageRoute(
-        builder: (context) => const Scaffold(
+      return page(
+        (context) => const Scaffold(
           body: ErrorScreen(error: 'This page doesn\'t exist'),
         ),
       );

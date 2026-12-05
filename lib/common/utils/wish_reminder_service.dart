@@ -114,6 +114,7 @@ class WishReminderService {
 
   Timer? _checkTimer;
   bool _isRunning = false;
+  Future<List<GroupModel>>? _inFlightCheck;
 
   // Custom dependency overrides for unit testing
   FirebaseFirestore? _firestoreOverride;
@@ -148,6 +149,7 @@ class WishReminderService {
     _authOverride = null;
     _prefsOverride = null;
     _notificationSenderOverride = null;
+    _inFlightCheck = null;
   }
 
   /// Starts the periodic deadline monitor timer.
@@ -392,6 +394,23 @@ class WishReminderService {
     if (!AppCapabilities.current.notificationsEnabled) {
       return [];
     }
+    if (nowOverride == null && _inFlightCheck != null) {
+      return _inFlightCheck!;
+    }
+    final future = _checkRemindersInternal(nowOverride: nowOverride);
+    if (nowOverride == null) {
+      _inFlightCheck = future;
+    }
+    try {
+      return await future;
+    } finally {
+      if (nowOverride == null && identical(_inFlightCheck, future)) {
+        _inFlightCheck = null;
+      }
+    }
+  }
+
+  Future<List<GroupModel>> _checkRemindersInternal({DateTime? nowOverride}) async {
 
     final now = nowOverride ?? DateTime.now();
     final windowInfo = WishWindowInfo.forDateTime(now);

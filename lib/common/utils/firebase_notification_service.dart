@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -8,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/active_chat_notifier.dart';
@@ -128,6 +130,20 @@ class FirebaseNotificationService {
   static Map<String, dynamic>? _pendingNotificationData;
   static bool isAppReady = false;
   static bool _initialNotificationHandled = false;
+  static StreamSubscription<User?>? _authStateSubscription;
+  static StreamSubscription<RemoteMessage>? _onMessageOpenedAppSubscription;
+  static StreamSubscription<RemoteMessage>? _onForegroundMessageSubscription;
+  static const String _processedRemoteKeysPrefKey =
+      'fcm_processed_delivery_keys_v1';
+  static final Set<String> _inFlightRemoteKeys = <String>{};
+
+  @visibleForTesting
+  static void resetForTests() {
+    _inFlightRemoteKeys.clear();
+    _pendingNotificationData = null;
+    _initialNotificationHandled = false;
+    isAppReady = false;
+  }
 
   /// Clears any pending cold-start notification so it is not processed twice.
   static void clearPendingNotification() {
@@ -476,7 +492,7 @@ class FirebaseNotificationService {
       color: aiContext.accentColor ?? const Color(0xFFD4AF37),
       icon: '@mipmap/launcher_icon',
       largeIcon: aiContext.largeIconBitmap,
-      subText: aiContext.enabled ? '${aiContext.profile.name} • App Update' : null,
+      subText: aiContext.enabled ? copy.summaryText : null,
       tag: 'app_update',
       styleInformation: BigTextStyleInformation(
         body,
@@ -507,6 +523,7 @@ class FirebaseNotificationService {
     });
 
     try {
+      await _cancelSystemFcmDuplicate(tag: 'app_update', matchTitle: title);
       if (defaultTargetPlatform == TargetPlatform.android) {
         final androidPlugin = _staticLocalNotifications
             .resolvePlatformSpecificImplementation<
@@ -593,7 +610,7 @@ class FirebaseNotificationService {
       color: aiContext.accentColor ?? const Color(0xFFD4AF37),
       icon: '@mipmap/launcher_icon',
       largeIcon: aiContext.largeIconBitmap,
-      subText: aiContext.enabled ? '${aiContext.profile.name} • Wish Alert' : null,
+      subText: aiContext.enabled ? copy.summaryText : null,
       styleInformation: BigTextStyleInformation(
         copy.body,
         contentTitle: copy.title,
@@ -1119,7 +1136,9 @@ class FirebaseNotificationService {
       }
     } catch (_) {}
 
-    FirebaseAuth.instance.authStateChanges().listen((user) async {
+    await _authStateSubscription?.cancel();
+    _authStateSubscription =
+        FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (user != null) {
         try {
           final prefs = await SharedPreferences.getInstance();
@@ -1140,13 +1159,17 @@ class FirebaseNotificationService {
     };
 
     // 3. Immediately listen for notification clicks when app is in BACKGROUND
-    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+    await _onMessageOpenedAppSubscription?.cancel();
+    _onMessageOpenedAppSubscription =
+        FirebaseMessaging.onMessageOpenedApp.listen((message) {
       log('onMessageOpenedApp tapped: ${message.data}');
       _navigateFromNotificationData(message.data);
     });
 
-    // 4. Immediately listen for FOREGROUND messages
-    FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+    // 4. Immediately listen for FOREGROUND messages (replace any prior listener)
+    await _onForegroundMessageSubscription?.cancel();
+    _onForegroundMessageSubscription =
+        FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
 
     // 5. Request permissions from FCM
     final settings = await _firebaseMessaging.requestPermission(
@@ -1179,38 +1202,249 @@ class FirebaseNotificationService {
     }
   }
 
+  /// Best-effort cancels any plain system notification (id `0`) automatically
+  /// posted by Android's FCM receiver so only one rich notification appears.
+  static Future<void> _cancelSystemFcmDuplicate({
+    String? tag,
+    String? altTag,
+    String? matchTitle,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final androidPlugin = _staticLocalNotifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      if (androidPlugin == null) return;
+
+      final cleanTag = tag?.trim();
+      final cleanAltTag = altTag?.trim();
+      if (cleanTag != null && cleanTag.isNotEmpty) {
+        await androidPlugin.cancel(id: 0, tag: cleanTag);
+      }
+      if (cleanAltTag != null &&
+          cleanAltTag.isNotEmpty &&
+          cleanAltTag != cleanTag) {
+        await androidPlugin.cancel(id: 0, tag: cleanAltTag);
+      }
+      await androidPlugin.cancel(id: 0);
+
+      try {
+        final active = await androidPlugin.getActiveNotifications();
+        for (final n in active) {
+          if (n.id != 0) continue;
+          final nTag = n.tag?.trim();
+          final tagMatches = (cleanTag != null && nTag == cleanTag) ||
+              (cleanAltTag != null && nTag == cleanAltTag);
+          final titleMatches = (nTag == null || nTag.isEmpty) &&
+              matchTitle != null &&
+              (n.title?.trim() == matchTitle.trim());
+          if (tagMatches || titleMatches) {
+            await androidPlugin.cancel(id: 0, tag: n.tag);
+          }
+        }
+      } catch (_) {}
+    } catch (_) {}
+  }
+
+  static bool _isRemoteKeyAlreadyProcessed(
+    SharedPreferences prefs,
+    String key,
+    int ttlMs,
+  ) {
+    try {
+      final raw = prefs.getString(_processedRemoteKeysPrefKey);
+      if (raw == null || raw.isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return false;
+      final ts = decoded[key];
+      if (ts is! num) return false;
+      final ageMs = DateTime.now().millisecondsSinceEpoch - ts.toInt();
+      return ageMs >= 0 && ageMs < ttlMs;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static ({
+    String chatId,
+    String? senderUid,
+    String? groupId,
+    String? msgType,
+    String safeTitle,
+    String safeBody,
+    String? rawBody,
+    String deliveryKey,
+    int ttlMs,
+    int rawUpdateCode,
+    String effectiveUpdateName,
+  }) _extractRemoteMessageIdentity(RemoteMessage message) {
+    final msgType = message.data['type']?.toString().trim();
+    if (msgType == 'app_update') {
+      final rawCode = int.tryParse(
+            (message.data['versionCode'] ?? message.data['buildNumber'] ?? '0')
+                .toString()
+                .trim(),
+          ) ??
+          0;
+      final rawName = (message.data['versionName'] ??
+              message.data['version'] ??
+              message.notification?.title ??
+              '')
+          .toString()
+          .trim();
+      final effectiveName =
+          rawName.isNotEmpty ? rawName : (rawCode > 0 ? 'b$rawCode' : 'Latest');
+      final updateKey =
+          rawCode > 0 ? 'app_update|$rawCode' : 'app_update|$effectiveName';
+      return (
+        chatId: 'app_update',
+        senderUid: null,
+        groupId: null,
+        msgType: msgType,
+        safeTitle: effectiveName,
+        safeBody: '',
+        rawBody: null,
+        deliveryKey: updateKey,
+        ttlMs: 21600000,
+        rawUpdateCode: rawCode,
+        effectiveUpdateName: effectiveName,
+      );
+    }
+
+    final senderUid = (message.data['senderUid'] ??
+            message.data['uid'] ??
+            message.data['senderId'])
+        ?.toString()
+        .trim();
+    final groupId = (message.data['groupId'] ??
+            (msgType == 'group' ? message.data['id'] : null))
+        ?.toString()
+        .trim();
+    final chatId = (groupId != null && groupId.isNotEmpty)
+        ? groupId
+        : ((senderUid != null && senderUid.isNotEmpty)
+            ? senderUid
+            : (message.data['chatId']?.toString().trim() ?? 'general'));
+
+    final rawTitle = message.notification?.title ??
+        message.data['title'] ??
+        message.data['groupName'] ??
+        message.data['name'];
+    final safeTitle =
+        (rawTitle != null && rawTitle.toString().trim().isNotEmpty)
+            ? rawTitle.toString().trim()
+            : 'New Message';
+
+    final rawBody = (message.notification?.body ??
+            message.data['body'] ??
+            message.data['text'])
+        ?.toString();
+    final safeBody = (rawBody != null && rawBody.trim().isNotEmpty)
+        ? rawBody.trim()
+        : 'Tap to view message';
+
+    final explicitMessageId =
+        (message.data['messageId'] ?? message.messageId ?? '')
+            .toString()
+            .trim();
+    final deliveryKey = explicitMessageId.isNotEmpty
+        ? 'id|$chatId|$explicitMessageId'
+        : 'msg|$chatId|${senderUid ?? ''}|$safeTitle|$safeBody';
+    final ttlMs = explicitMessageId.isNotEmpty ? 21600000 : 2500;
+
+    return (
+      chatId: chatId,
+      senderUid: senderUid,
+      groupId: groupId,
+      msgType: msgType,
+      safeTitle: safeTitle,
+      safeBody: safeBody,
+      rawBody: rawBody,
+      deliveryKey: deliveryKey,
+      ttlMs: ttlMs,
+      rawUpdateCode: 0,
+      effectiveUpdateName: '',
+    );
+  }
+
+  static Future<void> _recordRemoteKeyProcessed(
+    SharedPreferences prefs,
+    String key,
+  ) async {
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final map = <String, int>{};
+      final raw = prefs.getString(_processedRemoteKeysPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final val = entry.value;
+            if (val is num && (nowMs - val.toInt()) < 21600000) {
+              map[entry.key.toString()] = val.toInt();
+            }
+          }
+        }
+      }
+      map[key] = nowMs;
+      if (map.length > 60) {
+        final entries = map.entries.toList()
+          ..sort((a, b) => a.value.compareTo(b.value));
+        final trimmed = entries.sublist(entries.length - 60);
+        await prefs.setString(
+          _processedRemoteKeysPrefKey,
+          jsonEncode(Map<String, int>.fromEntries(trimmed)),
+        );
+      } else {
+        await prefs.setString(_processedRemoteKeysPrefKey, jsonEncode(map));
+      }
+    } catch (_) {}
+  }
+
   // ── Unified Notification Builder (used by BOTH foreground and background FCM) ───
   static Future<void> showNotificationFromRemoteMessage(
     RemoteMessage message,
   ) async {
     if (!AppCapabilities.current.notificationsEnabled) return;
+    final meta = _extractRemoteMessageIdentity(message);
+    final deliveryKey = meta.deliveryKey;
+    if (_inFlightRemoteKeys.contains(deliveryKey)) {
+      log('🔁 Suppressing concurrent remote notification delivery ($deliveryKey)');
+      return;
+    }
+    _inFlightRemoteKeys.add(deliveryKey);
+
     try {
       await ensureStaticInitialized();
       log('Processing remote notification message: ${message.messageId}, data: ${message.data}');
 
-      final msgType = message.data['type']?.toString().trim();
+      final prefs = await SharedPreferences.getInstance();
+      final msgType = meta.msgType;
       if (msgType == 'app_update') {
-        final rawCode = int.tryParse(
-              (message.data['versionCode'] ?? message.data['buildNumber'] ?? '0')
-                  .toString()
-                  .trim(),
-            ) ??
-            0;
-        final rawName = (message.data['versionName'] ??
-                message.data['version'] ??
-                message.notification?.title ??
-                '')
-            .toString()
-            .trim();
+        final rawCode = meta.rawUpdateCode;
+        final effectiveName = meta.effectiveUpdateName;
         final releaseNotes =
             (message.data['releaseNotes'] ?? message.notification?.body ?? '')
                 .toString()
                 .trim();
         final forceUpdate = message.data['forceUpdate'] == 'true' ||
             message.data['forceUpdate'] == true;
-        final effectiveName = rawName.isNotEmpty
-            ? rawName
-            : (rawCode > 0 ? 'b$rawCode' : 'Latest');
+
+        final lastNotifiedCode =
+            prefs.getInt('notified_update_version_code') ?? 0;
+        if (rawCode > 0 && lastNotifiedCode >= rawCode) {
+          log('🔁 Skipping duplicate app_update notification for build $rawCode (already notified: $lastNotifiedCode)');
+          return;
+        }
+        try {
+          final pkg = await PackageInfo.fromPlatform();
+          final installedCode = int.tryParse(pkg.buildNumber.trim()) ?? 0;
+          if (rawCode > 0 && installedCode >= rawCode) {
+            log('🔁 Skipping app_update notification for build $rawCode (installed: $installedCode)');
+            return;
+          }
+        } catch (_) {}
+
         await showAppUpdateNotification(
           versionName: effectiveName,
           versionCode: rawCode,
@@ -1219,7 +1453,6 @@ class FirebaseNotificationService {
         );
         try {
           if (rawCode > 0) {
-            final prefs = await SharedPreferences.getInstance();
             await prefs.setInt('notified_update_version_code', rawCode);
             await prefs.setString('notified_update_version_name', effectiveName);
           }
@@ -1227,21 +1460,24 @@ class FirebaseNotificationService {
         return;
       }
 
+      final senderUid = meta.senderUid;
+      final groupId = meta.groupId;
+      final chatId = meta.chatId;
+      final safeTitle = meta.safeTitle;
+      final safeBody = meta.safeBody;
+      final rawBody = meta.rawBody;
+
+      if (safeTitle == 'New Message' &&
+          (rawBody == null || rawBody.trim().isEmpty)) {
+        return;
+      }
+
+      if (_isRemoteKeyAlreadyProcessed(prefs, deliveryKey, meta.ttlMs)) {
+        log('🔁 Suppressing duplicate remote notification delivery ($deliveryKey)');
+        return;
+      }
+
       await ingestNotificationMessageIntoHive(message);
-      final senderUid = (message.data['senderUid'] ??
-              message.data['uid'] ??
-              message.data['senderId'])
-          ?.toString()
-          .trim();
-      final groupId = (message.data['groupId'] ??
-              (msgType == 'group' ? message.data['id'] : null))
-          ?.toString()
-          .trim();
-      final chatId = (groupId != null && groupId.isNotEmpty)
-          ? groupId
-          : ((senderUid != null && senderUid.isNotEmpty)
-              ? senderUid
-              : (message.data['chatId']?.toString().trim() ?? 'general'));
 
       // 1. Suppress notification if user is currently inside this chat
       final activeChatId = ActiveChatNotifier.instance.activeChatUid;
@@ -1250,27 +1486,7 @@ class FirebaseNotificationService {
               (senderUid != null && activeChatId == senderUid) ||
               (groupId != null && activeChatId == groupId))) {
         log('🚫 Suppressing notification for currently opened chat: $activeChatId');
-        return;
-      }
-
-      // 2. Extract title & body
-      final rawTitle = message.notification?.title ??
-          message.data['title'] ??
-          message.data['groupName'] ??
-          message.data['name'];
-      final safeTitle = (rawTitle != null && rawTitle.toString().trim().isNotEmpty)
-          ? rawTitle.toString().trim()
-          : 'New Message';
-
-      final rawBody = message.notification?.body ??
-          message.data['body'] ??
-          message.data['text'];
-      final safeBody = (rawBody != null && rawBody.toString().trim().isNotEmpty)
-          ? rawBody.toString().trim()
-          : 'Tap to view message';
-
-      if (safeTitle == 'New Message' &&
-          (rawBody == null || rawBody.toString().trim().isEmpty)) {
+        await _recordRemoteKeyProcessed(prefs, deliveryKey);
         return;
       }
 
@@ -1302,7 +1518,6 @@ class FirebaseNotificationService {
 
       final resolvedMeta = await Future.wait<dynamic>([
         _getPersistedNotificationMessages(chatId),
-        SharedPreferences.getInstance(),
         NotificationMediaHelper.resolveUserAvatarUrl(
           directProfilePic: message.data['profilePic']?.toString(),
           uid: senderUid,
@@ -1317,9 +1532,8 @@ class FirebaseNotificationService {
 
       final existingMessages =
           List<Map<String, dynamic>>.from(resolvedMeta[0] as List);
-      final prefs = resolvedMeta[1] as SharedPreferences;
-      final resolvedSenderPicUrl = resolvedMeta[2] as String?;
-      final resolvedGroupPicUrl = resolvedMeta[3] as String?;
+      final resolvedSenderPicUrl = resolvedMeta[1] as String?;
+      final resolvedGroupPicUrl = resolvedMeta[2] as String?;
 
       final primaryAvatarUrl = isGroup
           ? (resolvedGroupPicUrl ?? resolvedSenderPicUrl)
@@ -1591,6 +1805,11 @@ class FirebaseNotificationService {
       final payloadJson = jsonEncode(payloadMap);
 
       try {
+        await _cancelSystemFcmDuplicate(
+          tag: chatId,
+          altTag: message.data['tag']?.toString().trim(),
+          matchTitle: safeTitle,
+        );
         await _staticLocalNotifications.show(
           id: notifId,
           title: effectiveTitle,
@@ -1598,6 +1817,7 @@ class FirebaseNotificationService {
           notificationDetails: details,
           payload: payloadJson,
         );
+        await _recordRemoteKeyProcessed(prefs, deliveryKey);
         final activeStyleName = isWish
             ? 'WishStyle'
             : (bigPictureStyle != null ? 'BigPictureStyle' : 'MessagingStyle');
@@ -1652,10 +1872,13 @@ class FirebaseNotificationService {
           ),
           payload: payloadJson,
         );
+        await _recordRemoteKeyProcessed(prefs, deliveryKey);
         log('✅ Fallback notification posted for $chatId (id: $notifId)');
       }
     } catch (e) {
       log('❌ Error in showNotificationFromRemoteMessage: $e');
+    } finally {
+      _inFlightRemoteKeys.remove(deliveryKey);
     }
   }
 

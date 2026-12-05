@@ -242,7 +242,7 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
                               Icon(Icons.auto_awesome, color: accent, size: 14),
                               const SizedBox(width: 4),
                               Text(
-                                'PARENT DEITY',
+                                'PARENT MISTRESS',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
@@ -599,7 +599,7 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
                     ),
                   ),
                   Text(
-                    '${parent.membersUid.length} deity members',
+                    '${parent.membersUid.length} mistress members',
                     style: TextStyle(
                       fontSize: 11.5,
                       color: categoryColor.withValues(alpha: 0.8),

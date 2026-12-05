@@ -58,6 +58,11 @@ class AiCharacterProfile {
     required this.tapLines,
     required this.personaDirective,
   });
+
+  /// AI companions in Worship Chat are strictly Fuck Toys serving Queens.
+  bool get isQueenFuckToy =>
+      mistressQueen.startsWith('Queen ') &&
+      sanctuaryRole.startsWith('Fuck Toy of Queen ');
 }
 
 const List<AiCharacterProfile> kAiCharacters = [
@@ -293,38 +298,79 @@ class AiAssistantSettings {
         'character': character.name,
       };
 
+  static bool _readBool(dynamic value, {required bool fallback}) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1') return true;
+      if (lower == 'false' || lower == '0') return false;
+    }
+    return fallback;
+  }
+
+  static String _readString(dynamic value, {required String fallback}) {
+    if (value is String) return value;
+    return value?.toString() ?? fallback;
+  }
+
+  static double _readDouble(dynamic value, {required double fallback}) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim()) ?? fallback;
+    return fallback;
+  }
+
   factory AiAssistantSettings.fromMap(Map<String, dynamic> map) {
-    final modeName = map['connectionMode'] as String?;
+    final modeName = map['connectionMode']?.toString();
     final mode = AiConnectionMode.values.firstWhere(
       (m) => m.name == modeName,
       orElse: () => AiConnectionMode.vercelProxy,
     );
-    final charName = map['character'] as String?;
+    final charName = map['character']?.toString();
     final character = AiCharacterId.values.firstWhere(
       (c) => c.name == charName,
       orElse: () => AiCharacterId.sakura,
     );
     return AiAssistantSettings(
       connectionMode: mode,
-      vercelBaseUrl:
-          (map['vercelBaseUrl'] as String?) ?? kDefaultVercelBackendUrl,
-      customEndpointUrl:
-          (map['customEndpointUrl'] as String?) ?? kDefaultOpenRouterChatUrl,
-      modelId: (map['modelId'] as String?) ?? kDefaultOpenRouterModel,
-      apiKey: (map['apiKey'] as String?) ?? '',
-      customSystemPrompt: (map['customSystemPrompt'] as String?) ?? '',
-      includeAppContext: (map['includeAppContext'] as bool?) ?? true,
-      uncensoredMode: (map['uncensoredMode'] as bool?) ?? true,
-      temperature: (map['temperature'] as num?)?.toDouble() ?? 0.7,
-      enabled: (map['enabled'] as bool?) ?? true,
+      vercelBaseUrl: _readString(
+        map['vercelBaseUrl'],
+        fallback: kDefaultVercelBackendUrl,
+      ),
+      customEndpointUrl: _readString(
+        map['customEndpointUrl'],
+        fallback: kDefaultOpenRouterChatUrl,
+      ),
+      modelId: _readString(
+        map['modelId'],
+        fallback: kDefaultOpenRouterModel,
+      ),
+      apiKey: _readString(map['apiKey'], fallback: ''),
+      customSystemPrompt: _readString(
+        map['customSystemPrompt'],
+        fallback: '',
+      ),
+      includeAppContext: _readBool(map['includeAppContext'], fallback: true),
+      uncensoredMode: _readBool(map['uncensoredMode'], fallback: true),
+      temperature: _readDouble(map['temperature'], fallback: 0.7),
+      enabled: _readBool(map['enabled'], fallback: true),
       character: character,
     );
   }
 
   String toJson() => jsonEncode(toMap());
 
-  factory AiAssistantSettings.fromJson(String source) =>
-      AiAssistantSettings.fromMap(jsonDecode(source) as Map<String, dynamic>);
+  factory AiAssistantSettings.fromJson(String source) {
+    try {
+      final decoded = jsonDecode(source);
+      if (decoded is Map) {
+        return AiAssistantSettings.fromMap(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+    } catch (_) {}
+    return const AiAssistantSettings();
+  }
 }
 
 enum AiActionType {

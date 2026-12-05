@@ -1,5 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 
@@ -30,14 +35,21 @@ class QueendomCustomizationService {
 class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState> {
   static const String allFamiliesPrefKey = 'queendom_all_families_key';
   static const String allCategoriesPrefKey = 'queendom_all_categories_key';
+  static const String suppressedFamiliesPrefKey = 'queendom_suppressed_families_key';
 
   // Legacy keys for backwards-compatibility
   static const String legacyCustomFamiliesPrefKey = 'queendom_custom_families_key';
   static const String legacyCustomCategoriesPrefKey = 'queendom_custom_categories_key';
 
+  Future<void>? _initialLoadFuture;
+  Set<String> _suppressedFamilies = {};
+  int _mutationEpoch = 0;
+
   @override
   QueendomCustomizationState build() {
-    _loadFromPrefs();
+    _suppressedFamilies = {};
+    _mutationEpoch = 0;
+    _initialLoadFuture = _loadFromPrefs();
     return const QueendomCustomizationState();
   }
 
@@ -68,9 +80,20 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     return cat;
   }
 
+  Future<void> _ensureInitialized() async {
+    await (_initialLoadFuture ?? Future<void>.value());
+  }
+
   Future<void> _loadFromPrefs() async {
+    final startEpoch = _mutationEpoch;
     try {
       final prefs = await SharedPreferences.getInstance();
+
+      final rawSuppressed = prefs.getStringList(suppressedFamiliesPrefKey) ?? [];
+      final loadedSuppressed = rawSuppressed
+          .map((s) => s.trim().toLowerCase())
+          .where((s) => s.isNotEmpty)
+          .toSet();
 
       // 1. Load families (prefer allFamiliesPrefKey; fall back to legacy custom families)
       List<String> loadedFamilies;
@@ -90,6 +113,15 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       } else {
         loadedFamilies = List.from(QueendomCategory.defaultFamilies);
       }
+
+      // Merge any family names already stored on locally cached Hive groups
+      final hiveDiscovered = _readCachedGroupFamiliesFromHive();
+      final mergedFamilies = _mergeUniqueFamilies(
+        base: loadedFamilies,
+        candidates: hiveDiscovered,
+        suppressed: loadedSuppressed,
+      );
+      final discoveredNewFromHive = mergedFamilies.length > loadedFamilies.length;
 
       // 2. Load categories (prefer allCategoriesPrefKey; fall back to legacy custom categories)
       List<QueendomCategory> loadedCategories = [];
@@ -131,12 +163,232 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
         loadedCategories = List.from(QueendomCategory.defaultCategories);
       }
 
-      if (!ref.mounted) return;
+      if (!ref.mounted || startEpoch != _mutationEpoch) return;
+      _suppressedFamilies = loadedSuppressed;
       state = state.copyWith(
-        families: loadedFamilies,
+        families: mergedFamilies,
         categories: loadedCategories,
       );
       QueendomCustomizationService.instance.updateState(state);
+
+      if (discoveredNewFromHive) {
+        await _saveFamilies(mergedFamilies, syncCloud: false);
+      }
+      unawaited(syncFromCloudAndGroups());
+    } catch (_) {}
+  }
+
+  static String _normalizeFamilyDisplay(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final isAllUpper = trimmed == trimmed.toUpperCase();
+    final isAllLower = trimmed == trimmed.toLowerCase();
+    if (!isAllUpper && !isAllLower) return trimmed;
+    return _toTitleCase(trimmed);
+  }
+
+  static List<String> _mergeUniqueFamilies({
+    required List<String> base,
+    required Iterable<String?> candidates,
+    required Set<String> suppressed,
+  }) {
+    final result = List<String>.from(base);
+    final seenLower = result.map((f) => f.trim().toLowerCase()).toSet();
+    for (final candidate in candidates) {
+      if (candidate == null) continue;
+      final normalized = _normalizeFamilyDisplay(candidate);
+      if (normalized.isEmpty) continue;
+      final lower = normalized.toLowerCase();
+      if (lower == 'none' || suppressed.contains(lower) || seenLower.contains(lower)) {
+        continue;
+      }
+      seenLower.add(lower);
+      result.add(normalized);
+    }
+    return result;
+  }
+
+  List<String> _readCachedGroupFamiliesFromHive() {
+    final discovered = <String>[];
+    try {
+      if (!Hive.isBoxOpen('groups_cache')) return discovered;
+      final box = Hive.box('groups_cache');
+      for (final key in box.keys) {
+        final rawList = box.get(key);
+        if (rawList is! List) continue;
+        for (final item in rawList) {
+          if (item is Map) {
+            final fam = item['family']?.toString().trim();
+            if (fam != null && fam.isNotEmpty && fam.toLowerCase() != 'none') {
+              discovered.add(fam);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return discovered;
+  }
+
+  /// Merges family names discovered from existing groups (e.g. Firestore or Hive
+  /// group streams) into [state.families], skipping deleted/suppressed entries.
+  Future<void> mergeDiscoveredFamilies(Iterable<String?> rawFamilies) async {
+    await _ensureInitialized();
+    if (!ref.mounted) return;
+    final merged = _mergeUniqueFamilies(
+      base: state.families,
+      candidates: rawFamilies,
+      suppressed: _suppressedFamilies,
+    );
+    if (merged.length == state.families.length) return;
+
+    _mutationEpoch++;
+    state = state.copyWith(families: merged);
+    QueendomCustomizationService.instance.updateState(state);
+    await _saveFamilies(merged);
+  }
+
+  /// Syncs Queendom families & categories with Firestore user backup and any
+  /// existing groups so families created earlier or on other devices reappear.
+  Future<void> syncFromCloudAndGroups() async {
+    await _ensureInitialized();
+    if (!ref.mounted || Firebase.apps.isEmpty) return;
+
+    final String? uid;
+    try {
+      uid = FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return;
+    }
+    if (uid == null || uid.isEmpty) return;
+
+    final startEpoch = _mutationEpoch;
+    try {
+      final firestore = FirebaseFirestore.instance;
+      List<String> workingFamilies = List<String>.from(state.families);
+      List<QueendomCategory> workingCategories = List<QueendomCategory>.from(state.categories);
+      final workingSuppressed = Set<String>.from(_suppressedFamilies);
+      bool changed = false;
+
+      // 1. Pull cloud customization backup from users/<uid>
+      final userDoc = await firestore.collection('users').doc(uid).get();
+      if (!ref.mounted || startEpoch != _mutationEpoch) return;
+
+      final userData = userDoc.data();
+      final rawCloud = userData?['queendomCustomization'];
+      final bool hasCloudBackup = rawCloud is Map;
+      if (rawCloud is Map) {
+        final cloudSuppressed = rawCloud['suppressedFamilies'];
+        if (cloudSuppressed is List) {
+          for (final item in cloudSuppressed) {
+            final s = item?.toString().trim().toLowerCase() ?? '';
+            if (s.isNotEmpty && !workingFamilies.any((f) => f.toLowerCase() == s)) {
+              if (workingSuppressed.add(s)) changed = true;
+            }
+          }
+        }
+
+        final cloudFamilies = rawCloud['families'];
+        if (cloudFamilies is List) {
+          final mergedFromCloud = _mergeUniqueFamilies(
+            base: workingFamilies,
+            candidates: cloudFamilies.map((e) => e?.toString()),
+            suppressed: workingSuppressed,
+          );
+          if (mergedFromCloud.length != workingFamilies.length) {
+            workingFamilies = mergedFromCloud;
+            changed = true;
+          }
+        }
+
+        final cloudCategories = rawCloud['categories'];
+        if (cloudCategories is List && cloudCategories.isNotEmpty) {
+          final seenPos = workingCategories.map((c) => c.position.toLowerCase()).toSet();
+          for (final rawCat in cloudCategories) {
+            if (rawCat is! Map) continue;
+            try {
+              final cat = QueendomCategory.fromJson(Map<String, dynamic>.from(rawCat));
+              if (cat.position.isNotEmpty && !seenPos.contains(cat.position.toLowerCase())) {
+                seenPos.add(cat.position.toLowerCase());
+                workingCategories.add(_migrateDefaultTitleIfNeeded(cat));
+                changed = true;
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      // 2. Discover any family names already stored on user's Firestore groups
+      final groupsSnap = await firestore
+          .collection('groups')
+          .where('membersUid', arrayContains: uid)
+          .get();
+      if (!ref.mounted || startEpoch != _mutationEpoch) return;
+
+      final groupFamilies = groupsSnap.docs
+          .map((doc) => doc.data()['family']?.toString())
+          .toList();
+      final mergedWithGroups = _mergeUniqueFamilies(
+        base: workingFamilies,
+        candidates: groupFamilies,
+        suppressed: workingSuppressed,
+      );
+      if (mergedWithGroups.length != workingFamilies.length) {
+        workingFamilies = mergedWithGroups;
+        changed = true;
+      }
+
+      if (changed) {
+        _mutationEpoch++;
+        _suppressedFamilies = workingSuppressed;
+        state = state.copyWith(
+          families: workingFamilies,
+          categories: workingCategories,
+        );
+        QueendomCustomizationService.instance.updateState(state);
+        await _saveSuppressedFamilies(workingSuppressed);
+        await _saveFamilies(workingFamilies, syncCloud: false);
+        await _saveCategories(workingCategories, syncCloud: false);
+      }
+
+      // Ensure Firestore backup exists / reflects latest merged customization
+      final hasNonDefault = workingFamilies.any(
+        (f) => !QueendomCategory.defaultFamilies.any(
+          (d) => d.toLowerCase() == f.toLowerCase(),
+        ),
+      );
+      if (changed || (!hasCloudBackup && hasNonDefault)) {
+        await _backupToFirestore(
+          families: workingFamilies,
+          categories: workingCategories,
+          suppressedFamilies: workingSuppressed,
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveSuppressedFamilies(Set<String> suppressed) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(suppressedFamiliesPrefKey, suppressed.toList());
+    } catch (_) {}
+  }
+
+  Future<void> _backupToFirestore({
+    required List<String> families,
+    required List<QueendomCategory> categories,
+    required Set<String> suppressedFamilies,
+  }) async {
+    if (Firebase.apps.isEmpty) return;
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid.isEmpty) return;
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'queendomCustomization': {
+          'families': families,
+          'suppressedFamilies': suppressedFamilies.toList(),
+          'categories': categories.map((c) => c.toJson()).toList(),
+        },
+      }, SetOptions(merge: true));
     } catch (_) {}
   }
 
@@ -146,7 +398,8 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Adds a new Queendom family. Returns true if added, false if already exists or invalid.
   Future<({bool success, String message})> addFamily(String rawName) async {
-    final name = _toTitleCase(rawName.trim());
+    await _ensureInitialized();
+    final name = _normalizeFamilyDisplay(rawName);
     if (name.isEmpty) {
       return (success: false, message: 'Family name cannot be empty');
     }
@@ -163,6 +416,12 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       return (success: false, message: 'Family "$name" already exists');
     }
 
+    _mutationEpoch++;
+    final removedSuppression = _suppressedFamilies.remove(name.toLowerCase());
+    if (removedSuppression) {
+      await _saveSuppressedFamilies(_suppressedFamilies);
+    }
+
     final updatedFamilies = [...state.families, name];
     state = state.copyWith(families: updatedFamilies);
     QueendomCustomizationService.instance.updateState(state);
@@ -176,8 +435,9 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     required String originalName,
     required String updatedName,
   }) async {
+    await _ensureInitialized();
     final cleanOriginal = originalName.trim();
-    final cleanUpdated = _toTitleCase(updatedName.trim());
+    final cleanUpdated = _normalizeFamilyDisplay(updatedName);
 
     if (cleanUpdated.isEmpty) {
       return (success: false, message: 'Family name cannot be empty');
@@ -201,8 +461,12 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       if (duplicate) {
         return (success: false, message: 'Family "$cleanUpdated" already exists');
       }
+      _suppressedFamilies.add(cleanOriginal.toLowerCase());
+      _suppressedFamilies.remove(cleanUpdated.toLowerCase());
+      await _saveSuppressedFamilies(_suppressedFamilies);
     }
 
+    _mutationEpoch++;
     final updatedFamilies = List<String>.from(state.families);
     updatedFamilies[index] = cleanUpdated;
 
@@ -215,11 +479,16 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Deletes a family from active families.
   Future<({bool success, String message})> deleteFamily(String name) async {
+    await _ensureInitialized();
     final target = name.trim();
     final exists = state.families.any((f) => f.toLowerCase() == target.toLowerCase());
     if (!exists) {
       return (success: false, message: 'Family "$target" does not exist');
     }
+
+    _mutationEpoch++;
+    _suppressedFamilies.add(target.toLowerCase());
+    await _saveSuppressedFamilies(_suppressedFamilies);
 
     final updatedFamilies = state.families
         .where((f) => f.toLowerCase() != target.toLowerCase())
@@ -233,6 +502,21 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Resets all families back to original 13 defaults.
   Future<({bool success, String message})> resetFamiliesToDefault() async {
+    await _ensureInitialized();
+    _mutationEpoch++;
+    for (final existing in state.families) {
+      final isDefault = QueendomCategory.defaultFamilies.any(
+        (d) => d.toLowerCase() == existing.toLowerCase(),
+      );
+      if (!isDefault) {
+        _suppressedFamilies.add(existing.toLowerCase());
+      }
+    }
+    for (final def in QueendomCategory.defaultFamilies) {
+      _suppressedFamilies.remove(def.toLowerCase());
+    }
+    await _saveSuppressedFamilies(_suppressedFamilies);
+
     final defaultFams = List<String>.from(QueendomCategory.defaultFamilies);
     state = state.copyWith(families: defaultFams);
     QueendomCustomizationService.instance.updateState(state);
@@ -241,7 +525,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     return (success: true, message: 'Families reset to Queendom defaults');
   }
 
-  Future<void> _saveFamilies(List<String> list) async {
+  Future<void> _saveFamilies(List<String> list, {bool syncCloud = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(allFamiliesPrefKey, list);
@@ -249,6 +533,13 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       final customList = list.where((f) => !QueendomCategory.defaultFamilies.contains(f)).toList();
       await prefs.setStringList(legacyCustomFamiliesPrefKey, customList);
     } catch (_) {}
+    if (syncCloud) {
+      await _backupToFirestore(
+        families: list,
+        categories: state.categories,
+        suppressedFamilies: _suppressedFamilies,
+      );
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -257,6 +548,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Adds a new Queendom Category / Position.
   Future<({bool success, String message})> addCategory(QueendomCategory newCategory) async {
+    await _ensureInitialized();
     final cleanPos = _toTitleCase(newCategory.position.trim());
     final cleanTitle = newCategory.title.trim().isNotEmpty
         ? _toTitleCase(newCategory.title.trim())
@@ -278,6 +570,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       return (success: false, message: 'Category position "$cleanPos" already exists');
     }
 
+    _mutationEpoch++;
     final categoryToSave = newCategory.copyWith(
       position: cleanPos,
       title: cleanTitle,
@@ -297,6 +590,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     required String originalPosition,
     required QueendomCategory updatedCategory,
   }) async {
+    await _ensureInitialized();
     final cleanOriginal = originalPosition.trim();
     final cleanNewPos = _toTitleCase(updatedCategory.position.trim());
     final cleanNewTitle = updatedCategory.title.trim().isNotEmpty
@@ -327,6 +621,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       }
     }
 
+    _mutationEpoch++;
     final existingCat = state.categories[index];
     final savedCat = updatedCategory.copyWith(
       position: cleanNewPos,
@@ -346,12 +641,14 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Deletes a category from active categories.
   Future<({bool success, String message})> deleteCategory(String position) async {
+    await _ensureInitialized();
     final target = position.trim();
     final exists = state.categories.any((c) => c.position.toLowerCase() == target.toLowerCase());
     if (!exists) {
       return (success: false, message: 'Category "$target" does not exist');
     }
 
+    _mutationEpoch++;
     final updatedCategories = state.categories
         .where((c) => c.position.toLowerCase() != target.toLowerCase())
         .toList();
@@ -364,6 +661,8 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   /// Resets all categories back to original 13 defaults.
   Future<({bool success, String message})> resetCategoriesToDefault() async {
+    await _ensureInitialized();
+    _mutationEpoch++;
     final defaultCats = List<QueendomCategory>.from(QueendomCategory.defaultCategories);
     state = state.copyWith(categories: defaultCats);
     QueendomCustomizationService.instance.updateState(state);
@@ -379,7 +678,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     return (success: true, message: 'All Queendom settings restored to defaults');
   }
 
-  Future<void> _saveCategories(List<QueendomCategory> list) async {
+  Future<void> _saveCategories(List<QueendomCategory> list, {bool syncCloud = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final fullList = list.map((c) => jsonEncode(c.toJson())).toList();
@@ -389,6 +688,13 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       final customList = list.where((c) => c.isCustom).map((c) => jsonEncode(c.toJson())).toList();
       await prefs.setStringList(legacyCustomCategoriesPrefKey, customList);
     } catch (_) {}
+    if (syncCloud) {
+      await _backupToFirestore(
+        families: state.families,
+        categories: list,
+        suppressedFamilies: _suppressedFamilies,
+      );
+    }
   }
 
   static String _toTitleCase(String text) {

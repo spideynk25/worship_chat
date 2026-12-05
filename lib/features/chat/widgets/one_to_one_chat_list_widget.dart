@@ -13,6 +13,7 @@ import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/enums/message_status_enum.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
+import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -412,23 +413,11 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
     if (repliedText.isEmpty && repliedType.isEmpty) return;
 
     if (repliedType == 'story') {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.history_toggle_off, color: Colors.white, size: 18),
-              SizedBox(width: 8),
-              Text('Story reply • Status updates expire after 24 hours'),
-            ],
-          ),
-          backgroundColor: const Color(0xFF1E1D2A),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
+      AppSnackBar.info(
+        context,
+        'Story reply • Status updates expire after 24 hours',
+        duration: const Duration(seconds: 2),
+        customIcon: Icons.history_toggle_off,
       );
       return;
     }

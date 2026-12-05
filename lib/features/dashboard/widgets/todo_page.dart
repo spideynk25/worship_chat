@@ -7,6 +7,7 @@ import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/controller/todo_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
 import 'package:worship_chat/features/dashboard/screens/subtask_page.dart';
+import 'package:worship_chat/features/dashboard/widgets/task_item_actions_helper.dart';
 import 'package:worship_chat/models/todo.dart';
 
 class TodoPage extends ConsumerStatefulWidget {
@@ -20,6 +21,7 @@ class TodoPage extends ConsumerStatefulWidget {
 class _TodoPageState extends ConsumerState<TodoPage> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
+  final Set<String> _pendingDeletedIds = <String>{};
 
   @override
   void dispose() {
@@ -222,8 +224,10 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                                   description: description,
                                 );
                             navigator.pop();
+                            if (!mounted) return;
                             AppSnackBar.success(context, 'Task created');
                           } catch (e) {
+                            if (!mounted) return;
                             AppSnackBar.error(context, 'Error: $e');
                           }
                         },
@@ -258,75 +262,43 @@ class _TodoPageState extends ConsumerState<TodoPage> {
 );
   }
 
-  Future<void> _confirmDeleteTodo(TodoModel todo) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: mobileChatBoxColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: dividerColor),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(
-                Icons.delete_outline_rounded,
-                color: Colors.redAccent,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'Delete Task',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Delete "${todo.title}" and its subtasks?',
-          style: const TextStyle(color: greyColor, fontSize: 14, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel', style: TextStyle(color: greyColor)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text(
-              'Delete',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+  Future<bool> _confirmDeleteTodoDialog(TodoModel todo) {
+    return showTaskDeleteConfirmDialog(
+      context,
+      dialogTitle: 'Delete Task',
+      message: 'Delete "${todo.title}" and its subtasks?',
     );
+  }
 
-    if (confirm == true && mounted) {
-      try {
-        await ref.read(todoControllerProvider.notifier).deleteTodo(todo.id!);
-        AppSnackBar.success(context, 'Task deleted');
-      } catch (e) {
+  Future<void> _deleteTodoConfirmed(TodoModel todo) async {
+    final id = todo.id;
+    if (id == null || id.isEmpty) return;
+
+    if (mounted) {
+      setState(() => _pendingDeletedIds.add(id));
+    }
+    try {
+      await ref.read(todoControllerProvider.notifier).deleteTodo(id);
+      if (!mounted) return;
+      final controllerState = ref.read(todoControllerProvider);
+      if (controllerState.hasError) {
+        setState(() => _pendingDeletedIds.remove(id));
+        AppSnackBar.error(context, 'Failed to delete: ${controllerState.error}');
+        return;
+      }
+      AppSnackBar.success(context, 'Task deleted');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _pendingDeletedIds.remove(id));
         AppSnackBar.error(context, 'Failed to delete: $e');
       }
+    }
+  }
+
+  Future<void> _confirmDeleteTodo(TodoModel todo) async {
+    final confirm = await _confirmDeleteTodoDialog(todo);
+    if (confirm && mounted) {
+      await _deleteTodoConfirmed(todo);
     }
   }
 
@@ -359,8 +331,13 @@ class _TodoPageState extends ConsumerState<TodoPage> {
         actions: [
           todosAsync.when(
             data: (todos) {
-              if (todos.isEmpty) return const SizedBox.shrink();
-              final completedCount = todos
+              final visibleTodos = todos
+                  .where(
+                    (t) => t.id == null || !_pendingDeletedIds.contains(t.id),
+                  )
+                  .toList();
+              if (visibleTodos.isEmpty) return const SizedBox.shrink();
+              final completedCount = visibleTodos
                   .where((t) => t.progress == 1.0 && t.totalSubtasks > 0)
                   .length;
 
@@ -380,7 +357,7 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                       ),
                     ),
                     child: Text(
-                      '$completedCount/${todos.length} Done',
+                      '$completedCount/${visibleTodos.length} Done',
                       style: const TextStyle(
                         color: tabColor,
                         fontSize: 12,
@@ -398,7 +375,10 @@ class _TodoPageState extends ConsumerState<TodoPage> {
       ),
       body: todosAsync.when(
         data: (todos) {
-          if (todos.isEmpty) {
+          final visibleTodos = todos
+              .where((t) => t.id == null || !_pendingDeletedIds.contains(t.id))
+              .toList();
+          if (visibleTodos.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(32.0),
@@ -474,10 +454,10 @@ class _TodoPageState extends ConsumerState<TodoPage> {
           return ListView.separated(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 85),
-            itemCount: todos.length,
+            itemCount: visibleTodos.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
-              final todo = todos[index];
+              final todo = visibleTodos[index];
               final progress = todo.progress;
               final isCompleted =
                   progress == 1.0 && todo.totalSubtasks > 0;
@@ -489,7 +469,11 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                     DateFormat('MMM d, h:mm a').format(todo.createdAt!);
               }
 
-              return Container(
+              return SwipeToDeleteCard(
+                itemKey: ValueKey('todo_${todo.id ?? index}'),
+                onConfirmDelete: () => _confirmDeleteTodoDialog(todo),
+                onDeleted: () => _deleteTodoConfirmed(todo),
+                child: Container(
                 decoration: BoxDecoration(
                   color: mobileChatBoxColor,
                   borderRadius: BorderRadius.circular(16),
@@ -522,6 +506,12 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                         ),
                       );
                     },
+                    onLongPress: () => copyTaskOrSubtaskText(
+                      context,
+                      title: todo.title,
+                      description: todo.description,
+                      itemLabel: 'Task',
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -712,6 +702,7 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                       ),
                     ),
                   ),
+                ),
                 ),
               );
             },

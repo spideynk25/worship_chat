@@ -69,66 +69,67 @@ class _CharacterNotifStyle {
 }
 
 /// Shapes common app alerts (app updates, wish reminders, background transfer
-/// progress bars, and general system announcements) so the selected anime AI
-/// character informs the user with her respective circular portrait avatar.
+/// progress bars, and general system announcements) so the selected Queen's Fuck Toy
+/// AI companion informs the user with her respective circular portrait avatar.
 class AiNotificationHelper {
   AiNotificationHelper._();
 
+  static const String _fuckToyEmblem = '🖤';
   static final Map<AiCharacterId, File> _avatarCache = {};
   static final Map<AiCharacterId, Future<File?>> _inFlightAvatars = {};
 
   static const Map<AiCharacterId, _CharacterNotifStyle> _styles = {
     AiCharacterId.sakura: _CharacterNotifStyle(
-      emoji: '🌸',
-      updateReadyTitle: '🌸 Sakura: Worship Chat v{ver} is ready!',
-      updateRequiredTitle: '🌸 Sakura: Required Update v{ver}!',
+      emoji: _fuckToyEmblem,
+      updateReadyTitle: '$_fuckToyEmblem Sakura: Worship Chat v{ver} is ready!',
+      updateRequiredTitle: '$_fuckToyEmblem Sakura: Required Update v{ver}!',
       updateReadyLine:
-          "Hey! Good news — Worship Chat v{ver} just arrived! Let's update!",
+          "Worship Chat v{ver} is ready for Queen Anupama's sanctuary — let's update!",
       updateRequiredLine:
-          'Right away! Worship Chat v{ver} is an important required update — out now.',
-      wishTitlePrefix: '🌸 Sakura: Wish Reminder',
-      wishLeadIn: "Don't forget — ",
-      progressLeadIn: 'Handling this right away — ',
-      genericLeadIn: 'Hey! Sakura here — ',
+          'Right away! Worship Chat v{ver} is a required update for Queen Anupama.',
+      wishTitlePrefix: '$_fuckToyEmblem Sakura: Mistress Wish Reminder',
+      wishLeadIn: "Queen Anupama's Fuck Toy reminder — ",
+      progressLeadIn: 'Handling for Queen Anupama — ',
+      genericLeadIn: 'Sakura (Fuck Toy of Queen Anupama) — ',
     ),
     AiCharacterId.hinata: _CharacterNotifStyle(
-      emoji: '💜',
-      updateReadyTitle: '💜 Hinata: Update v{ver} Available',
-      updateRequiredTitle: '💜 Hinata: Important Update v{ver}',
+      emoji: _fuckToyEmblem,
+      updateReadyTitle: '$_fuckToyEmblem Hinata: Update v{ver} Available',
+      updateRequiredTitle: '$_fuckToyEmblem Hinata: Important Update v{ver}',
       updateReadyLine:
-          "H-hello! Worship Chat v{ver} is ready whenever you'd like to update.",
+          "Worship Chat v{ver} is ready whenever you'd like to update for Queen Priyanka.",
       updateRequiredLine:
-          'Um, excuse me... an important Worship Chat update (v{ver}) is needed right away.',
-      wishTitlePrefix: '💜 Hinata: Wish Reminder',
-      wishLeadIn: 'Um, gentle wish reminder... ',
-      progressLeadIn: 'Carefully handling this — ',
-      genericLeadIn: 'Um, excuse me... ',
+          'An important Worship Chat update (v{ver}) is needed right away for Queen Priyanka.',
+      wishTitlePrefix: '$_fuckToyEmblem Hinata: Mistress Wish Reminder',
+      wishLeadIn: "Queen Priyanka's Fuck Toy reminder — ",
+      progressLeadIn: 'Carefully handling for Queen Priyanka — ',
+      genericLeadIn: 'Hinata (Fuck Toy of Queen Priyanka) — ',
     ),
     AiCharacterId.nami: _CharacterNotifStyle(
-      emoji: '🍊',
-      updateReadyTitle: '🍊 Nami: Worship Chat v{ver} Ready!',
-      updateRequiredTitle: '🍊 Nami: Required Update v{ver}!',
+      emoji: _fuckToyEmblem,
+      updateReadyTitle: '$_fuckToyEmblem Nami: Worship Chat v{ver} Ready!',
+      updateRequiredTitle: '$_fuckToyEmblem Nami: Required Update v{ver}!',
       updateReadyLine:
-          "Hey! Worship Chat v{ver} is out — let's grab the update!",
+          "Worship Chat v{ver} is out for Queen Pooja's sanctuary — let's grab it!",
       updateRequiredLine:
-          'Important update! Upgrade to Worship Chat v{ver} right now.',
-      wishTitlePrefix: '🍊 Nami: Wish Reminder',
-      wishLeadIn: 'Heads up on the clock! ',
-      progressLeadIn: 'Taking care of this — ',
-      genericLeadIn: 'Hey! Nami checking in — ',
+          'Important update! Upgrade to Worship Chat v{ver} right now for Queen Pooja.',
+      wishTitlePrefix: '$_fuckToyEmblem Nami: Mistress Wish Reminder',
+      wishLeadIn: "Queen Pooja's Fuck Toy reminder — ",
+      progressLeadIn: 'Taking care of this for Queen Pooja — ',
+      genericLeadIn: 'Nami (Fuck Toy of Queen Pooja) — ',
     ),
     AiCharacterId.makima: _CharacterNotifStyle(
-      emoji: '🦊',
-      updateReadyTitle: '🦊 Makima: Update v{ver} Ready',
-      updateRequiredTitle: '🦊 Makima: Mandatory Update v{ver}',
+      emoji: _fuckToyEmblem,
+      updateReadyTitle: '$_fuckToyEmblem Makima: Update v{ver} Ready',
+      updateRequiredTitle: '$_fuckToyEmblem Makima: Mandatory Update v{ver}',
       updateReadyLine:
-          "A quiet note — Worship Chat v{ver} is waiting whenever you're ready.",
+          "Worship Chat v{ver} is waiting for Queen Rashmika whenever you're ready.",
       updateRequiredLine:
-          'Worship Chat v{ver} is required now. Please allow me to apply this update.',
-      wishTitlePrefix: '🦊 Makima: Wish Reminder',
-      wishLeadIn: 'Allow me to remind you — ',
-      progressLeadIn: 'Leave this to me — ',
-      genericLeadIn: 'A quiet update for you — ',
+          'Worship Chat v{ver} is required now for Queen Rashmika. Allow me to apply it.',
+      wishTitlePrefix: '$_fuckToyEmblem Makima: Mistress Wish Reminder',
+      wishLeadIn: "Queen Rashmika's Fuck Toy reminder — ",
+      progressLeadIn: 'Arranging cleanly for Queen Rashmika — ',
+      genericLeadIn: 'Makima (Fuck Toy of Queen Rashmika) — ',
     ),
   };
 
@@ -293,7 +294,7 @@ class AiNotificationHelper {
     return AiNotificationCopy(
       title: title,
       body: body,
-      summaryText: '${context.profile.name} • App Update',
+      summaryText: '${context.profile.name} • ${context.profile.sanctuaryRole}',
     );
   }
 
@@ -319,7 +320,7 @@ class AiNotificationHelper {
     return AiNotificationCopy(
       title: '${style.wishTitlePrefix}$pctSuffix',
       body: '${style.wishLeadIn}$rawBody',
-      summaryText: '${context.profile.name} • Wish Reminder',
+      summaryText: '${context.profile.name} • ${context.profile.sanctuaryRole}',
     );
   }
 
@@ -350,7 +351,7 @@ class AiNotificationHelper {
     return AiNotificationCopy(
       title: '${style.emoji} ${context.profile.shortName}: $rawTitle$pctText',
       body: '${style.progressLeadIn}$rawMessage',
-      summaryText: '${context.profile.name} • Progress',
+      summaryText: '${context.profile.name} • ${context.profile.sanctuaryRole}',
     );
   }
 
@@ -379,7 +380,7 @@ class AiNotificationHelper {
     return AiNotificationCopy(
       title: title,
       body: '${style.genericLeadIn}$rawBody',
-      summaryText: '${context.profile.name} • Notice',
+      summaryText: '${context.profile.name} • ${context.profile.sanctuaryRole}',
     );
   }
 }

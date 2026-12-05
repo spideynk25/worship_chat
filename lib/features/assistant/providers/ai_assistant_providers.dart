@@ -49,11 +49,16 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
       final raw = prefs.getString(kAiAssistantSettingsPrefKey);
       if (raw != null && raw.isNotEmpty && ref.mounted) {
         final loaded = AiAssistantSettings.fromJson(raw);
+        if (!ref.mounted) return;
         state = loaded;
         sakuraAiEnabledNotifier.value = loaded.enabled;
         sakuraAiCharacterNotifier.value = loaded.character;
       }
-    } catch (_) {}
+    } catch (_) {
+      if (ref.mounted) {
+        state = const AiAssistantSettings();
+      }
+    }
   }
 
   Future<void> updateSettings(AiAssistantSettings updated) async {

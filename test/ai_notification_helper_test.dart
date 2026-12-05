@@ -26,6 +26,7 @@ void main() {
     tempCacheDir = Directory.systemTemp.createTempSync('ai_notif_test_');
     NotificationMediaHelper.debugCacheDirOverride = tempCacheDir;
     AiNotificationHelper.resetForTests();
+    FirebaseNotificationService.resetForTests();
     BackgroundTaskService.instance.resetForTests();
     AppCapabilities.debugOverride = const AppCapabilities(
       platform: TargetPlatform.android,
@@ -41,40 +42,40 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-      const MethodChannel('dexterous.com/flutter/local_notifications'),
-      (MethodCall call) async {
-        notificationCalls.add(call);
-        return true;
-      },
-    );
+          const MethodChannel('dexterous.com/flutter/local_notifications'),
+          (MethodCall call) async {
+            notificationCalls.add(call);
+            return true;
+          },
+        );
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('worship_chat/device'),
-      (MethodCall call) async {
-        deviceCalls.add(call);
-        return true;
-      },
-    );
+        .setMockMethodCallHandler(const MethodChannel('worship_chat/device'), (
+          MethodCall call,
+        ) async {
+          deviceCalls.add(call);
+          return true;
+        });
   });
 
   tearDown(() async {
     NotificationMediaHelper.debugCacheDirOverride = null;
     AiNotificationHelper.resetForTests();
+    FirebaseNotificationService.resetForTests();
     BackgroundTaskService.instance.resetForTests();
     AppCapabilities.resetForTests();
     debugDefaultTargetPlatformOverride = null;
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-      const MethodChannel('dexterous.com/flutter/local_notifications'),
-      null,
-    );
+          const MethodChannel('dexterous.com/flutter/local_notifications'),
+          null,
+        );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-      const MethodChannel('worship_chat/device'),
-      null,
-    );
+          const MethodChannel('worship_chat/device'),
+          null,
+        );
 
     if (tempCacheDir.existsSync()) {
       await tempCacheDir.delete(recursive: true);
@@ -94,10 +95,11 @@ void main() {
           releaseNotes: 'Performance boost',
           forceUpdate: false,
         );
+        expect(updateCopy.title, startsWith('🖤 '));
         expect(updateCopy.title, contains(profile.shortName));
         expect(updateCopy.title, contains('2.4.0'));
         expect(updateCopy.body, contains('Performance boost'));
-        expect(updateCopy.summaryText, contains(profile.name));
+        expect(updateCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
 
         final forceCopy = AiNotificationHelper.formatAppUpdate(
           context: ctx,
@@ -105,6 +107,7 @@ void main() {
           versionCode: 43,
           forceUpdate: true,
         );
+        expect(forceCopy.title, startsWith('🖤 '));
         expect(forceCopy.title, contains(profile.shortName));
         expect(forceCopy.title, contains('2.5.0'));
         expect(forceCopy.body, contains('Build 43'));
@@ -114,10 +117,11 @@ void main() {
           rawTitle: '👑 Royal Wish Alert (90% Deadline)',
           rawBody: "You haven't wished Samantha! Only 10% left.",
         );
+        expect(wishCopy.title, startsWith('🖤 '));
         expect(wishCopy.title, contains(profile.shortName));
         expect(wishCopy.title, contains('(90%)'));
         expect(wishCopy.body, contains('Samantha'));
-        expect(wishCopy.summaryText, contains(profile.name));
+        expect(wishCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
 
         final progressCopy = AiNotificationHelper.formatProgress(
           context: ctx,
@@ -126,59 +130,89 @@ void main() {
           progress: 2,
           maxProgress: 4,
         );
+        expect(progressCopy.title, startsWith('🖤 '));
         expect(progressCopy.title, contains(profile.shortName));
         expect(progressCopy.title, contains('Uploading to Gallery'));
         expect(progressCopy.title, contains('50%'));
         expect(progressCopy.body, contains('Uploading 2 of 4 photos...'));
-        expect(progressCopy.summaryText, contains(profile.name));
+        expect(progressCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
 
         final genericCopy = AiNotificationHelper.formatGenericNotification(
           context: ctx,
           rawTitle: 'System Maintenance',
           rawBody: 'All servers online.',
         );
+        expect(genericCopy.title, startsWith('🖤 '));
         expect(genericCopy.title, contains(profile.shortName));
         expect(genericCopy.body, contains('All servers online.'));
+        expect(genericCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
+
+        for (final rendered in [
+          updateCopy.title,
+          updateCopy.body,
+          forceCopy.title,
+          forceCopy.body,
+          wishCopy.title,
+          wishCopy.body,
+          progressCopy.title,
+          progressCopy.body,
+          genericCopy.title,
+          genericCopy.body,
+        ]) {
+          expect(rendered, isNot(contains('🌸')));
+          expect(rendered, isNot(contains('🍊')));
+          expect(rendered, isNot(contains('🦊')));
+          expect(rendered, isNot(contains('💜')));
+        }
       }
     });
 
-    test('falls back to neutral standard text when AI is disabled in Settings', () {
-      final disabledCtx = AiNotificationContext(
-        enabled: false,
-        profile: AiCharacterId.sakura.profile,
-      );
+    test(
+      'falls back to neutral standard text when AI is disabled in Settings',
+      () {
+        final disabledCtx = AiNotificationContext(
+          enabled: false,
+          profile: AiCharacterId.sakura.profile,
+        );
 
-      final updateCopy = AiNotificationHelper.formatAppUpdate(
-        context: disabledCtx,
-        versionName: '1.2.3',
-        versionCode: 12,
-      );
-      expect(updateCopy.title, '✨ Worship Chat v1.2.3 Available');
-      expect(updateCopy.title, isNot(contains('Sakura')));
+        final updateCopy = AiNotificationHelper.formatAppUpdate(
+          context: disabledCtx,
+          versionName: '1.2.3',
+          versionCode: 12,
+        );
+        expect(updateCopy.title, '✨ Worship Chat v1.2.3 Available');
+        expect(updateCopy.title, isNot(contains('Sakura')));
 
-      final wishCopy = AiNotificationHelper.formatWishReminder(
-        context: disabledCtx,
-        rawTitle: '👑 Royal Wish Alert (80% Deadline)',
-        rawBody: 'Remember to wish!',
-      );
-      expect(wishCopy.title, '👑 Royal Wish Alert (80% Deadline)');
-      expect(wishCopy.body, 'Remember to wish!');
+        final wishCopy = AiNotificationHelper.formatWishReminder(
+          context: disabledCtx,
+          rawTitle: '👑 Royal Wish Alert (80% Deadline)',
+          rawBody: 'Remember to wish!',
+        );
+        expect(wishCopy.title, '👑 Royal Wish Alert (80% Deadline)');
+        expect(wishCopy.body, 'Remember to wish!');
 
-      final progressCopy = AiNotificationHelper.formatProgress(
-        context: disabledCtx,
-        rawTitle: 'Sending video',
-        rawMessage: 'Uploading...',
-      );
-      expect(progressCopy.title, 'Sending video');
-      expect(progressCopy.body, 'Uploading...');
-    });
+        final progressCopy = AiNotificationHelper.formatProgress(
+          context: disabledCtx,
+          rawTitle: 'Sending video',
+          rawMessage: 'Uploading...',
+        );
+        expect(progressCopy.title, 'Sending video');
+        expect(progressCopy.body, 'Uploading...');
+      },
+    );
   });
 
   group('Circular AI notification portrait assets', () {
     test('crops all 4 bundled anime portraits into 192x192 circular PNGs and caches them', () async {
       for (final character in AiCharacterId.values) {
-        final file = await AiNotificationHelper.resolveAvatarFile(character.profile);
-        expect(file, isNotNull, reason: 'Expected circular PNG for ${character.name}');
+        final file = await AiNotificationHelper.resolveAvatarFile(
+          character.profile,
+        );
+        expect(
+          file,
+          isNotNull,
+          reason: 'Expected circular PNG for ${character.name}',
+        );
         expect(file!.existsSync(), isTrue);
 
         final decoded = img.decodePng(await file.readAsBytes());
@@ -191,8 +225,9 @@ void main() {
         expect(decoded.getPixel(96, 96).a, greaterThan(200));
 
         // Second call returns cached file immediately.
-        final cachedAgain =
-            await AiNotificationHelper.resolveAvatarFile(character.profile);
+        final cachedAgain = await AiNotificationHelper.resolveAvatarFile(
+          character.profile,
+        );
         expect(cachedAgain?.path, file.path);
       }
     });
@@ -219,12 +254,14 @@ void main() {
         releaseNotes: 'Fast transfers',
       );
 
-      final showCalls =
-          notificationCalls.where((c) => c.method == 'show').toList();
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
       expect(showCalls, hasLength(1));
       final args = Map<String, dynamic>.from(showCalls.single.arguments as Map);
-      final platform =
-          Map<String, dynamic>.from(args['platformSpecifics'] as Map);
+      final platform = Map<String, dynamic>.from(
+        args['platformSpecifics'] as Map,
+      );
 
       expect(args['title'].toString(), contains('Nami'));
       expect(args['title'].toString(), contains('2.0.1'));
@@ -232,37 +269,44 @@ void main() {
       final expectedColor = AiCharacterId.nami.profile.primaryColor;
       expect(platform['largeIcon'], isNotNull);
       expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
-      expect(platform['subText'], 'Nami • App Update');
+      expect(platform['subText'], 'Nami • Fuck Toy of Queen Pooja');
       expect(platform['colorAlpha'], (expectedColor.a * 255).round());
       expect(platform['colorRed'], (expectedColor.r * 255).round());
       expect(platform['colorGreen'], (expectedColor.g * 255).round());
       expect(platform['colorBlue'], (expectedColor.b * 255).round());
     });
 
-    test('showWishReminderNotification attaches selected AI voice and avatar', () async {
-      await setAiPrefs(enabled: true, character: AiCharacterId.hinata);
+    test(
+      'showWishReminderNotification attaches selected AI voice and avatar',
+      () async {
+        await setAiPrefs(enabled: true, character: AiCharacterId.hinata);
 
-      await FirebaseNotificationService.showWishReminderNotification(
-        id: 777,
-        title: '👑 Royal Wish Alert (80% Deadline)',
-        body: "You haven't wished Queen Pooja! Only 20% left.",
-        payload: jsonEncode({'type': 'group', 'groupId': 'g1'}),
-      );
+        await FirebaseNotificationService.showWishReminderNotification(
+          id: 777,
+          title: '👑 Royal Wish Alert (80% Deadline)',
+          body: "You haven't wished Queen Pooja! Only 20% left.",
+          payload: jsonEncode({'type': 'group', 'groupId': 'g1'}),
+        );
 
-      final showCalls =
-          notificationCalls.where((c) => c.method == 'show').toList();
-      expect(showCalls, hasLength(1));
-      final args = Map<String, dynamic>.from(showCalls.single.arguments as Map);
-      final platform =
-          Map<String, dynamic>.from(args['platformSpecifics'] as Map);
+        final showCalls = notificationCalls
+            .where((c) => c.method == 'show')
+            .toList();
+        expect(showCalls, hasLength(1));
+        final args = Map<String, dynamic>.from(
+          showCalls.single.arguments as Map,
+        );
+        final platform = Map<String, dynamic>.from(
+          args['platformSpecifics'] as Map,
+        );
 
-      expect(args['title'].toString(), contains('Hinata'));
-      expect(args['title'].toString(), contains('(80%)'));
-      expect(args['body'].toString(), contains('Queen Pooja'));
-      expect(platform['largeIcon'], isNotNull);
-      expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
-      expect(platform['subText'], 'Hinata Hyuga • Wish Alert');
-    });
+        expect(args['title'].toString(), contains('Hinata'));
+        expect(args['title'].toString(), contains('(80%)'));
+        expect(args['body'].toString(), contains('Queen Pooja'));
+        expect(platform['largeIcon'], isNotNull);
+        expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
+        expect(platform['subText'], 'Hinata Hyuga • Fuck Toy of Queen Priyanka');
+      },
+    );
 
     test('BackgroundTaskService progression bar displays AI character avatar, progress, and voice', () async {
       await setAiPrefs(enabled: true, character: AiCharacterId.makima);
@@ -286,14 +330,18 @@ void main() {
           .toList();
       expect(fgCalls, hasLength(2));
 
-      final updatedArgs =
-          Map<String, dynamic>.from(fgCalls.last.arguments as Map);
-      final notifData =
-          Map<String, dynamic>.from(updatedArgs['notificationData'] as Map);
-      final platform =
-          Map<String, dynamic>.from(notifData['platformSpecifics'] as Map);
+      final updatedArgs = Map<String, dynamic>.from(
+        fgCalls.last.arguments as Map,
+      );
+      final notifData = Map<String, dynamic>.from(
+        updatedArgs['notificationData'] as Map,
+      );
+      final platform = Map<String, dynamic>.from(
+        notifData['platformSpecifics'] as Map,
+      );
 
-      expect(notifData['title'].toString(), contains('Makima'));
+      expect(notifData['title'].toString(), startsWith('🖤 Makima: '));
+      expect(notifData['title'].toString(), isNot(contains('🦊')));
       expect(notifData['title'].toString(), contains('50%'));
       expect(
         notifData['body'].toString(),
@@ -302,7 +350,7 @@ void main() {
       expect(platform['showProgress'], isTrue);
       expect(platform['progress'], 5);
       expect(platform['maxProgress'], 10);
-      expect(platform['subText'], 'Makima • Progress');
+      expect(platform['subText'], 'Makima • Fuck Toy of Queen Rashmika');
       expect(platform['largeIcon'], isNotNull);
       expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
 
@@ -325,12 +373,14 @@ void main() {
         ),
       );
 
-      final showCalls =
-          notificationCalls.where((c) => c.method == 'show').toList();
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
       expect(showCalls, hasLength(1));
       final args = Map<String, dynamic>.from(showCalls.single.arguments as Map);
-      final platform =
-          Map<String, dynamic>.from(args['platformSpecifics'] as Map);
+      final platform = Map<String, dynamic>.from(
+        args['platformSpecifics'] as Map,
+      );
 
       expect(args['title'].toString(), contains('Sakura'));
       expect(args['body'].toString(), contains('Check today’s schedule'));
@@ -338,24 +388,123 @@ void main() {
       expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
     });
 
-    test('common notifications omit AI avatar and persona when AI is disabled', () async {
-      await setAiPrefs(enabled: false, character: AiCharacterId.makima);
+    test(
+      'common notifications omit AI avatar and persona when AI is disabled',
+      () async {
+        await setAiPrefs(enabled: false, character: AiCharacterId.makima);
 
-      await FirebaseNotificationService.showAppUpdateNotification(
-        versionName: '2.0.2',
-        versionCode: 21,
+        await FirebaseNotificationService.showAppUpdateNotification(
+          versionName: '2.0.2',
+          versionCode: 21,
+        );
+
+        final showCalls = notificationCalls
+            .where((c) => c.method == 'show')
+            .toList();
+        expect(showCalls, hasLength(1));
+        final args = Map<String, dynamic>.from(
+          showCalls.single.arguments as Map,
+        );
+        final platform = Map<String, dynamic>.from(
+          args['platformSpecifics'] as Map,
+        );
+
+        expect(args['title'].toString(), '✨ Worship Chat v2.0.2 Available');
+        expect(platform['largeIcon'], isNull);
+        expect(platform['subText'], isNull);
+      },
+    );
+
+    test('deduplicates repeated FCM messageId deliveries and cancels system id=0 duplicate', () async {
+      await setAiPrefs(enabled: true, character: AiCharacterId.hinata);
+
+      const firstMsg = RemoteMessage(
+        messageId: 'fcm-dup-1',
+        data: {
+          'type': 'chat',
+          'senderUid': 'user_alice',
+          'name': 'Alice',
+          'messageId': 'msg-uuid-100',
+          'text': 'Good morning!',
+        },
       );
 
-      final showCalls =
-          notificationCalls.where((c) => c.method == 'show').toList();
-      expect(showCalls, hasLength(1));
-      final args = Map<String, dynamic>.from(showCalls.single.arguments as Map);
-      final platform =
-          Map<String, dynamic>.from(args['platformSpecifics'] as Map);
+      // Simultaneous duplicate invocation + sequential retry
+      await Future.wait([
+        FirebaseNotificationService.showNotificationFromRemoteMessage(firstMsg),
+        FirebaseNotificationService.showNotificationFromRemoteMessage(firstMsg),
+      ]);
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        firstMsg,
+      );
 
-      expect(args['title'].toString(), '✨ Worship Chat v2.0.2 Available');
-      expect(platform['largeIcon'], isNull);
-      expect(platform['subText'], isNull);
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
+      expect(showCalls, hasLength(1));
+
+      final cancelCalls = notificationCalls
+          .where((c) => c.method == 'cancel')
+          .toList();
+      expect(
+        cancelCalls.any((c) {
+          final args = Map<String, dynamic>.from(c.arguments as Map);
+          return args['id'] == 0 && args['tag'] == 'user_alice';
+        }),
+        isTrue,
+      );
+
+      // Separate message with distinct messageId in same chat still posts cleanly
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        const RemoteMessage(
+          messageId: 'fcm-dup-2',
+          data: {
+            'type': 'chat',
+            'senderUid': 'user_alice',
+            'name': 'Alice',
+            'messageId': 'msg-uuid-101',
+            'text': 'Good morning!',
+          },
+        ),
+      );
+      expect(notificationCalls.where((c) => c.method == 'show').length, 2);
+    });
+
+    test('deduplicates repeated app_update FCM pushes and cancels system id=0 app_update duplicate', () async {
+      await setAiPrefs(enabled: true, character: AiCharacterId.nami);
+
+      const updateMsg = RemoteMessage(
+        messageId: 'fcm-upd-12',
+        data: {
+          'type': 'app_update',
+          'versionName': '1.0.11',
+          'versionCode': '12',
+          'releaseNotes': 'Duplicate notification fix',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        updateMsg,
+      );
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        updateMsg,
+      );
+
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
+      expect(showCalls, hasLength(1));
+
+      final cancelCalls = notificationCalls
+          .where((c) => c.method == 'cancel')
+          .toList();
+      expect(
+        cancelCalls.any((c) {
+          final args = Map<String, dynamic>.from(c.arguments as Map);
+          return args['id'] == 0 && args['tag'] == 'app_update';
+        }),
+        isTrue,
+      );
     });
   });
 }

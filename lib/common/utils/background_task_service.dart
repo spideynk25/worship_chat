@@ -105,7 +105,7 @@ class BackgroundTaskService {
       icon: '@mipmap/launcher_icon',
       largeIcon: aiContext.largeIconBitmap,
       color: aiContext.accentColor,
-      subText: aiContext.enabled ? '${aiContext.profile.name} • Progress' : null,
+      subText: aiContext.enabled ? copy.summaryText : null,
       showProgress:
           forForegroundService ? hasProgress : (hasProgress || ongoing),
       maxProgress: maxProgress ?? 100,

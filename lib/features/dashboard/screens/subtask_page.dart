@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/controller/todo_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
+import 'package:worship_chat/features/dashboard/widgets/task_item_actions_helper.dart';
 import 'package:worship_chat/models/subtasks.dart';
 
 class SubtasksPage extends ConsumerStatefulWidget {
@@ -29,6 +31,7 @@ class SubtasksPage extends ConsumerStatefulWidget {
 class _SubtasksPageState extends ConsumerState<SubtasksPage> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
+  final Set<String> _pendingDeletedIds = <String>{};
 
   @override
   void dispose() {
@@ -232,8 +235,10 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                   description: description,
                                 );
                             navigator.pop();
+                            if (!mounted) return;
                             AppSnackBar.success(context, 'Subtask added');
                           } catch (e) {
+                            if (!mounted) return;
                             AppSnackBar.error(context, 'Error: $e');
                           }
                         },
@@ -452,8 +457,10 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                   parentTaskId: widget.taskId,
                                 );
                             navigator.pop();
+                            if (!mounted) return;
                             AppSnackBar.success(context, 'Subtask updated');
                           } catch (e) {
+                            if (!mounted) return;
                             AppSnackBar.error(context, 'Error: $e');
                           }
                         },
@@ -488,77 +495,45 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
 );
   }
 
-  Future<void> _confirmDeleteSubtask(SubtaskModel subtask) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: mobileChatBoxColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: dividerColor),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(
-                Icons.delete_outline_rounded,
-                color: Colors.redAccent,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'Delete Subtask',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Delete "${subtask.title}"?',
-          style: const TextStyle(color: greyColor, fontSize: 14, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel', style: TextStyle(color: greyColor)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text(
-              'Delete',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+  Future<bool> _confirmDeleteSubtaskDialog(SubtaskModel subtask) {
+    return showTaskDeleteConfirmDialog(
+      context,
+      dialogTitle: 'Delete Subtask',
+      message: 'Delete "${subtask.title}"?',
     );
+  }
 
-    if (confirm == true && mounted) {
-      try {
-        await ref
-            .read(todoControllerProvider.notifier)
-            .deleteSubtask(subtask.id!, widget.taskId);
-        AppSnackBar.success(context, 'Subtask deleted');
-      } catch (e) {
+  Future<void> _deleteSubtaskConfirmed(SubtaskModel subtask) async {
+    final id = subtask.id;
+    if (id == null || id.isEmpty) return;
+
+    if (mounted) {
+      setState(() => _pendingDeletedIds.add(id));
+    }
+    try {
+      await ref
+          .read(todoControllerProvider.notifier)
+          .deleteSubtask(id, widget.taskId);
+      if (!mounted) return;
+      final controllerState = ref.read(todoControllerProvider);
+      if (controllerState.hasError) {
+        setState(() => _pendingDeletedIds.remove(id));
+        AppSnackBar.error(context, 'Failed to delete: ${controllerState.error}');
+        return;
+      }
+      AppSnackBar.success(context, 'Subtask deleted');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _pendingDeletedIds.remove(id));
         AppSnackBar.error(context, 'Failed to delete: $e');
       }
+    }
+  }
+
+  Future<void> _confirmDeleteSubtask(SubtaskModel subtask) async {
+    final confirm = await _confirmDeleteSubtaskDialog(subtask);
+    if (confirm && mounted) {
+      await _deleteSubtaskConfirmed(subtask);
     }
   }
 
@@ -719,8 +694,12 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
       body: SafeArea(
         child: subtasksAsync.when(
           data: (subtasks) {
-            final total = subtasks.length;
-            final completedCount = subtasks.where((s) => s.completed).length;
+            final visibleSubtasks = subtasks
+                .where((s) => s.id == null || !_pendingDeletedIds.contains(s.id))
+                .toList();
+            final total = visibleSubtasks.length;
+            final completedCount =
+                visibleSubtasks.where((s) => s.completed).length;
             final progress = total > 0 ? completedCount / total : 0.0;
             final percent = (progress * 100).toInt();
 
@@ -831,7 +810,7 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
 
                 // ── Subtask List ────────────────────────────────────────────
                 Expanded(
-                  child: subtasks.isEmpty
+                  child: visibleSubtasks.isEmpty
                       ? Center(
                           child: Padding(
                             padding: const EdgeInsets.all(32.0),
@@ -906,18 +885,25 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                       : ListView.separated(
                           physics: const BouncingScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 85),
-                          itemCount: subtasks.length,
+                          itemCount: visibleSubtasks.length,
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: 10),
                           itemBuilder: (context, index) {
-                            final subtask = subtasks[index];
+                            final subtask = visibleSubtasks[index];
                             final isDone = subtask.completed;
                             final detectedUrls = [
                               ..._extractUrls(subtask.title),
                               ..._extractUrls(subtask.description),
                             ];
 
-                            return Container(
+                            return SwipeToDeleteCard(
+                              itemKey: ValueKey(
+                                'subtask_${subtask.id ?? index}',
+                              ),
+                              onConfirmDelete: () =>
+                                  _confirmDeleteSubtaskDialog(subtask),
+                              onDeleted: () => _deleteSubtaskConfirmed(subtask),
+                              child: Container(
                               decoration: BoxDecoration(
                                 color: mobileChatBoxColor,
                                 borderRadius: BorderRadius.circular(16),
@@ -949,6 +935,12 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                           widget.taskId,
                                         );
                                   },
+                                  onLongPress: () => copyTaskOrSubtaskText(
+                                    context,
+                                    title: subtask.title,
+                                    description: subtask.description,
+                                    itemLabel: 'Subtask',
+                                  ),
                                   child: Padding(
                                     padding: const EdgeInsets.all(14),
                                     child: Column(
@@ -1059,6 +1051,25 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                               ),
                                               itemBuilder: (context) => [
                                                 const PopupMenuItem(
+                                                  value: 'copy',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        Icons.copy_rounded,
+                                                        size: 18,
+                                                        color: textColor,
+                                                      ),
+                                                      SizedBox(width: 8),
+                                                      Text(
+                                                        'Copy',
+                                                        style: TextStyle(
+                                                          color: textColor,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const PopupMenuItem(
                                                   value: 'edit',
                                                   child: Row(
                                                     children: [
@@ -1101,7 +1112,15 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                 ),
                                               ],
                                               onSelected: (val) {
-                                                if (val == 'edit') {
+                                                if (val == 'copy') {
+                                                  copyTaskOrSubtaskText(
+                                                    context,
+                                                    title: subtask.title,
+                                                    description:
+                                                        subtask.description,
+                                                    itemLabel: 'Subtask',
+                                                  );
+                                                } else if (val == 'edit') {
                                                   _showEditDialog(subtask);
                                                 } else if (val == 'delete') {
                                                   _confirmDeleteSubtask(
@@ -1131,7 +1150,8 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                 ),
                                               ),
                                               clipBehavior: Clip.antiAlias,
-                                              child: AnyLinkPreview(
+                                              child: FlutterMaterialBridge(
+                                                child: AnyLinkPreview(
                                                 link: url,
                                                 displayDirection:
                                                     UIDirection
@@ -1183,6 +1203,7 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                   ),
                                                 ),
                                               ),
+                                              ),
                                             );
                                           }),
                                         ],
@@ -1190,6 +1211,7 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                     ),
                                   ),
                                 ),
+                              ),
                               ),
                             );
                           },

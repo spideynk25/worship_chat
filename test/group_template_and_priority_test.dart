@@ -284,6 +284,28 @@ void main() {
         isTrue,
       );
     });
+
+    test('allowsFamilySelection enables Family alongside Priority for Aura Elixiria', () {
+      expect(GroupTemplateHelper.isAuraElixiriaPosition('Aura Elixiria'), isTrue);
+      expect(
+        GroupTemplateHelper.isAuraElixiriaPosition('Aura Elixiria Goddess'),
+        isTrue,
+      );
+      expect(GroupTemplateHelper.isAuraElixiriaPosition('Goddess'), isFalse);
+
+      // Aura Elixiria remains priority-ordered while still allowing family selection.
+      expect(GroupTemplateHelper.categoryHasOtherFamilies('Aura Elixiria'), isFalse);
+      expect(GroupTemplateHelper.allowsFamilySelection('Aura Elixiria'), isTrue);
+      expect(
+        GroupTemplateHelper.allowsFamilySelection('Aura Elixiria Goddess'),
+        isTrue,
+      );
+      expect(
+        GroupTemplateHelper.allowsFamilySelection('Core Supreme Goddess'),
+        isFalse,
+      );
+      expect(GroupTemplateHelper.allowsFamilySelection('Goddess'), isTrue);
+    });
   });
 
   group('GroupModel Priority and Living Place tests', () {
@@ -644,7 +666,7 @@ void main() {
           isSubGroup: true,
           parentGroupName: null,
         ),
-        'Wife of Deity - Kajal',
+        'Wife of Mistress - Kajal',
       );
     });
 
@@ -696,7 +718,7 @@ void main() {
           subGroupType: 'fuckToy',
           parentGroupName: null,
         ),
-        'Fuck Toy of Deity - Kajal',
+        'Fuck Toy of Mistress - Kajal',
       );
     });
 

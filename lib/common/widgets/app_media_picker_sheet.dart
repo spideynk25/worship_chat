@@ -457,7 +457,7 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
                 controller: _searchCtrl,
                 style: const TextStyle(color: Colors.white, fontSize: 13.5),
                 decoration: InputDecoration(
-                  hintText: 'Filter by deity, group or caption...',
+                  hintText: 'Filter by mistress, group or caption...',
                   hintStyle: const TextStyle(color: Colors.white38),
                   prefixIcon: const Icon(
                     Icons.search_rounded,

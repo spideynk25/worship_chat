@@ -106,11 +106,11 @@ void main() {
       expect(images.length, 2);
 
       expect(
-        (images[0].image as AssetImage).assetName,
+        _assetNameOf(images[0].image),
         'assets/images/queen_pooja_badge.jpg',
       );
       expect(
-        (images[1].image as AssetImage).assetName,
+        _assetNameOf(images[1].image),
         'assets/images/queen_rashmika_badge.jpg',
       );
     });
@@ -190,11 +190,11 @@ void main() {
       final images = tester.widgetList<Image>(find.byType(Image)).toList();
       expect(images.length, 2); // 1 group pic + 1 queendom badge
       expect(
-        (images[0].image as AssetImage).assetName,
+        _assetNameOf(images[0].image),
         'assets/images/queen_pooja_nav_active.jpg',
       );
       expect(
-        (images[1].image as AssetImage).assetName,
+        _assetNameOf(images[1].image),
         'assets/images/queen_pooja_badge.jpg',
       );
 
@@ -203,4 +203,9 @@ void main() {
     });
   });
 }
+
+String _assetNameOf(ImageProvider provider) =>
+    provider is ResizeImage
+        ? (provider.imageProvider as AssetImage).assetName
+        : (provider as AssetImage).assetName;
 

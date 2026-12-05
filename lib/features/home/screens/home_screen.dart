@@ -1458,6 +1458,7 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
             asset,
             width: size,
             height: size,
+            cacheWidth: 108,
             fit: BoxFit.cover,
             alignment: const Alignment(0, -0.35),
             filterQuality: FilterQuality.medium,

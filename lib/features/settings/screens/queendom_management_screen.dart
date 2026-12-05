@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
@@ -25,6 +26,11 @@ class _QueendomManagementScreenState
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(queendomCustomizationProvider.notifier).syncFromCloudAndGroups();
+      }
+    });
   }
 
   @override
@@ -357,10 +363,7 @@ class _QueendomManagementScreenState
     QueendomCustomizationState state,
     QueendomCustomizationNotifier notifier,
   ) {
-    final customFamilies =
-        state.families.where((f) => !QueendomCategory.defaultFamilies.contains(f)).toList();
-    final standardFamilies =
-        state.families.where((f) => QueendomCategory.defaultFamilies.contains(f)).toList();
+    final families = state.families;
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -392,30 +395,13 @@ class _QueendomManagementScreenState
         ),
         const SizedBox(height: 22),
 
-        // Custom Families Section
-        if (customFamilies.isNotEmpty) ...[
-          _buildSectionHeader(
-            'CUSTOM FAMILIES (${customFamilies.length})',
-            color: const Color(0xFF00E5FF),
-          ),
-          const SizedBox(height: 8),
-          ...customFamilies.map((fam) => _buildFamilyTile(
-                family: fam,
-                isCustom: true,
-                onEdit: () => _showEditFamilyDialog(context, notifier, fam),
-                onDelete: () => _confirmDeleteFamily(context, notifier, fam),
-              )),
-          const SizedBox(height: 18),
-        ],
-
-        // Default Families Section
+        // Unified Queendom Families List
         _buildSectionHeader(
-          'QUEENDOM FAMILIES (${standardFamilies.length})',
+          'QUEENDOM FAMILIES (${families.length})',
         ),
         const SizedBox(height: 8),
-        ...standardFamilies.map((fam) => _buildFamilyTile(
+        ...families.map((fam) => _buildFamilyTile(
               family: fam,
-              isCustom: false,
               onEdit: () => _showEditFamilyDialog(context, notifier, fam),
               onDelete: () => _confirmDeleteFamily(context, notifier, fam),
             )),
@@ -426,7 +412,6 @@ class _QueendomManagementScreenState
 
   Widget _buildFamilyTile({
     required String family,
-    required bool isCustom,
     required VoidCallback onEdit,
     required VoidCallback onDelete,
   }) {
@@ -437,10 +422,8 @@ class _QueendomManagementScreenState
         color: const Color(0xFF161426),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isCustom
-              ? const Color(0xFF00E5FF).withValues(alpha: 0.4)
-              : Colors.white.withValues(alpha: 0.08),
-          width: isCustom ? 1.2 : 0.8,
+          color: Colors.white.withValues(alpha: 0.08),
+          width: 0.8,
         ),
       ),
       child: Row(
@@ -466,37 +449,16 @@ class _QueendomManagementScreenState
           ),
           const SizedBox(width: 14),
 
-          // Family Title & Badge
+          // Family Title
           Expanded(
-            child: Row(
-              children: [
-                Text(
-                  family,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isCustom
-                        ? const Color(0xFF00E5FF).withValues(alpha: 0.18)
-                        : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    isCustom ? 'Custom' : 'Default',
-                    style: TextStyle(
-                      color: isCustom ? const Color(0xFF00E5FF) : Colors.white54,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+            child: Text(
+              family,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14.5,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
 
@@ -546,12 +508,7 @@ class _QueendomManagementScreenState
           final res = await notifier.addCategory(newCat);
           if (!ctx.mounted) return;
           Navigator.pop(ctx);
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(res.message),
-              backgroundColor: res.success ? const Color(0xFF4CAF50) : const Color(0xFFE53935),
-            ),
-          );
+          _showResultSnackBar(messenger, res);
         },
       ),
     );
@@ -579,12 +536,7 @@ class _QueendomManagementScreenState
           );
           if (!ctx.mounted) return;
           Navigator.pop(ctx);
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(res.message),
-              backgroundColor: res.success ? const Color(0xFF4CAF50) : const Color(0xFFE53935),
-            ),
-          );
+          _showResultSnackBar(messenger, res);
         },
       ),
     );
@@ -659,13 +611,7 @@ class _QueendomManagementScreenState
                 final res = await notifier.addFamily(name);
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(res.message),
-                    backgroundColor:
-                        res.success ? const Color(0xFF4CAF50) : const Color(0xFFE53935),
-                  ),
-                );
+                _showResultSnackBar(messenger, res);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF00E5FF),
@@ -749,13 +695,7 @@ class _QueendomManagementScreenState
                 );
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(res.message),
-                    backgroundColor:
-                        res.success ? const Color(0xFF4CAF50) : const Color(0xFFE53935),
-                  ),
-                );
+                _showResultSnackBar(messenger, res);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF00E5FF),
@@ -767,6 +707,18 @@ class _QueendomManagementScreenState
           ],
         );
       },
+    );
+  }
+
+  void _showResultSnackBar(
+    ScaffoldMessengerState messenger,
+    ({bool success, String message}) res,
+  ) {
+    AppSnackBar.show(
+      messenger.context,
+      message: res.message,
+      type: res.success ? SnackBarType.success : SnackBarType.error,
+      messengerOverride: messenger,
     );
   }
 
@@ -800,9 +752,7 @@ class _QueendomManagementScreenState
               final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(ctx);
               final res = await notifier.deleteCategory(category.position);
-              messenger.showSnackBar(
-                SnackBar(content: Text(res.message)),
-              );
+              _showResultSnackBar(messenger, res);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFE53935),
@@ -820,17 +770,14 @@ class _QueendomManagementScreenState
     QueendomCustomizationNotifier notifier,
     String family,
   ) {
-    final isCustom = !QueendomCategory.defaultFamilies.contains(family);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF161426),
         title: Text('Delete Family "$family"?'),
-        content: Text(
-          isCustom
-              ? 'This custom family will be removed from group creation and editing options.'
-              : 'This Queendom family will be removed. You can restore it anytime with "Reset to Defaults".',
-          style: const TextStyle(color: Colors.white70),
+        content: const Text(
+          'This Queendom family will be removed from group creation and editing options. Default families can be restored anytime with "Reset to Defaults".',
+          style: TextStyle(color: Colors.white70),
         ),
         actions: [
           TextButton(
@@ -842,9 +789,7 @@ class _QueendomManagementScreenState
               final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(ctx);
               final res = await notifier.deleteFamily(family);
-              messenger.showSnackBar(
-                SnackBar(content: Text(res.message)),
-              );
+              _showResultSnackBar(messenger, res);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFE53935),
@@ -886,7 +831,7 @@ class _QueendomManagementScreenState
               final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(ctx);
               final res = await notifier.resetAllToDefault();
-              messenger.showSnackBar(SnackBar(content: Text(res.message)));
+              _showResultSnackBar(messenger, res);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.orangeAccent,
@@ -1433,9 +1378,7 @@ class _CategoryFormBottomSheetState extends State<_CategoryFormBottomSheet> {
   void _handleSave() async {
     final pos = _positionController.text.trim();
     if (pos.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter category position name')),
-      );
+      AppSnackBar.warning(context, 'Please enter category position name');
       return;
     }
 

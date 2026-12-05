@@ -11,6 +11,7 @@ import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/queendom_family_dropdown_field.dart';
 import 'package:worship_chat/features/group/widgets/select_contacts_group.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
 
@@ -43,12 +44,22 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   File? image;
   String? selectedImageUrl;
 
-  bool get _requiresPriority =>
-      selectedPosition != 'None' &&
-      !GroupTemplateHelper.categoryHasOtherFamilies(selectedPosition);
+  bool _positionHasOtherFamilies(String position) {
+    if (position == 'None' || position.isEmpty) return false;
+    final customization = ref.read(queendomCustomizationProvider);
+    if (customization.getCategoryByPosition(position) != null) {
+      return customization.categoryHasOtherFamilies(position);
+    }
+    return GroupTemplateHelper.categoryHasOtherFamilies(position);
+  }
 
-  bool get _hasOtherFamilies =>
-      GroupTemplateHelper.categoryHasOtherFamilies(selectedPosition);
+  bool get _requiresPriority =>
+      selectedPosition != 'None' && !_positionHasOtherFamilies(selectedPosition);
+
+  bool get _showFamilyDropdown => GroupTemplateHelper.allowsFamilySelection(
+        selectedPosition,
+        hasOtherFamiliesOverride: _positionHasOtherFamilies(selectedPosition),
+      );
 
   /// Pick image from device gallery/camera, App Gallery, or Bookmarks, then crop if local.
   void selectImage() {
@@ -78,8 +89,10 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   }
 
   void _onCategoryOrQueendomChanged() {
-    if (_requiresPriority) {
+    if (!_showFamilyDropdown) {
       selectedFamily = 'None';
+    }
+    if (_requiresPriority) {
       _fetchTakenPriorities();
     } else {
       _takenPriorities = [];
@@ -141,7 +154,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
     final wish = wishController.text.trim();
 
     if (name.isEmpty) {
-      AppSnackBar.warning(context, 'Please enter deity or group member name');
+      AppSnackBar.warning(context, 'Please enter mistress or member name');
       return;
     }
 
@@ -166,6 +179,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
             queendom: selectedQueendom,
             position: selectedPosition,
           );
+      if (!mounted) return;
       if (taken.contains(pVal)) {
         AppSnackBar.warning(
           context,
@@ -263,7 +277,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                 controller: nameController,
                 onChanged: (_) => _autoFillTemplates(),
                 decoration: const InputDecoration(
-                  labelText: 'Deity / Member Name',
+                  labelText: 'Mistress / Member Name',
                   hintText: 'e.g. Pooja, Rashmika, Anu',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person_outline),
@@ -276,6 +290,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: DropdownButtonFormField<String>(
                 initialValue: selectedQueendom,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Queendom',
                   border: OutlineInputBorder(),
@@ -301,6 +316,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: DropdownButtonFormField<String>(
                 initialValue: selectedPosition,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Position / Category',
                   border: OutlineInputBorder(),
@@ -337,41 +353,17 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
               ),
             ),
 
-            // 4. Family dropdown (only visible when position has other families)
-            if (_hasOtherFamilies)
+            // 4. Family dropdown (visible for multi-family categories & Aura Elixiria)
+            if (_showFamilyDropdown)
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: DropdownButtonFormField<String>(
-                  initialValue: selectedFamily,
-                  decoration: const InputDecoration(
-                    labelText: 'Family',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.diversity_3_outlined),
-                  ),
-                  items: families
-                      .map(
-                        (fam) => DropdownMenuItem(
-                          value: fam,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (fam != 'None') ...[
-                                QueendomFamilyEmblemWidget(
-                                  family: fam,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Text(fam),
-                            ],
-                          ),
-                        ),
-                      )
-                      .toList(),
+                child: QueendomFamilyDropdownField(
+                  families: families,
+                  selectedFamily: selectedFamily,
                   onChanged: (value) {
                     setState(() {
-                      selectedFamily = value ?? "None";
+                      selectedFamily = value;
                       _autoFillTemplates();
                     });
                   },

@@ -493,7 +493,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                       radius: 21,
                     ),
                     title: 'Update "$sourceGroupDisplayName"',
-                    subtitle: 'Quickly set as this deity / group\'s profile pic',
+                    subtitle: 'Quickly set as this mistress / group\'s profile pic',
                     accentColor: accentOrange,
                     onTap: _isBusy
                         ? null
@@ -521,7 +521,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                       size: 22,
                     ),
                   ),
-                  title: 'Choose Any Group / Deity',
+                  title: 'Choose Any Group / Mistress',
                   subtitle: _loadingGroups
                       ? 'Loading groups...'
                       : 'Pick from ${_groups.length} groups & sub-groups',
@@ -543,7 +543,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                     controller: _searchController,
                     style: const TextStyle(color: Colors.white, fontSize: 13.5),
                     decoration: InputDecoration(
-                      hintText: 'Search deity or group...',
+                      hintText: 'Search mistress or group...',
                       hintStyle: const TextStyle(color: Colors.white38),
                       prefixIcon: const Icon(
                         Icons.search_rounded,

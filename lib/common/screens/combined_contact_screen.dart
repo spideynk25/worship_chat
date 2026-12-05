@@ -325,21 +325,23 @@ class _CombinedContactsScreenState
                     final hasUnread =
                         chat.unseenCount != null && chat.unseenCount != false;
 
-                    return InkWell(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => OneToOneChatScreen(
-                            name: chat.name,
-                            uid: chat.uid,
-                            fcmToken: chat.fcmToken ?? "",
-                            unseenCount: chat.unseenCount,
-                            profilePic: chat.profilePic,
-                            chatBackgroundUrl: chat.chatBackgroundUrl,
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => OneToOneChatScreen(
+                              name: chat.name,
+                              uid: chat.uid,
+                              fcmToken: chat.fcmToken ?? "",
+                              unseenCount: chat.unseenCount,
+                              profilePic: chat.profilePic,
+                              chatBackgroundUrl: chat.chatBackgroundUrl,
+                            ),
                           ),
                         ),
-                      ),
-                      child: Padding(
+                        child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 8,
@@ -427,6 +429,7 @@ class _CombinedContactsScreenState
                           ],
                         ),
                       ),
+                    ),
                     );
                   },
                 );

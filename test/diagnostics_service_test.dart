@@ -155,6 +155,34 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(DiagnosticsService.instance.reportsNotifier.value.length, 1);
+
+      // Idle Choreographer waits (tiny build+raster work, totalMs > 32ms)
+      // must NOT trigger a false-positive UI Frame Jank Burst.
+      now = now.add(const Duration(minutes: 3));
+      for (int i = 0; i < 10; i++) {
+        DiagnosticsService.instance.processFrameSample(
+          buildMs: 2.5,
+          rasterMs: 3.6,
+          totalMs: 45.4,
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(DiagnosticsService.instance.reportsNotifier.value.length, 1);
+
+      // Genuine CPU+GPU slow burst (work >= 20ms & totalMs > 32ms x6) DOES report.
+      for (int i = 0; i < 6; i++) {
+        DiagnosticsService.instance.processFrameSample(
+          buildMs: 18.0,
+          rasterMs: 18.0,
+          totalMs: 38.0,
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(DiagnosticsService.instance.reportsNotifier.value.length, 2);
+      expect(
+        DiagnosticsService.instance.reportsNotifier.value.first.title,
+        contains('UI Frame Jank Burst'),
+      );
     });
 
     test('syncPendingReports uploads local queue and merges remote cloud reports', () async {

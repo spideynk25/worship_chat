@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:any_link_preview/any_link_preview.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:table_calendar/table_calendar.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -466,6 +470,69 @@ void main() {
       );
       expect(find.byIcon(Icons.group), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'FlutterMaterialBridge prevents Material.of null crash on didExceedDeadline for flutter/material pub widgets',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  FlutterMaterialBridge(
+                    child: SizedBox(
+                      height: 110,
+                      child: AnyLinkPreview(
+                        link: 'https://example.com',
+                        previewHeight: 100,
+                        errorWidget: const Text('Fallback preview'),
+                        placeholderWidget: const Text('Loading preview'),
+                      ),
+                    ),
+                  ),
+                  FlutterMaterialBridge(
+                    child: TableCalendar<String>(
+                      firstDay: DateTime.utc(2020, 1, 1),
+                      lastDay: DateTime.utc(2030, 12, 31),
+                      focusedDay: DateTime.utc(2026, 12, 5),
+                      calendarFormat: CalendarFormat.month,
+                      onFormatChanged: (_) {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Long press (exceeds kPressTimeout 100ms deadline) inside a ListView
+        // exercises TapGestureRecognizer.didExceedDeadline -> _createSplash ->
+        // Material.of(context) for widgets using package:flutter/material.dart.
+        final chevronFinder = find.byIcon(Icons.chevron_right).first;
+        expect(chevronFinder, findsOneWidget);
+        final gesture =
+            await tester.startGesture(tester.getCenter(chevronFinder));
+        await tester.pump(const Duration(milliseconds: 150));
+        await gesture.up();
+        await tester.pump();
+
+        // Also long-press FormatButton ("2 weeks") which uses flutter InkWell on Android.
+        final formatFinder = find.text('2 weeks');
+        if (formatFinder.evaluate().isNotEmpty) {
+          final fGesture =
+              await tester.startGesture(tester.getCenter(formatFinder));
+          await tester.pump(const Duration(milliseconds: 150));
+          await fGesture.up();
+          await tester.pump();
+        }
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 }

@@ -379,7 +379,11 @@ class _RootGateState extends State<RootGate> {
   @override
   void initState() {
     super.initState();
-    SakuraOverlayController.instance.setBootGateActive(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_hasNavigated) {
+        SakuraOverlayController.instance.setBootGateActive(true);
+      }
+    });
     // Safety watchdog: Guarantees the splash screen NEVER hangs or freezes.
     // If initialization does not finish within 5s, force navigation immediately!
     _watchdogTimer = Timer(const Duration(milliseconds: 5000), () {
@@ -395,6 +399,7 @@ class _RootGateState extends State<RootGate> {
   @override
   void dispose() {
     _watchdogTimer?.cancel();
+    SakuraOverlayController.instance.setBootGateActive(false);
     super.dispose();
   }
 

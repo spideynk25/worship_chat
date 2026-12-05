@@ -5,6 +5,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
@@ -1223,7 +1224,8 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                       ],
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                    child: TableCalendar(
+                    child: FlutterMaterialBridge(
+                      child: TableCalendar(
                       firstDay: DateTime.utc(2020, 1, 1),
                       lastDay: DateTime.utc(2035, 12, 31),
                       focusedDay: _focusedDay,
@@ -1461,6 +1463,7 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                           );
                         },
                       ),
+                    ),
                     ),
                   ),
 

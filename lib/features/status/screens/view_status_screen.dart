@@ -13,6 +13,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -570,123 +571,33 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     String fcmToken, {
     String? emoji,
   }) {
-    HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
-        duration: const Duration(seconds: 4),
-        content: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E1E2C).withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: const Color(0xFFFF2D55).withValues(alpha: 0.35),
-                  width: 1.2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.4),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    emoji ?? '💬',
-                    style: const TextStyle(fontSize: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          emoji != null
-                              ? 'Reaction sent to $ownerName'
-                              : 'Reply sent to $ownerName',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 1),
-                        const Text(
-                          'Delivered to 1-to-1 chat',
-                          style: TextStyle(
-                            color: Colors.white60,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      backgroundColor: tabColor.withValues(alpha: 0.25),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        side: BorderSide(
-                          color: tabColor.withValues(alpha: 0.7),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                      _pauseAll();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => OneToOneChatScreen(
-                            name: ownerName,
-                            uid: ownerUid,
-                            fcmToken: fcmToken,
-                            unseenCount: false,
-                            profilePic: ownerProfilePic,
-                            chatBackgroundUrl: null,
-                          ),
-                        ),
-                      ).then((_) {
-                        if (mounted) _resumeAll();
-                      });
-                    },
-                    child: const Text(
-                      'View Chat',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    AppSnackBar.success(
+      context,
+      'Delivered to 1-to-1 chat',
+      title: emoji != null
+          ? '$emoji Reaction sent to $ownerName'
+          : '💬 Reply sent to $ownerName',
+      duration: const Duration(seconds: 4),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+      actionLabel: 'View Chat',
+      onAction: () {
+        _pauseAll();
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => OneToOneChatScreen(
+              name: ownerName,
+              uid: ownerUid,
+              fcmToken: fcmToken,
+              unseenCount: false,
+              profilePic: ownerProfilePic,
+              chatBackgroundUrl: null,
             ),
           ),
-        ),
-      ),
+        ).then((_) {
+          if (mounted) _resumeAll();
+        });
+      },
     );
   }
 

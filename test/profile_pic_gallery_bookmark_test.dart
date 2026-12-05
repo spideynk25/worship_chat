@@ -704,15 +704,15 @@ void main() {
         expect(fakeAuthCtrl.updateProfilePicCalls, 1);
         expect(fakeAuthCtrl.updatedProfileUrl, pickedUrl);
 
-        // 2. Re-open and choose another Group / Deity via search
+        // 2. Re-open and choose another Group / Mistress via search
         await tester.tap(find.text('Open Set Sheet'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Choose Any Group / Deity'));
+        await tester.tap(find.text('Choose Any Group / Mistress'));
         await tester.pumpAndSettle();
 
         await tester.enterText(
-          find.widgetWithText(TextField, 'Search deity or group...'),
+          find.widgetWithText(TextField, 'Search mistress or group...'),
           'Rashmika',
         );
         await tester.pumpAndSettle();

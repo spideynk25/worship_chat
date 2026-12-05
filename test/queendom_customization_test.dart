@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -428,6 +431,159 @@ void main() {
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'Adding a new family shows it uniformly under Queendom Families without Custom label',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: QueendomManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Families ('));
+      await tester.pumpAndSettle();
+
+      expect(find.text('QUEENDOM FAMILIES (13)'), findsOneWidget);
+      expect(find.text('Custom'), findsNothing);
+      expect(find.text('Default'), findsNothing);
+      expect(find.textContaining('CUSTOM FAMILIES'), findsNothing);
+
+      // Add a brand-new family name
+      await tester.tap(find.text('Add New Royal Family'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Celestial');
+      await tester.tap(find.text('Save Family'));
+      await tester.pumpAndSettle();
+
+      // New family sits directly in the unified QUEENDOM FAMILIES list without a Custom category
+      expect(find.text('QUEENDOM FAMILIES (14)'), findsOneWidget);
+      expect(find.textContaining('CUSTOM FAMILIES'), findsNothing);
+      expect(find.text('Custom'), findsNothing);
+      expect(find.text('Default'), findsNothing);
+      expect(find.text('Aura'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Celestial'),
+        200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.text('Celestial'), findsOneWidget);
+    });
+
+    test(
+        'Discovers existing group families (e.g. Celestia) and respects explicit deletions',
+        () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(queendomCustomizationProvider.notifier);
+
+      // Merging discovered families imports Celestia once and skips None/empty/dupes
+      await notifier.mergeDiscoveredFamilies([
+        null,
+        '',
+        'None',
+        'celestia',
+        'CELESTIA',
+        'Aura',
+      ]);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestia'),
+        isTrue,
+      );
+      expect(
+        container
+            .read(queendomCustomizationProvider)
+            .families
+            .where((f) => f.toLowerCase() == 'celestia')
+            .length,
+        1,
+      );
+
+      // Explicit deletion suppresses auto-rediscovery from existing groups
+      await notifier.deleteFamily('Celestia');
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestia'),
+        isFalse,
+      );
+      await notifier.mergeDiscoveredFamilies(['Celestia']);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestia'),
+        isFalse,
+      );
+
+      // Explicit re-addition clears suppression cleanly
+      final reAdd = await notifier.addFamily('Celestia');
+      expect(reAdd.success, isTrue);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestia'),
+        isTrue,
+      );
+    });
+
+  });
+
+  group('Queendom Family Recovery from Hive Group Cache', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('queendom_fam_hive_');
+      Hive.init(tempDir.path);
+      final box = await Hive.openBox('groups_cache');
+      await box.put('groups_pooja', [
+        {
+          'groupId': 'grp_celestia_1',
+          'name': 'Disha',
+          'family': 'Celestia',
+          'position': 'Goddess',
+        },
+      ]);
+    });
+
+    tearDown(() async {
+      await Hive.close();
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    testWidgets(
+        'QueendomManagementScreen recovers Celestia from cached groups even if SharedPreferences only had defaults',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: QueendomManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Families ('));
+      await tester.pumpAndSettle();
+
+      expect(find.text('QUEENDOM FAMILIES (14)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Celestia'),
+        200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.text('Celestia'), findsOneWidget);
     });
   });
 }

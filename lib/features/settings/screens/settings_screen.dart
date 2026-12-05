@@ -633,42 +633,50 @@ class _SakuraAiSettingsCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'CHOOSE AI CHARACTER',
-                style: TextStyle(
-                  color: Colors.grey[400],
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.85,
+                Text(
+                  'AI COMPANIONS • FUCK TOYS OF QUEENS',
+                  style: TextStyle(
+                    color: Colors.grey[400],
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.85,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              for (int row = 0; row < kAiCharacters.length; row += 2) ...[
-                if (row > 0) const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildCharacterOption(
-                        profile: kAiCharacters[row],
-                        selected: kAiCharacters[row].id == character,
-                        onTap: () => onSelectCharacter(kAiCharacters[row].id),
+                const SizedBox(height: 2),
+                Text(
+                  'Only Fuck Toys of Queens serve as AI companions for Mistresses',
+                  style: TextStyle(
+                    color: Colors.grey[500],
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (int row = 0; row < kAiCharacters.length; row += 2) ...[
+                  if (row > 0) const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildCharacterOption(
+                          profile: kAiCharacters[row],
+                          selected: kAiCharacters[row].id == character,
+                          onTap: () => onSelectCharacter(kAiCharacters[row].id),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: row + 1 < kAiCharacters.length
-                          ? _buildCharacterOption(
-                              profile: kAiCharacters[row + 1],
-                              selected: kAiCharacters[row + 1].id == character,
-                              onTap: () => onSelectCharacter(
-                                kAiCharacters[row + 1].id,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: row + 1 < kAiCharacters.length
+                            ? _buildCharacterOption(
+                                profile: kAiCharacters[row + 1],
+                                selected: kAiCharacters[row + 1].id == character,
+                                onTap: () => onSelectCharacter(
+                                  kAiCharacters[row + 1].id,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ],
             ],
           ),
         ),
@@ -762,13 +770,14 @@ class _SakuraAiSettingsCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    profile.mistressQueen,
-                    maxLines: 1,
+                    '🖤 ${profile.sanctuaryRole}',
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: selected ? profile.softColor : Colors.grey[400],
-                      fontSize: 10.5,
+                      fontSize: 10.0,
                       fontWeight: FontWeight.w600,
+                      height: 1.2,
                     ),
                   ),
                 ],

@@ -14,8 +14,8 @@ enum SakuraAvatarMood {
   excited,
 }
 
-/// Animated digital avatar portrait for the selected anime AI companion
-/// (Sakura Haruno, Hinata Hyuga, Nami, or Makima) with character-themed
+/// Animated digital avatar portrait for the selected Queen's Fuck Toy AI companion
+/// (Sakura Haruno, Hinata Hyuga, Nami, or Makima) with companion-themed
 /// ambient aura particles and thinking rings.
 class SakuraDigitalAvatar extends StatefulWidget {
   final double size;
@@ -120,8 +120,9 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
         final haloAlpha =
             widget.mood == SakuraAvatarMood.thinking ? 0.42 : 0.24;
 
-        return SizedBox(
-          width: outerSize,
+        return RepaintBoundary(
+          child: SizedBox(
+            width: outerSize,
           height: outerSize,
           child: Stack(
             alignment: Alignment.center,
@@ -173,6 +174,7 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
               ),
             ],
           ),
+        ),
         );
       },
       child: Image.asset(
@@ -180,6 +182,7 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
         key: ValueKey(profile.assetPath),
         fit: BoxFit.cover,
         alignment: Alignment.topCenter,
+        cacheWidth: (size * 3).round().clamp(96, 512),
         errorBuilder: (_, _, _) => Container(
           color: const Color(0xFF281934),
           alignment: Alignment.center,
@@ -267,42 +270,21 @@ class _SakuraAuraPainter extends CustomPainter {
         canvas.save();
         canvas.translate(px, py);
         canvas.rotate(angle + 0.7);
-        final r = (size.width * 0.032).clamp(2.2, 5.2);
+        final r = (size.width * 0.028).clamp(2.0, 4.6);
         final paint = Paint()
           ..color = softColor.withValues(alpha: alpha)
           ..style = PaintingStyle.fill;
 
-        switch (characterId) {
-          case AiCharacterId.sakura:
-            canvas.drawOval(
-              Rect.fromCenter(
-                center: Offset.zero,
-                width: r * 1.9,
-                height: r * 1.1,
-              ),
-              paint,
-            );
-          case AiCharacterId.hinata:
-            canvas.drawCircle(Offset.zero, r * 0.85, paint);
-          case AiCharacterId.nami:
-            final starPath = Path()
-              ..moveTo(0, -r * 1.25)
-              ..lineTo(r * 0.85, 0)
-              ..lineTo(0, r * 1.25)
-              ..lineTo(-r * 0.85, 0)
-              ..close();
-            canvas.drawPath(starPath, paint);
-          case AiCharacterId.makima:
-            canvas.drawCircle(Offset.zero, r * 0.9, paint);
-            canvas.drawCircle(
-              Offset.zero,
-              r * 1.35,
-              Paint()
-                ..color = const Color(0xFFFBBF24).withValues(alpha: alpha * 0.5)
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.0,
-            );
-        }
+        // Uniform Queendom sanctuary aura orbs (no anime-themed shapes).
+        canvas.drawCircle(Offset.zero, r * 0.9, paint);
+        canvas.drawCircle(
+          Offset.zero,
+          r * 1.35,
+          Paint()
+            ..color = accent.withValues(alpha: alpha * 0.45)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.9,
+        );
         canvas.restore();
       }
     }

@@ -143,6 +143,7 @@ class QueendomBadgeWidget extends StatelessWidget {
           asset,
           width: size,
           height: size,
+          cacheWidth: (size * 3).round().clamp(64, 256),
           fit: BoxFit.cover,
           alignment: imageAlignment,
           filterQuality: FilterQuality.medium,

@@ -340,103 +340,21 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
 
       Navigator.pop(context);
 
-      messenger.showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          duration: const Duration(milliseconds: 3200),
-          padding: EdgeInsets.zero,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          content: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E1A2D),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: hasSuccess
-                    ? const Color(0xFF22C55E).withValues(alpha: 0.3)
-                    : const Color(0xFFEF4444).withValues(alpha: 0.3),
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black45,
-                  blurRadius: 16,
-                  offset: Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  hasSuccess
-                      ? Icons.check_circle_rounded
-                      : Icons.error_outline_rounded,
-                  color: hasSuccess
-                      ? const Color(0xFF22C55E)
-                      : const Color(0xFFEF4444),
-                  size: 22,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    hasSuccess ? successMsg : 'Failed to forward message',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      AppSnackBar.show(
+        messenger.context,
+        message: hasSuccess ? successMsg : 'Failed to forward message',
+        type: hasSuccess ? SnackBarType.success : SnackBarType.error,
+        messengerOverride: messenger,
       );
     } catch (e) {
       log('❌ _executeForward error: $e');
       if (mounted) {
         setState(() => _isSending = false);
       }
-      messenger.showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          duration: const Duration(milliseconds: 3200),
-          padding: EdgeInsets.zero,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          content: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E1A2D),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.3),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.error_outline_rounded,
-                  color: Color(0xFFEF4444),
-                  size: 22,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Error forwarding: $e',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      AppSnackBar.error(
+        messenger.context,
+        'Error forwarding: $e',
+        messengerOverride: messenger,
       );
     }
   }

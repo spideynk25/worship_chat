@@ -82,7 +82,7 @@ List<({String label, String prompt, IconData icon})> sakuraPromptsForScreen(
     (
       label: 'Craft a royal wish',
       prompt:
-          '$name, write a poetic, heartfelt royal birthday wish for one of my Queendom deities.',
+          '$name, write a poetic, heartfelt royal birthday wish for one of my Queendom mistresses.',
       icon: Icons.auto_awesome_rounded,
     ),
     (
@@ -109,6 +109,83 @@ IconData sakuraActionIcon(AiActionType type) {
       return Icons.open_in_new_rounded;
     case AiActionType.copyWish:
       return Icons.auto_awesome_rounded;
+  }
+}
+
+/// Scrolls a `reverse: true` AI chat [ScrollController] back to the most recent
+/// message anchored at the bottom (`0.0`).
+void scrollAiChatToBottom(
+  ScrollController controller, {
+  required bool Function() isMounted,
+  Duration duration = const Duration(milliseconds: 240),
+}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted() || !controller.hasClients) return;
+    final position = controller.position;
+    if (position.pixels <= 1.0) return;
+    controller.animateTo(
+      0.0,
+      duration: duration,
+      curve: Curves.easeOutCubic,
+    );
+  });
+}
+
+/// Bottom-anchored (`reverse: true`) chronological message list so opening or
+/// returning to AI chat always starts from the most recent messages at bottom.
+class SakuraChatMessagesList extends StatelessWidget {
+  final ScrollController controller;
+  final List<AiChatMessage> messages;
+  final bool isSending;
+  final SakuraAvatarMood mood;
+  final AiCharacterId character;
+  final EdgeInsetsGeometry padding;
+  final double Function(AiChatMessage message) bubbleMaxWidthBuilder;
+  final BuildContext? navigationContext;
+  final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
+
+  const SakuraChatMessagesList({
+    super.key,
+    required this.controller,
+    required this.messages,
+    required this.isSending,
+    required this.mood,
+    required this.character,
+    required this.padding,
+    required this.bubbleMaxWidthBuilder,
+    this.navigationContext,
+    this.onBeforeNavigateAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCount = messages.length + (isSending ? 1 : 0);
+    return ListView.builder(
+      controller: controller,
+      reverse: true,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: padding,
+      itemCount: totalCount,
+      itemBuilder: (context, index) {
+        if (isSending && index == 0) {
+          return SakuraTypingBubble(
+            mood: mood,
+            character: character,
+          );
+        }
+        final offsetFromLatest = isSending ? index - 1 : index;
+        final chronologicalIndex = messages.length - 1 - offsetFromLatest;
+        final msg = messages[chronologicalIndex];
+        return SakuraMessageBubble(
+          key: ValueKey('ai_msg_${msg.id}_$chronologicalIndex'),
+          message: msg,
+          character: character,
+          bubbleMaxWidth: bubbleMaxWidthBuilder(msg),
+          navigationContext: navigationContext,
+          onBeforeNavigateAction: onBeforeNavigateAction,
+        );
+      },
+    );
   }
 }
 

@@ -359,7 +359,7 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  'Select All ${widget.parentGroupName ?? "Deity"} Members',
+                                  'Select All ${widget.parentGroupName ?? "Mistress"} Members',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -505,7 +505,7 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                       Padding(
                                         padding: const EdgeInsets.only(top: 2),
                                         child: Text(
-                                          '${widget.parentGroupName ?? "Deity"} Member',
+                                          '${widget.parentGroupName ?? "Mistress"} Member',
                                           style: TextStyle(
                                             fontSize: 10,
                                             color: accent.withValues(alpha: 0.75),

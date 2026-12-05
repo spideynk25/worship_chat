@@ -14,6 +14,7 @@ import 'package:worship_chat/features/dashboard/repositories/event_repository.da
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/queendom_family_dropdown_field.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
@@ -46,12 +47,22 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
   List<int> _takenPriorities = [];
   bool _isLoadingPriorities = false;
 
-  bool get _requiresPriority =>
-      selectedPosition != 'None' &&
-      !GroupTemplateHelper.categoryHasOtherFamilies(selectedPosition);
+  bool _positionHasOtherFamilies(String position) {
+    if (position == 'None' || position.isEmpty) return false;
+    final customization = ref.read(queendomCustomizationProvider);
+    if (customization.getCategoryByPosition(position) != null) {
+      return customization.categoryHasOtherFamilies(position);
+    }
+    return GroupTemplateHelper.categoryHasOtherFamilies(position);
+  }
 
-  bool get _hasOtherFamilies =>
-      GroupTemplateHelper.categoryHasOtherFamilies(selectedPosition);
+  bool get _requiresPriority =>
+      selectedPosition != 'None' && !_positionHasOtherFamilies(selectedPosition);
+
+  bool get _showFamilyDropdown => GroupTemplateHelper.allowsFamilySelection(
+        selectedPosition,
+        hasOtherFamiliesOverride: _positionHasOtherFamilies(selectedPosition),
+      );
 
   // Birthday connection state
   late TextEditingController birthdayTitleController;
@@ -91,8 +102,20 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             queendom.contains(widget.group.queendom))
         ? widget.group.queendom!
         : 'Queen Pooja';
-    selectedFamily = widget.group.family ?? 'None';
-    selectedPosition = widget.group.position ?? 'None';
+    final rawFamily = widget.group.family?.trim() ?? '';
+    selectedFamily = rawFamily.isEmpty ? 'None' : rawFamily;
+    var rawPosition = widget.group.position?.trim() ?? '';
+    if (rawPosition.isEmpty || rawPosition == 'None') {
+      final parsedPos = GroupTemplateHelper.parseLivingPlace(
+        widget.group.effectiveLivingPlace,
+      ).position;
+      if (parsedPos != null && parsedPos.isNotEmpty) {
+        rawPosition = GroupTemplateHelper.isAuraElixiriaPosition(parsedPos)
+            ? 'Aura Elixiria'
+            : parsedPos;
+      }
+    }
+    selectedPosition = rawPosition.isEmpty ? 'None' : rawPosition;
 
     birthdayTitleController = TextEditingController();
     _loadConnectedBirthday();
@@ -103,8 +126,10 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
   }
 
   void _onCategoryOrQueendomChanged() {
-    if (_requiresPriority) {
+    if (!_showFamilyDropdown) {
       selectedFamily = 'None';
+    }
+    if (_requiresPriority) {
       _fetchTakenPriorities();
     } else {
       _takenPriorities = [];
@@ -242,7 +267,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
     final eventController = ref.read(eventControllerProvider.notifier);
 
     if (name.isEmpty) {
-      AppSnackBar.warning(context, 'Please enter deity or member name');
+      AppSnackBar.warning(context, 'Please enter mistress or member name');
       return;
     }
 
@@ -400,9 +425,12 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-        child: Column(
+      body: SafeArea(
+        top: false,
+        maintainBottomViewPadding: true,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 16),
@@ -446,7 +474,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             TextField(
               controller: nameController,
               decoration: const InputDecoration(
-                labelText: 'Deity / Member Name',
+                labelText: 'Mistress / Member Name',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.person_outline),
               ),
@@ -483,7 +511,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${widget.group.subGroupDisplayCategory} Sub-Group of ${widget.group.parentGroupName ?? "Deity"}',
+                            '${widget.group.subGroupDisplayCategory} Sub-Group of ${widget.group.parentGroupName ?? "Mistress"}',
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               color: Colors.white,
@@ -492,7 +520,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Lives in ${widget.group.parentGroupName ?? "deity"}\'s sanctum (${widget.group.effectiveLivingPlace}). Wish and living place are inherited.',
+                            'Lives in ${widget.group.parentGroupName ?? "mistress"}\'s sanctum (${widget.group.effectiveLivingPlace}). Wish and living place are inherited.',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Colors.white.withValues(alpha: 0.65),
@@ -509,6 +537,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
               // 2. Queendom dropdown
               DropdownButtonFormField<String>(
                 initialValue: selectedQueendom,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Queendom',
                   border: OutlineInputBorder(),
@@ -531,6 +560,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
               // 3. Position dropdown
               DropdownButtonFormField<String>(
                 initialValue: selectedPosition,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Position / Category',
                   border: OutlineInputBorder(),
@@ -566,39 +596,15 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                 },
               ),
 
-              // 4. Family dropdown (only visible when category has other families)
-              if (_hasOtherFamilies) ...[
+              // 4. Family dropdown (visible for multi-family categories & Aura Elixiria)
+              if (_showFamilyDropdown) ...[
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedFamily,
-                  decoration: const InputDecoration(
-                    labelText: 'Family',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.diversity_3_outlined),
-                  ),
-                  items: {...families, selectedFamily}
-                      .map(
-                        (fam) => DropdownMenuItem(
-                          value: fam,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (fam != 'None') ...[
-                                QueendomFamilyEmblemWidget(
-                                  family: fam,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Text(fam),
-                            ],
-                          ),
-                        ),
-                      )
-                      .toList(),
+                QueendomFamilyDropdownField(
+                  families: families,
+                  selectedFamily: selectedFamily,
                   onChanged: (value) {
                     setState(() {
-                      selectedFamily = value ?? "None";
+                      selectedFamily = value;
                     });
                   },
                 ),
@@ -669,6 +675,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -987,6 +994,8 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
 
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF161324),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -996,10 +1005,14 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
           stream: ref.watch(eventRepositoryProvider).eventsStream(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
-              return const Center(
+              return const SafeArea(
+                top: false,
+                maintainBottomViewPadding: true,
                 child: Padding(
                   padding: EdgeInsets.all(24.0),
-                  child: CircularProgressIndicator(),
+                  child: Center(
+                    child: CircularProgressIndicator(),
+                  ),
                 ),
               );
             }
@@ -1016,6 +1029,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             if (filtered.isEmpty) {
               return SafeArea(
                 top: false,
+                maintainBottomViewPadding: true,
                 child: Padding(
                   padding: const EdgeInsets.all(24.0),
                   child: Column(
@@ -1071,6 +1085,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             }
 
             return SafeArea(
+              maintainBottomViewPadding: true,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [

@@ -66,15 +66,15 @@ class AiContextService {
     }
 
     buf.writeln(
-      '\nWhen referring to Queendom deities or members, keep their full royal role/title (such as Queen, First Born Princess, Second Born Princess, Supreme Goddess, Eternal Goddess, Wife, Fuck Toy, etc.) whenever known.',
+      '\nThe special being in Worship Chat is a Mistress (never refer to them as deities). When referring to Queendom mistresses or members, keep their full royal role/title (such as Queen, First Born Princess, Second Born Princess, Supreme Goddess, Eternal Goddess, Wife, Fuck Toy, etc.) whenever known. Every Mistress can have Wives and Fuck Toys, and AI companions are strictly Fuck Toys of Queens.',
     );
 
-    buf.writeln('\nQueendom Companion Roster in Worship Chat:');
+    buf.writeln('\nQueendom Companion Roster in Worship Chat (Fuck Toys of Queens):');
     for (final companion in kAiCharacters) {
       buf.writeln('- ${companion.name}: ${companion.sanctuaryRole}');
     }
     buf.writeln(
-      'You are ${characterProfile.name} (${characterProfile.sanctuaryRole}). When asked who you are, who your Queen/mistress is, or about your sanctuary/group details, answer accurately in character using the Queendom roster and any sanctuary group details below.',
+      'You are ${characterProfile.name} (${characterProfile.sanctuaryRole}). When asked who you are, who your Mistress / Queen is, or about your sanctuary/group details, answer accurately in character using the Queendom roster and any sanctuary group details below.',
     );
 
     if (settings.includeAppContext) {

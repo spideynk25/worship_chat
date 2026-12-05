@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/map_style_config.dart';
+import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/features/chat/screens/live_location_screen.dart';
 
 class LocationMessageWidget extends StatefulWidget {
@@ -315,7 +316,8 @@ class _LocationMessageWidgetState extends State<LocationMessageWidget>
                       Container(color: spec.canvasBackgroundColor),
                       IgnorePointer(
                         child: RepaintBoundary(
-                          child: FlutterMap(
+                          child: FlutterMaterialBridge(
+                            child: FlutterMap(
                             key: ValueKey(
                               'osm_map_${widget.messageId ?? "msg"}_${activeStyle.name}',
                             ),
@@ -357,6 +359,7 @@ class _LocationMessageWidgetState extends State<LocationMessageWidget>
                                   ],
                                 ),
                             ],
+                          ),
                           ),
                         ),
                       ),

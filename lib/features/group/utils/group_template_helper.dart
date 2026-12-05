@@ -31,6 +31,25 @@ class GroupTemplateHelper {
     return !positionsWithoutOtherFamilies.contains(position);
   }
 
+  /// Whether [position] represents Aura Elixiria / Aura Elixiria Goddess.
+  static bool isAuraElixiriaPosition(String? position) {
+    if (position == null) return false;
+    final lower = position.trim().toLowerCase();
+    return lower.contains('aura elixiria') || lower.contains('aura elixieria');
+  }
+
+  /// Whether Create / Edit Group should show the Family selector for [position].
+  /// Supports multi-family categories as well as Aura Elixiria alongside Priority.
+  static bool allowsFamilySelection(
+    String position, {
+    bool? hasOtherFamiliesOverride,
+  }) {
+    if (position == 'None' || position.isEmpty) return false;
+    final hasOther =
+        hasOtherFamiliesOverride ?? categoryHasOtherFamilies(position);
+    return hasOther || isAuraElixiriaPosition(position);
+  }
+
   /// Format and capitalize user/deity name to Title Case
   static String toTitleCase(String text) {
     final trimmed = text.trim();
@@ -303,7 +322,7 @@ class GroupTemplateHelper {
       if (effectiveParent.isNotEmpty) {
         return '$categoryPrefix of $effectiveParent - $formattedMemberName';
       }
-      return '$categoryPrefix of Deity - $formattedMemberName';
+      return '$categoryPrefix of Mistress - $formattedMemberName';
     }
 
     String? effectivePosition =
