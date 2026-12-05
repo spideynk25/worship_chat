@@ -311,12 +311,12 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
       avoidKeyboard: true,
       scrollable: true,
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.92,
       ),
       accentColor: tabColor,
       badgeIcon: Icons.account_circle_rounded,
       cueHint: 'setting this photo as a profile pic',
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -408,7 +408,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -457,7 +457,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 _TargetTile(
                   leading: UserAvatar(
                     url: currentUser?.profilePic,
@@ -684,7 +684,7 @@ class _TargetTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(

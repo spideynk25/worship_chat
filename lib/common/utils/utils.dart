@@ -1,5 +1,6 @@
 import 'dart:developer';
 import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -16,6 +17,7 @@ import 'package:worship_chat/models/user_model.dart';
 
 export 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 export 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
+export 'package:worship_chat/common/widgets/ai_companion_pickers.dart';
 export 'package:worship_chat/common/widgets/custom_snackbar.dart';
 
 String? safeCurrentUserId() {
@@ -98,7 +100,10 @@ Future<List<File>> pickMultipleImagesFromGallery(BuildContext context) async {
   try {
     if (AppCapabilities.current.isDesktop) {
       final files = await FilePicker.pickFiles(type: FileType.image);
-      return files.where((file) => file.path != null).map((file) => File(file.path!)).toList();
+      return files
+          .where((file) => file.path != null)
+          .map((file) => File(file.path!))
+          .toList();
     }
     final pickedImages = await ImagePicker().pickMultiImage();
     if (pickedImages.isNotEmpty) {
@@ -179,7 +184,9 @@ Future<File?> getFileFromKeyboardInsertedContent(
     // 1. Direct inline data
     if (content.data != null && content.data!.isNotEmpty) {
       await tempFile.writeAsBytes(content.data!);
-      log('✅ Saved keyboard content directly from bytes (${content.data!.length} bytes) to $tempFilePath');
+      log(
+        '✅ Saved keyboard content directly from bytes (${content.data!.length} bytes) to $tempFilePath',
+      );
       return tempFile;
     }
 
@@ -214,7 +221,9 @@ Future<File?> getFileFromKeyboardInsertedContent(
           final bytes = Uint8List.fromList(List<int>.from(rawBytes));
           if (bytes.isNotEmpty) {
             await tempFile.writeAsBytes(bytes);
-            log('✅ Read bytes from content URI via platform channel (${bytes.length} bytes)');
+            log(
+              '✅ Read bytes from content URI via platform channel (${bytes.length} bytes)',
+            );
             return tempFile;
           }
         }
@@ -227,7 +236,8 @@ Future<File?> getFileFromKeyboardInsertedContent(
     if (uriStr.startsWith('file://')) {
       final f = File(uriStr.replaceFirst('file://', ''));
       if (await f.exists()) return f;
-    } else if (!uriStr.startsWith('http://') && !uriStr.startsWith('https://')) {
+    } else if (!uriStr.startsWith('http://') &&
+        !uriStr.startsWith('https://')) {
       final f = File(uriStr);
       if (await f.exists()) return f;
     }
@@ -254,9 +264,7 @@ Future<File?> getFileFromKeyboardInsertedContent(
 /// Pick any file / document (.pdf, .zip, .mp3, .apk, .docx, etc.)
 Future<File?> pickDocumentFile(BuildContext context) async {
   try {
-    final result = await FilePicker.pickFiles(
-      type: FileType.any,
-    );
+    final result = await FilePicker.pickFiles(type: FileType.any);
     if (result.isNotEmpty && result.first.path != null) {
       final pickedPath = result.first.path!;
       final file = File(pickedPath);
@@ -283,7 +291,8 @@ String? sanitizeMediaUrl(String? raw) {
   if (trimmed.startsWith('http://')) {
     final uri = Uri.tryParse(trimmed);
     final host = uri?.host.toLowerCase() ?? '';
-    final isLocalHost = host == 'localhost' ||
+    final isLocalHost =
+        host == 'localhost' ||
         host == '127.0.0.1' ||
         host == '::1' ||
         host.startsWith('10.') ||
@@ -336,7 +345,9 @@ String getOriginalHighQualityImageUrl(String url) {
     final versionRegex = RegExp(r'^(?:[^\/]+\/)*(v\d+\/.+)$');
     final match = versionRegex.firstMatch(afterUpload);
     if (match != null) {
-      cleaned = cleaned.substring(0, uploadIdx + uploadToken.length) + match.group(1)!;
+      cleaned =
+          cleaned.substring(0, uploadIdx + uploadToken.length) +
+          match.group(1)!;
     } else {
       // If there is no version prefix, check if the first path segment is a transformation segment
       final slashIdx = afterUpload.indexOf('/');
@@ -344,8 +355,10 @@ String getOriginalHighQualityImageUrl(String url) {
         final firstSegment = afterUpload.substring(0, slashIdx);
         // Typical Cloudinary transforms contain commas or underscore tags (w_, h_, q_, f_, c_, etc.)
         if (firstSegment.contains(',') ||
-            RegExp(r'^(?:[a-z]{1,3}_[a-zA-Z0-9_:\.-]+)+$').hasMatch(firstSegment)) {
-          cleaned = cleaned.substring(0, uploadIdx + uploadToken.length) +
+            RegExp(r'^(?:[a-z]{1,3}_[a-zA-Z0-9_:\.-]+)+$')
+                .hasMatch(firstSegment)) {
+          cleaned =
+              cleaned.substring(0, uploadIdx + uploadToken.length) +
               afterUpload.substring(slashIdx + 1);
         }
       }
@@ -394,5 +407,3 @@ String getImageExtensionFromUrl(String url, {String defaultExt = 'jpg'}) {
   } catch (_) {}
   return defaultExt;
 }
-
-

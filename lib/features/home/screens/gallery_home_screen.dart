@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
@@ -65,28 +66,87 @@ class _GalleryHomeScreenState extends ConsumerState<GalleryHomeScreen> {
     if (mounted) ref.read(authControllerProvider).logout(context);
   }
 
-  PopupMenuItem<String> _buildSortMenuItem(String label, IconData icon) {
+  Widget _buildSortSheetOption({
+    required BuildContext sheetContext,
+    required String label,
+    required String subtitle,
+    required IconData icon,
+  }) {
     final isSelected = _sortBy == label;
-    return PopupMenuItem<String>(
-      value: label,
-      height: 38,
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            size: 16,
-            color: isSelected ? tabColor : Colors.white70,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-              color: isSelected ? tabColor : Colors.white,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: Key('gallery_sort_option_$label'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => Navigator.of(sheetContext).pop(label),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? tabColor.withValues(alpha: 0.16)
+                  : const Color(0xFF1A162B),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isSelected
+                    ? tabColor.withValues(alpha: 0.8)
+                    : Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: (isSelected ? tabColor : Colors.white)
+                        .withValues(alpha: isSelected ? 0.2 : 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color: isSelected ? tabColor : Colors.white70,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w600,
+                          color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.88),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSelected)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 19,
+                    color: tabColor,
+                  ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -129,35 +189,56 @@ class _GalleryHomeScreenState extends ConsumerState<GalleryHomeScreen> {
                         builder: (btnContext) => InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () async {
-                            final box = btnContext.findRenderObject() as RenderBox?;
-                            final overlay = Overlay.of(btnContext).context.findRenderObject() as RenderBox?;
-                            if (box == null || overlay == null) return;
-                            final position = RelativeRect.fromRect(
-                              Rect.fromPoints(
-                                box.localToGlobal(Offset.zero, ancestor: overlay),
-                                box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
-                              ),
-                              Offset.zero & overlay.size,
-                            );
-                            final selected = await showMenu<String>(
+                            final selected = await showAiModalBottomSheet<String>(
                               context: btnContext,
-                              position: position,
-                              color: const Color(0xFF1C182A),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  width: 0.8,
-                                ),
+                              scrollable: true,
+                              accentColor: tabColor,
+                              badgeIcon: Icons.swap_vert_rounded,
+                              cueHint: 'sorting gallery collections',
+                              contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                              builder: (sheetCtx) => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const Padding(
+                                    padding: EdgeInsets.only(bottom: 10),
+                                    child: Text(
+                                      'Sort Galleries By',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  _buildSortSheetOption(
+                                    sheetContext: sheetCtx,
+                                    label: 'Most Photos',
+                                    subtitle: 'Collections with the most photos first',
+                                    icon: Icons.arrow_downward_rounded,
+                                  ),
+                                  _buildSortSheetOption(
+                                    sheetContext: sheetCtx,
+                                    label: 'Least Photos',
+                                    subtitle: 'Smaller collections shown first',
+                                    icon: Icons.arrow_upward_rounded,
+                                  ),
+                                  _buildSortSheetOption(
+                                    sheetContext: sheetCtx,
+                                    label: 'Name (A-Z)',
+                                    subtitle: 'Alphabetical A through Z',
+                                    icon: Icons.sort_by_alpha_rounded,
+                                  ),
+                                  _buildSortSheetOption(
+                                    sheetContext: sheetCtx,
+                                    label: 'Name (Z-A)',
+                                    subtitle: 'Reverse alphabetical Z through A',
+                                    icon: Icons.sort_by_alpha_rounded,
+                                  ),
+                                ],
                               ),
-                              items: [
-                                _buildSortMenuItem('Most Photos', Icons.arrow_downward_rounded),
-                                _buildSortMenuItem('Least Photos', Icons.arrow_upward_rounded),
-                                _buildSortMenuItem('Name (A-Z)', Icons.sort_by_alpha_rounded),
-                                _buildSortMenuItem('Name (Z-A)', Icons.sort_by_alpha_rounded),
-                              ],
                             );
-                            if (selected != null) {
+                            if (selected != null && mounted) {
                               setState(() => _sortBy = selected);
                             }
                           },

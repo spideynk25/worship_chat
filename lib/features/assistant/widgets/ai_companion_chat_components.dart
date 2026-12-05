@@ -7,10 +7,10 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 
 /// Returns context-aware 1-tap prompts tailored to the active screen and character.
-List<({String label, String prompt, IconData icon})> sakuraPromptsForScreen(
+List<({String label, String prompt, IconData icon})> aiCompanionPromptsForScreen(
   String? screenHint, {
   AiCharacterId character = AiCharacterId.sakura,
 }) {
@@ -99,7 +99,7 @@ List<({String label, String prompt, IconData icon})> sakuraPromptsForScreen(
   ];
 }
 
-IconData sakuraActionIcon(AiActionType type) {
+IconData aiCompanionActionIcon(AiActionType type) {
   switch (type) {
     case AiActionType.createTodo:
       return Icons.add_task_rounded;
@@ -133,18 +133,18 @@ void scrollAiChatToBottom(
 
 /// Bottom-anchored (`reverse: true`) chronological message list so opening or
 /// returning to AI chat always starts from the most recent messages at bottom.
-class SakuraChatMessagesList extends StatelessWidget {
+class AiCompanionChatMessagesList extends StatelessWidget {
   final ScrollController controller;
   final List<AiChatMessage> messages;
   final bool isSending;
-  final SakuraAvatarMood mood;
+  final AiCompanionAvatarMood mood;
   final AiCharacterId character;
   final EdgeInsetsGeometry padding;
   final double Function(AiChatMessage message) bubbleMaxWidthBuilder;
   final BuildContext? navigationContext;
   final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
 
-  const SakuraChatMessagesList({
+  const AiCompanionChatMessagesList({
     super.key,
     required this.controller,
     required this.messages,
@@ -168,7 +168,7 @@ class SakuraChatMessagesList extends StatelessWidget {
       itemCount: totalCount,
       itemBuilder: (context, index) {
         if (isSending && index == 0) {
-          return SakuraTypingBubble(
+          return AiCompanionTypingBubble(
             mood: mood,
             character: character,
           );
@@ -176,7 +176,7 @@ class SakuraChatMessagesList extends StatelessWidget {
         final offsetFromLatest = isSending ? index - 1 : index;
         final chronologicalIndex = messages.length - 1 - offsetFromLatest;
         final msg = messages[chronologicalIndex];
-        return SakuraMessageBubble(
+        return AiCompanionMessageBubble(
           key: ValueKey('ai_msg_${msg.id}_$chronologicalIndex'),
           message: msg,
           character: character,
@@ -189,14 +189,14 @@ class SakuraChatMessagesList extends StatelessWidget {
   }
 }
 
-class SakuraMessageBubble extends ConsumerWidget {
+class AiCompanionMessageBubble extends ConsumerWidget {
   final AiChatMessage message;
   final double bubbleMaxWidth;
   final AiCharacterId character;
   final BuildContext? navigationContext;
   final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
 
-  const SakuraMessageBubble({
+  const AiCompanionMessageBubble({
     super.key,
     required this.message,
     required this.bubbleMaxWidth,
@@ -365,7 +365,7 @@ class SakuraMessageBubble extends ConsumerWidget {
               child: Column(
                 children: message.proposedActions
                     .map(
-                      (act) => SakuraActionCard(
+                      (act) => AiCompanionActionCard(
                         messageId: message.id,
                         action: act,
                         character: character,
@@ -397,7 +397,7 @@ class SakuraMessageBubble extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2, right: 8),
-            child: SakuraMiniAvatar(size: 30, character: character),
+            child: AiCompanionMiniAvatar(size: 30, character: character),
           ),
           Flexible(child: bubbleCard),
         ],
@@ -406,14 +406,14 @@ class SakuraMessageBubble extends ConsumerWidget {
   }
 }
 
-class SakuraActionCard extends ConsumerWidget {
+class AiCompanionActionCard extends ConsumerWidget {
   final String messageId;
   final AiProposedAction action;
   final AiCharacterId character;
   final BuildContext? navigationContext;
   final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
 
-  const SakuraActionCard({
+  const AiCompanionActionCard({
     super.key,
     required this.messageId,
     required this.action,
@@ -469,7 +469,7 @@ class SakuraActionCard extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Icon(
-                  sakuraActionIcon(action.type),
+                  aiCompanionActionIcon(action.type),
                   size: 16,
                   color: isDone ? const Color(0xFF69F0AE) : profile.softColor,
                 ),
@@ -591,21 +591,21 @@ class SakuraActionCard extends ConsumerWidget {
 }
 
 /// Modern animated AI pulse-wave indicator replacing generic circular spinners.
-class SakuraTypingBubble extends StatefulWidget {
-  final SakuraAvatarMood mood;
+class AiCompanionTypingBubble extends StatefulWidget {
+  final AiCompanionAvatarMood mood;
   final AiCharacterId character;
 
-  const SakuraTypingBubble({
+  const AiCompanionTypingBubble({
     super.key,
-    this.mood = SakuraAvatarMood.thinking,
+    this.mood = AiCompanionAvatarMood.thinking,
     this.character = AiCharacterId.sakura,
   });
 
   @override
-  State<SakuraTypingBubble> createState() => _SakuraTypingBubbleState();
+  State<AiCompanionTypingBubble> createState() => _AiCompanionTypingBubbleState();
 }
 
-class _SakuraTypingBubbleState extends State<SakuraTypingBubble>
+class _AiCompanionTypingBubbleState extends State<AiCompanionTypingBubble>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -634,7 +634,7 @@ class _SakuraTypingBubbleState extends State<SakuraTypingBubble>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SakuraDigitalAvatar(
+          AiCompanionAvatar(
             size: 32,
             mood: widget.mood,
             character: widget.character,
@@ -789,7 +789,7 @@ class _TypingWaveOrbs extends StatelessWidget {
   }
 }
 
-class SakuraChatInputBar extends StatelessWidget {
+class AiCompanionChatInputBar extends StatelessWidget {
   final TextEditingController controller;
   final bool isSending;
   final String hintText;
@@ -797,14 +797,14 @@ class SakuraChatInputBar extends StatelessWidget {
   final bool useSafeArea;
   final Color accentColor;
 
-  const SakuraChatInputBar({
+  const AiCompanionChatInputBar({
     super.key,
     required this.controller,
     required this.isSending,
     required this.onSend,
-    this.hintText = 'Message Sakura Haruno...',
+    this.hintText = 'Message your companion...',
     this.useSafeArea = true,
-    this.accentColor = kSakuraBlossomPink,
+    this.accentColor = kCompanionPrimaryPink,
   });
 
   @override

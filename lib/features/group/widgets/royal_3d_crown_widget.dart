@@ -466,10 +466,11 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
     final rearImage = rearAsset != null ? CrownImageCache.get(rearAsset) : null;
 
     return AiCompanionBottomSheet(
+      scrollable: true,
       accentColor: effectiveColor,
       badgeIcon: Icons.workspace_premium_rounded,
       cueHint: 'displaying the 3D royal crown',
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

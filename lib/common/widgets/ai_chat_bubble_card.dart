@@ -80,13 +80,13 @@ class AiCompanionStateBuilder extends StatelessWidget {
 
     return ListenableBuilder(
       listenable: Listenable.merge([
-        sakuraAiEnabledNotifier,
-        sakuraAiCharacterNotifier,
+        aiCompanionEnabledNotifier,
+        aiCompanionCharacterNotifier,
       ]),
       builder: (context, _) => builder(
         context,
-        sakuraAiEnabledNotifier.value,
-        sakuraAiCharacterNotifier.value,
+        aiCompanionEnabledNotifier.value,
+        aiCompanionCharacterNotifier.value,
       ),
     );
   }
@@ -566,6 +566,14 @@ class _LiveProgressBody extends StatelessWidget {
           const Color(0xFF4ADE80),
           const Color(0xFF22D3EE),
         ],
+      AiLiveTaskKind.appUpdate => [
+          const Color(0xFFFFD700),
+          const Color(0xFF38BDF8),
+        ],
+      AiLiveTaskKind.duplicateScan => [
+          const Color(0xFFA78BFA),
+          const Color(0xFFF472B6),
+        ],
       AiLiveTaskKind.mediaSend || AiLiveTaskKind.generic => [
           profile.primaryColor,
           accentColor,
@@ -695,6 +703,8 @@ class _TaskMediaThumbnail extends StatelessWidget {
       AiLiveTaskKind.wish => Icons.favorite_rounded,
       AiLiveTaskKind.galleryUpload => Icons.cloud_upload_rounded,
       AiLiveTaskKind.galleryDownload => Icons.downloading_rounded,
+      AiLiveTaskKind.appUpdate => Icons.system_update_rounded,
+      AiLiveTaskKind.duplicateScan => Icons.content_copy_rounded,
       AiLiveTaskKind.mediaSend => Icons.send_rounded,
       AiLiveTaskKind.generic => Icons.auto_awesome_rounded,
     };

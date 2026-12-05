@@ -473,6 +473,8 @@ class _SnackBarContentState extends State<_SnackBarContent> {
                     AiLiveTaskKind.wish => Icons.favorite_rounded,
                     AiLiveTaskKind.galleryUpload => Icons.cloud_upload_rounded,
                     AiLiveTaskKind.galleryDownload => Icons.downloading_rounded,
+                    AiLiveTaskKind.appUpdate => Icons.system_update_rounded,
+                    AiLiveTaskKind.duplicateScan => Icons.content_copy_rounded,
                     AiLiveTaskKind.mediaSend => Icons.send_rounded,
                     AiLiveTaskKind.generic => Icons.sync_rounded,
                   };

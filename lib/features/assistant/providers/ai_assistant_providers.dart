@@ -25,8 +25,8 @@ const String _kAiMessagesPrefKey = 'worship_ai_assistant_messages_v1';
 
 /// Standalone fallback notifiers kept in sync with [aiAssistantSettingsProvider]
 /// so UI without a [ProviderScope] ancestor (e.g. isolated unit tests) stays reactive.
-final ValueNotifier<bool> sakuraAiEnabledNotifier = ValueNotifier<bool>(true);
-final ValueNotifier<AiCharacterId> sakuraAiCharacterNotifier =
+final ValueNotifier<bool> aiCompanionEnabledNotifier = ValueNotifier<bool>(true);
+final ValueNotifier<AiCharacterId> aiCompanionCharacterNotifier =
     ValueNotifier<AiCharacterId>(AiCharacterId.sakura);
 
 final aiAssistantServiceProvider = Provider<AiAssistantService>((ref) {
@@ -53,8 +53,8 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
         final loaded = AiAssistantSettings.fromJson(raw);
         if (!ref.mounted) return;
         state = loaded;
-        sakuraAiEnabledNotifier.value = loaded.enabled;
-        sakuraAiCharacterNotifier.value = loaded.character;
+        aiCompanionEnabledNotifier.value = loaded.enabled;
+        aiCompanionCharacterNotifier.value = loaded.character;
       }
     } catch (_) {
       if (ref.mounted) {
@@ -65,8 +65,8 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
 
   Future<void> updateSettings(AiAssistantSettings updated) async {
     state = updated;
-    sakuraAiEnabledNotifier.value = updated.enabled;
-    sakuraAiCharacterNotifier.value = updated.character;
+    aiCompanionEnabledNotifier.value = updated.enabled;
+    aiCompanionCharacterNotifier.value = updated.character;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(kAiAssistantSettingsPrefKey, updated.toJson());

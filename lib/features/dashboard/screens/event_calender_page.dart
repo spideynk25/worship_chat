@@ -171,22 +171,12 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                     ),
                     trailing: const Icon(Icons.edit_calendar, color: tabColor, size: 18),
                     onTap: () async {
-                      final picked = await showDatePicker(
+                      final picked = await showAiDatePicker(
                         context: context,
                         initialDate: selectedDate,
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2035),
-                        builder: (context, child) => Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.dark(
-                              primary: tabColor,
-                              onPrimary: Colors.white,
-                              surface: Color(0xFF1B1528),
-                              onSurface: Colors.white,
-                            ),
-                          ),
-                          child: child!,
-                        ),
+                        helpText: 'Select Event Date',
                       );
                       if (picked != null) {
                         setDialogState(() => selectedDate = picked);
@@ -224,20 +214,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                     ),
                     trailing: const Icon(Icons.arrow_drop_down, color: accentOrange),
                     onTap: () async {
-                      final picked = await showTimePicker(
+                      final picked = await showAiTimePicker(
                         context: context,
                         initialTime: selectedTime,
-                        builder: (context, child) => Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.dark(
-                              primary: tabColor,
-                              onPrimary: Colors.white,
-                              surface: Color(0xFF1B1528),
-                              onSurface: Colors.white,
-                            ),
-                          ),
-                          child: child!,
-                        ),
+                        helpText: 'Select Event Time',
                       );
                       if (picked != null) {
                         setDialogState(() => selectedTime = picked);
@@ -608,22 +588,12 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                     ),
                     trailing: const Icon(Icons.edit_calendar, color: tabColor, size: 18),
                     onTap: () async {
-                      final picked = await showDatePicker(
+                      final picked = await showAiDatePicker(
                         context: context,
                         initialDate: selectedDate,
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2035),
-                        builder: (context, child) => Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.dark(
-                              primary: tabColor,
-                              onPrimary: Colors.white,
-                              surface: Color(0xFF1B1528),
-                              onSurface: Colors.white,
-                            ),
-                          ),
-                          child: child!,
-                        ),
+                        helpText: 'Select Event Date',
                       );
                       if (picked != null) {
                         setDialogState(() => selectedDate = picked);
@@ -661,20 +631,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                     ),
                     trailing: const Icon(Icons.arrow_drop_down, color: accentOrange),
                     onTap: () async {
-                      final picked = await showTimePicker(
+                      final picked = await showAiTimePicker(
                         context: context,
                         initialTime: selectedTime,
-                        builder: (context, child) => Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.dark(
-                              primary: tabColor,
-                              onPrimary: Colors.white,
-                              surface: Color(0xFF1B1528),
-                              onSurface: Colors.white,
-                            ),
-                          ),
-                          child: child!,
-                        ),
+                        helpText: 'Select Event Time',
                       );
                       if (picked != null) {
                         setDialogState(() => selectedTime = picked);

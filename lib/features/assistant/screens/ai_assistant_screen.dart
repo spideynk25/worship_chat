@@ -6,9 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_chat_components.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_chat_components.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 
 class AiAssistantScreen extends ConsumerStatefulWidget {
   static const String routeName = '/ai-assistant';
@@ -30,12 +30,12 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   @override
   void initState() {
     super.initState();
-    SakuraOverlayController.instance.enterAiScreen();
+    AiCompanionOverlayController.instance.enterAiScreen();
   }
 
   @override
   void dispose() {
-    SakuraOverlayController.instance.exitAiScreen();
+    AiCompanionOverlayController.instance.exitAiScreen();
     _moodTimer?.cancel();
     _inputController.dispose();
     _scrollController.dispose();
@@ -80,10 +80,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   }
 
   void _scrollToBottom() {
-    scrollAiChatToBottom(
-      _scrollController,
-      isMounted: () => mounted,
-    );
+    scrollAiChatToBottom(_scrollController, isMounted: () => mounted);
   }
 
   Future<void> _confirmClearHistory(AiCharacterProfile profile) async {
@@ -104,7 +101,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white60),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -121,10 +121,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     }
   }
 
-  SakuraAvatarMood _resolveMood(bool isSending) {
-    if (isSending) return SakuraAvatarMood.thinking;
-    if (_isExcited) return SakuraAvatarMood.excited;
-    return SakuraAvatarMood.idle;
+  AiCompanionAvatarMood _resolveMood(bool isSending) {
+    if (isSending) return AiCompanionAvatarMood.thinking;
+    if (_isExcited) return AiCompanionAvatarMood.excited;
+    return AiCompanionAvatarMood.idle;
   }
 
   @override
@@ -165,7 +165,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
         titleSpacing: 4,
         title: Row(
           children: [
-            SakuraDigitalAvatar(
+            AiCompanionAvatar(
               size: 38,
               mood: mood,
               character: characterId,
@@ -208,14 +208,14 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                             color: profile.primaryColor.withValues(alpha: 0.35),
                           ),
                         ),
-                      child: Text(
-                        '🖤 ${profile.mistressQueen}',
-                        style: TextStyle(
-                          color: profile.softColor,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
+                        child: Text(
+                          '🖤 ${profile.mistressQueen}',
+                          style: TextStyle(
+                            color: profile.softColor,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
                       ),
                     ],
                   ),
@@ -223,8 +223,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                     state.isSending
                         ? profile.thinkingStatus
                         : _isExcited
-                            ? profile.readyTagline
-                            : profile.roleSubtitle,
+                        ? profile.readyTagline
+                        : profile.roleSubtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -274,6 +274,14 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 isSending: state.isSending,
                 reactionIndex: safeReactionIndex,
               ),
+            AiCompanionSwitcherRow(
+              activeCharacter: characterId,
+              keyPrefix: 'ai_screen_companion',
+              borderColor: profile.primaryColor.withValues(alpha: 0.16),
+              onSelect: (id) => ref
+                  .read(aiAssistantSettingsProvider.notifier)
+                  .setCharacter(id),
+            ),
             Expanded(
               child: state.messages.isEmpty
                   ? _buildEmptyState(
@@ -281,7 +289,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                       mood: mood,
                       reactionIndex: safeReactionIndex,
                     )
-                  : SakuraChatMessagesList(
+                  : AiCompanionChatMessagesList(
                       controller: _scrollController,
                       messages: state.messages,
                       isSending: state.isSending,
@@ -293,7 +301,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                           (msg.isUser ? 0.80 : 0.76),
                     ),
             ),
-            SakuraChatInputBar(
+            AiCompanionChatInputBar(
               controller: _inputController,
               isSending: state.isSending,
               hintText: 'Message ${profile.name}...',
@@ -314,8 +322,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final statusLine = isSending
         ? profile.thinkingStatus
         : _isExcited
-            ? profile.tapLines[reactionIndex]
-            : 'Tap avatar anytime • Live context enabled';
+        ? profile.tapLines[reactionIndex]
+        : 'Tap avatar anytime • Live context enabled';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
@@ -338,8 +346,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color:
-                      isSending ? profile.thinkingColor : profile.primaryColor,
+                  color: isSending
+                      ? profile.thinkingColor
+                      : profile.primaryColor,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -369,10 +378,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
 
   Widget _buildEmptyState({
     required AiCharacterProfile profile,
-    required SakuraAvatarMood mood,
+    required AiCompanionAvatarMood mood,
     required int reactionIndex,
   }) {
-    final prompts = sakuraPromptsForScreen(null, character: profile.id);
+    final prompts = aiCompanionPromptsForScreen(null, character: profile.id);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
       child: Column(
@@ -393,7 +402,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                   ),
                 ),
               ),
-              SakuraDigitalAvatar(
+              AiCompanionAvatar(
                 size: 124,
                 mood: mood,
                 character: profile.id,
@@ -437,10 +446,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF1A172D),
-                  const Color(0xFF141223),
-                ],
+                colors: [const Color(0xFF1A172D), const Color(0xFF141223)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -478,19 +484,21 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
           const SizedBox(height: 10),
           for (int row = 0; row < prompts.length; row += 2) ...[
             if (row > 0) const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _buildPromptTile(prompts[row], profile),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: row + 1 < prompts.length
-                      ? _buildPromptTile(prompts[row + 1], profile)
-                      : const SizedBox.shrink(),
-                ),
-              ],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildPromptTile(prompts[row], profile),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: row + 1 < prompts.length
+                        ? _buildPromptTile(prompts[row + 1], profile)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -512,7 +520,11 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                Color.lerp(const Color(0xFF1B1830), profile.primaryColor, 0.06)!,
+                Color.lerp(
+                  const Color(0xFF1B1830),
+                  profile.primaryColor,
+                  0.06,
+                )!,
                 const Color(0xFF141222),
               ],
               begin: Alignment.topLeft,

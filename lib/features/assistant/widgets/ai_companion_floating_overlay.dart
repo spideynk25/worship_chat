@@ -12,15 +12,15 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_chat_components.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_chat_components.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 
-/// Shared state controller connecting [SakuraRouteObserver] and [RootGate]
-/// with [SakuraFloatingOverlay].
-class SakuraOverlayController {
-  SakuraOverlayController._();
+/// Shared state controller connecting [AiCompanionRouteObserver] and [RootGate]
+/// with [AiCompanionFloatingOverlay].
+class AiCompanionOverlayController {
+  AiCompanionOverlayController._();
 
-  static final SakuraOverlayController instance = SakuraOverlayController._();
+  static final AiCompanionOverlayController instance = AiCompanionOverlayController._();
 
   final ValueNotifier<bool> bootGateActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> hideForRoute = ValueNotifier<bool>(false);
@@ -98,10 +98,10 @@ class SakuraOverlayController {
   }
 }
 
-/// Tracks active [PageRoute]s so the floating Sakura avatar automatically hides
+/// Tracks active [PageRoute]s so the floating AI companion avatar automatically hides
 /// on splash, auth, status viewers, and the full-screen AI chat route, while
 /// providing real-time screen awareness on every other screen.
-class SakuraRouteObserver extends NavigatorObserver {
+class AiCompanionRouteObserver extends NavigatorObserver {
   final List<PageRoute<dynamic>> _pageStack = [];
 
   static const Set<String> _hiddenRouteNames = {
@@ -156,7 +156,7 @@ class SakuraRouteObserver extends NavigatorObserver {
 
   void _syncTopRoute() {
     if (_pageStack.isEmpty) {
-      SakuraOverlayController.instance.updateRouteState(
+      AiCompanionOverlayController.instance.updateRouteState(
         hide: false,
         screenHint: null,
       );
@@ -167,7 +167,7 @@ class SakuraRouteObserver extends NavigatorObserver {
     final name = top.settings.name?.trim() ?? '';
     final hide = _hiddenRouteNames.contains(name);
     final hint = _describeRoute(top, name);
-    SakuraOverlayController.instance.updateRouteState(
+    AiCompanionOverlayController.instance.updateRouteState(
       hide: hide,
       screenHint: hint,
     );
@@ -214,24 +214,24 @@ class SakuraRouteObserver extends NavigatorObserver {
   }
 }
 
-/// Global floating Sakura Haruno avatar + instant expandable quick-help sheet
+/// Global floating AI companion avatar + instant expandable quick-help sheet
 /// rendered above active app routes via `MaterialApp.builder`.
-class SakuraFloatingOverlay extends ConsumerStatefulWidget {
+class AiCompanionFloatingOverlay extends ConsumerStatefulWidget {
   final Widget child;
   final GlobalKey<NavigatorState>? navigatorKey;
 
-  const SakuraFloatingOverlay({
+  const AiCompanionFloatingOverlay({
     super.key,
     required this.child,
     this.navigatorKey,
   });
 
   @override
-  ConsumerState<SakuraFloatingOverlay> createState() =>
-      _SakuraFloatingOverlayState();
+  ConsumerState<AiCompanionFloatingOverlay> createState() =>
+      _AiCompanionFloatingOverlayState();
 }
 
-class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
+class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloatingOverlay>
     with WidgetsBindingObserver {
   static const double _avatarSize = 58.0;
   static const double _edgeMargin = 8.0;
@@ -252,9 +252,9 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SakuraOverlayController.instance.hideForRoute
+    AiCompanionOverlayController.instance.hideForRoute
         .addListener(_collapseIfHidden);
-    SakuraOverlayController.instance.aiScreenOpen
+    AiCompanionOverlayController.instance.aiScreenOpen
         .addListener(_collapseIfHidden);
     AiLiveTaskController.instance.activeTaskNotifier
         .addListener(_onLiveTaskChanged);
@@ -280,7 +280,7 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   }
 
   void _collapseIfHidden() {
-    final ctrl = SakuraOverlayController.instance;
+    final ctrl = AiCompanionOverlayController.instance;
     if ((ctrl.hideForRoute.value || ctrl.aiScreenOpen.value) &&
         _isExpanded &&
         mounted) {
@@ -318,9 +318,9 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    SakuraOverlayController.instance.hideForRoute
+    AiCompanionOverlayController.instance.hideForRoute
         .removeListener(_collapseIfHidden);
-    SakuraOverlayController.instance.aiScreenOpen
+    AiCompanionOverlayController.instance.aiScreenOpen
         .removeListener(_collapseIfHidden);
     AiLiveTaskController.instance.activeTaskNotifier
         .removeListener(_onLiveTaskChanged);
@@ -417,7 +417,7 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
       }
     });
 
-    final ctrl = SakuraOverlayController.instance;
+    final ctrl = AiCompanionOverlayController.instance;
     final liveCtrl = AiLiveTaskController.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -450,7 +450,7 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
               ),
             if (_isExpanded)
               Positioned.fill(
-                child: _SakuraPanelOverlayHost(
+                child: _AiCompanionPanelOverlayHost(
                   navigatorKey: widget.navigatorKey,
                   onMinimize: _minimizeQuickPanel,
                   onExpandFullScreen: _openFullScreenChat,
@@ -521,13 +521,13 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
     }
 
     final mood = (isSending || (liveTask != null && !liveTask.isCompleted && !liveTask.isError))
-        ? SakuraAvatarMood.thinking
+        ? AiCompanionAvatarMood.thinking
         : _hasUnreadReply || (liveTask?.isCompleted == true && !liveTask!.isError)
-            ? SakuraAvatarMood.excited
-            : SakuraAvatarMood.idle;
+            ? AiCompanionAvatarMood.excited
+            : AiCompanionAvatarMood.idle;
 
     final avatarButton = GestureDetector(
-      key: const Key('sakura_floating_avatar_button'),
+      key: const Key('ai_floating_avatar_button'),
       behavior: HitTestBehavior.opaque,
       onTap: _openQuickPanel,
       onPanStart: (_) {
@@ -590,7 +590,7 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              SakuraDigitalAvatar(
+              AiCompanionAvatar(
                 size: _avatarSize,
                 mood: mood,
                 character: profile.id,
@@ -650,6 +650,8 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
                       AiLiveTaskKind.wish => const Color(0xFFFF4081),
                       AiLiveTaskKind.galleryUpload => const Color(0xFF38BDF8),
                       AiLiveTaskKind.galleryDownload => const Color(0xFF4ADE80),
+                      AiLiveTaskKind.appUpdate => const Color(0xFF818CF8),
+                      AiLiveTaskKind.duplicateScan => const Color(0xFFF59E0B),
                       AiLiveTaskKind.mediaSend ||
                       AiLiveTaskKind.generic =>
                         profile.primaryColor,
@@ -668,6 +670,10 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
                         '🖤 ${profile.shortName} says • Uploading...',
                       AiLiveTaskKind.galleryDownload =>
                         '🖤 ${profile.shortName} says • Saving...',
+                      AiLiveTaskKind.appUpdate =>
+                        '🖤 ${profile.shortName} says • Updating...',
+                      AiLiveTaskKind.duplicateScan =>
+                        '🖤 ${profile.shortName} says • Scanning...',
                       AiLiveTaskKind.mediaSend =>
                         '🖤 ${profile.shortName} says • Sending...',
                       AiLiveTaskKind.generic =>
@@ -677,7 +683,7 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
 
       items.add(
         Positioned(
-          key: const Key('sakura_floating_chat_bubble'),
+          key: const Key('ai_floating_chat_bubble'),
           left: placement.left,
           right: placement.right,
           top: placement.top,
@@ -694,8 +700,8 @@ class _SakuraFloatingOverlayState extends ConsumerState<SakuraFloatingOverlay>
                 child: AiSpeechBubbleCard(
                   cardKey: Key(
                     isLiveTask
-                        ? 'sakura_floating_progress_bubble_${liveTask.taskId}'
-                        : 'sakura_floating_preview_bubble',
+                        ? 'ai_floating_progress_bubble_${liveTask.taskId}'
+                        : 'ai_floating_preview_bubble',
                   ),
                   profile: profile,
                   accentColor: effectiveAccent,
@@ -885,32 +891,32 @@ FloatingBubblePlacement computeFloatingBubblePlacement({
   );
 }
 
-/// Hosts [_SakuraExpandedAssistSheet] inside a dedicated [Overlay] so
+/// Hosts [_AiCompanionExpandedAssistSheet] inside a dedicated [Overlay] so
 /// [TextField] and [SelectableText] toolbars always have an [Overlay] ancestor.
-class _SakuraPanelOverlayHost extends StatefulWidget {
+class _AiCompanionPanelOverlayHost extends StatefulWidget {
   final GlobalKey<NavigatorState>? navigatorKey;
   final VoidCallback onMinimize;
   final VoidCallback onExpandFullScreen;
 
-  const _SakuraPanelOverlayHost({
+  const _AiCompanionPanelOverlayHost({
     required this.navigatorKey,
     required this.onMinimize,
     required this.onExpandFullScreen,
   });
 
   @override
-  State<_SakuraPanelOverlayHost> createState() =>
-      _SakuraPanelOverlayHostState();
+  State<_AiCompanionPanelOverlayHost> createState() =>
+      _AiCompanionPanelOverlayHostState();
 }
 
-class _SakuraPanelOverlayHostState extends State<_SakuraPanelOverlayHost> {
+class _AiCompanionPanelOverlayHostState extends State<_AiCompanionPanelOverlayHost> {
   late final OverlayEntry _entry;
 
   @override
   void initState() {
     super.initState();
     _entry = OverlayEntry(
-      builder: (_) => _SakuraExpandedAssistSheet(
+      builder: (_) => _AiCompanionExpandedAssistSheet(
         navigatorKey: widget.navigatorKey,
         onMinimize: () => widget.onMinimize(),
         onExpandFullScreen: () => widget.onExpandFullScreen(),
@@ -924,24 +930,24 @@ class _SakuraPanelOverlayHostState extends State<_SakuraPanelOverlayHost> {
   }
 }
 
-class _SakuraExpandedAssistSheet extends ConsumerStatefulWidget {
+class _AiCompanionExpandedAssistSheet extends ConsumerStatefulWidget {
   final GlobalKey<NavigatorState>? navigatorKey;
   final VoidCallback onMinimize;
   final VoidCallback onExpandFullScreen;
 
-  const _SakuraExpandedAssistSheet({
+  const _AiCompanionExpandedAssistSheet({
     required this.navigatorKey,
     required this.onMinimize,
     required this.onExpandFullScreen,
   });
 
   @override
-  ConsumerState<_SakuraExpandedAssistSheet> createState() =>
-      _SakuraExpandedAssistSheetState();
+  ConsumerState<_AiCompanionExpandedAssistSheet> createState() =>
+      _AiCompanionExpandedAssistSheetState();
 }
 
-class _SakuraExpandedAssistSheetState
-    extends ConsumerState<_SakuraExpandedAssistSheet> {
+class _AiCompanionExpandedAssistSheetState
+    extends ConsumerState<_AiCompanionExpandedAssistSheet> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
@@ -962,7 +968,7 @@ class _SakuraExpandedAssistSheetState
     await ref.read(aiAssistantProvider.notifier).sendMessage(
           text,
           activeScreenHint:
-              SakuraOverlayController.instance.activeScreenHint.value,
+              AiCompanionOverlayController.instance.activeScreenHint.value,
         );
     _scrollToBottom();
   }
@@ -1002,15 +1008,15 @@ class _SakuraExpandedAssistSheetState
     final navContext = widget.navigatorKey?.currentContext;
 
     return ValueListenableBuilder<String?>(
-      valueListenable: SakuraOverlayController.instance.activeScreenHint,
+      valueListenable: AiCompanionOverlayController.instance.activeScreenHint,
       builder: (context, screenHint, _) {
-        final prompts = sakuraPromptsForScreen(
+        final prompts = aiCompanionPromptsForScreen(
           screenHint,
           character: characterId,
         );
         final mood = state.isSending
-            ? SakuraAvatarMood.thinking
-            : SakuraAvatarMood.idle;
+            ? AiCompanionAvatarMood.thinking
+            : AiCompanionAvatarMood.idle;
 
         return Material(
           type: MaterialType.transparency,
@@ -1076,6 +1082,24 @@ class _SakuraExpandedAssistSheetState
                               isSending: state.isSending,
                               screenHint: screenHint,
                             ),
+                            if (panelHeight >= 310)
+                              AiCompanionSwitcherRow(
+                                activeCharacter: characterId,
+                                keyPrefix: 'ai_overlay_companion',
+                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                                backgroundColor: const Color(0xFF141122),
+                                borderColor: Colors.white.withValues(alpha: 0.06),
+                                avatarSize: 18,
+                                fontSize: 10.5,
+                                borderRadius: 10,
+                                itemPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 5,
+                                ),
+                                onSelect: (id) => ref
+                                    .read(aiAssistantSettingsProvider.notifier)
+                                    .setCharacter(id),
+                              ),
                             _buildContextChipsRow(prompts, profile),
                             Expanded(
                               child: state.messages.isEmpty
@@ -1083,7 +1107,7 @@ class _SakuraExpandedAssistSheetState
                                       profile: profile,
                                       screenHint: screenHint,
                                     )
-                                  : SakuraChatMessagesList(
+                                  : AiCompanionChatMessagesList(
                                       controller: _scrollController,
                                       messages: state.messages,
                                       isSending: state.isSending,
@@ -1103,7 +1127,7 @@ class _SakuraExpandedAssistSheetState
                                           widget.onMinimize(),
                                     ),
                             ),
-                            SakuraChatInputBar(
+                            AiCompanionChatInputBar(
                               controller: _inputController,
                               isSending: state.isSending,
                               hintText: 'Ask ${profile.shortName} right here...',
@@ -1127,7 +1151,7 @@ class _SakuraExpandedAssistSheetState
 
   Widget _buildPanelHeader({
     required AiCharacterProfile profile,
-    required SakuraAvatarMood mood,
+    required AiCompanionAvatarMood mood,
     required bool isSending,
     required String? screenHint,
   }) {
@@ -1149,7 +1173,7 @@ class _SakuraExpandedAssistSheetState
       ),
       child: Row(
         children: [
-          SakuraDigitalAvatar(
+          AiCompanionAvatar(
             size: 38,
             mood: mood,
             character: profile.id,
@@ -1308,9 +1332,9 @@ class _SakuraExpandedAssistSheetState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SakuraDigitalAvatar(
+            AiCompanionAvatar(
               size: 72,
-              mood: SakuraAvatarMood.idle,
+              mood: AiCompanionAvatarMood.idle,
               character: profile.id,
               showPetals: true,
             ),

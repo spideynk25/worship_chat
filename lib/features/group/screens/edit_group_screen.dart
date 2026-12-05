@@ -807,22 +807,13 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             // Date Picker Tile
             InkWell(
               onTap: () async {
-                final picked = await showDatePicker(
+                final picked = await showAiDatePicker(
                   context: context,
                   initialDate: birthdayDate ?? DateTime.now(),
                   firstDate: DateTime(1900),
                   lastDate: DateTime(2100),
-                  builder: (context, child) {
-                    return Theme(
-                      data: Theme.of(context).copyWith(
-                        colorScheme: ColorScheme.dark(
-                          primary: accentColor,
-                          surface: const Color(0xFF1E1830),
-                        ),
-                      ),
-                      child: child!,
-                    );
-                  },
+                  helpText: 'Select Birthday Date',
+                  accentColor: accentColor,
                 );
                 if (picked != null) {
                   setState(() {

@@ -13,6 +13,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
@@ -266,6 +267,9 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
     return base;
   }
 
+  static int _nextZipTaskId = 20300;
+  int? _activeZipTaskId;
+
   @override
   void initState() {
     super.initState();
@@ -273,7 +277,17 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
     if (widget.initialFolderPath != null &&
         widget.initialFolderPath!.trim().isNotEmpty) {
       _folderPath = widget.initialFolderPath!.trim();
-      _allFiles = _scanFolder(_folderPath!);
+      final decoded = _decodeZipEntriesIfDirectZip(_folderPath!);
+      if (decoded != null && decoded.entries.length > 12) {
+        _isLoading = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _unpackDirectZipAsync(decoded.zipFile, decoded.entries);
+          }
+        });
+      } else {
+        _allFiles = _scanFolder(_folderPath!);
+      }
       RecentFoldersService.addRecentFolder(_folderPath!).then((_) {
         _loadRecentFolders();
       });
@@ -325,6 +339,25 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
   }
 
   void _loadFolder(String folderPath) {
+    final decoded = _decodeZipEntriesIfDirectZip(folderPath);
+    if (decoded != null && decoded.entries.length > 12) {
+      setState(() {
+        _folderPath = folderPath;
+        _additionalFolderPaths.clear();
+        _shuffledFiles = null;
+        _isShuffled = false;
+        _isSelectionMode = false;
+        _selectedFilePaths.clear();
+        _allFiles = [];
+        _isLoading = true;
+      });
+      RecentFoldersService.addRecentFolder(folderPath).then((_) {
+        _loadRecentFolders();
+      });
+      _unpackDirectZipAsync(decoded.zipFile, decoded.entries);
+      return;
+    }
+
     setState(() {
       _folderPath = folderPath;
       _additionalFolderPaths.clear();
@@ -383,39 +416,189 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
     }
   }
 
-  static List<File> _extractZipImages(File zipFile) {
+  static List<ArchiveFile>? _decodeZipImageEntries(File zipFile) {
+    if (!zipFile.existsSync()) return null;
+    final bytes = zipFile.readAsBytesSync();
+    if (bytes.isEmpty) return null;
+    final archive = ZipDecoder().decodeBytes(bytes);
+    return archive
+        .where(
+          (f) =>
+              f.isFile &&
+              _imageExtensions.contains(p.extension(f.name).toLowerCase()),
+        )
+        .toList();
+  }
+
+  ({File zipFile, List<ArchiveFile> entries})? _decodeZipEntriesIfDirectZip(
+    String folderPath,
+  ) {
     try {
-      if (!zipFile.existsSync()) return [];
-      final bytes = zipFile.readAsBytesSync();
-      if (bytes.isEmpty) return [];
+      final cleanPath = resolveActualDirectoryPath(folderPath);
+      if (!cleanPath.toLowerCase().endsWith('.zip')) return null;
+      final zipFile = File(cleanPath);
+      final entries = _decodeZipImageEntries(zipFile);
+      if (entries == null) return null;
+      return (zipFile: zipFile, entries: entries);
+    } catch (_) {
+      return null;
+    }
+  }
 
-      final archive = ZipDecoder().decodeBytes(bytes);
-      final tempDir = Directory.systemTemp;
-      final safeZipName = p
-          .basenameWithoutExtension(zipFile.path)
-          .replaceAll(RegExp(r'[^\w-]'), '_');
-      final targetDir =
-          Directory('${tempDir.path}/worship_chat_zip_cache/$safeZipName');
-      if (!targetDir.existsSync()) {
-        targetDir.createSync(recursive: true);
-      }
+  static Directory _ensureZipCacheDir(File zipFile) {
+    final safeZipName = p
+        .basenameWithoutExtension(zipFile.path)
+        .replaceAll(RegExp(r'[^\w-]'), '_');
+    final targetDir = Directory(
+      '${Directory.systemTemp.path}/worship_chat_zip_cache/$safeZipName',
+    );
+    if (!targetDir.existsSync()) {
+      targetDir.createSync(recursive: true);
+    }
+    return targetDir;
+  }
 
+  static File _writeArchiveEntry(Directory targetDir, ArchiveFile entry) {
+    final safeFileName = p.basename(entry.name);
+    final outFile = File('${targetDir.path}/$safeFileName');
+    if (!outFile.existsSync() || outFile.lengthSync() != entry.size) {
+      outFile.writeAsBytesSync(entry.content as List<int>);
+    }
+    return outFile;
+  }
+
+  static void _emitZipProgress(
+    int taskId, {
+    required String zipLabel,
+    required int current,
+    required int total,
+    File? previewFile,
+  }) {
+    AiLiveTaskController.instance.startOrUpdate(
+      AiLiveTaskState(
+        taskId: taskId,
+        kind: AiLiveTaskKind.galleryDownload,
+        title: 'Unpacking ZIP Archive',
+        message: current == 0
+            ? 'Preparing $total photos from $zipLabel...'
+            : 'Extracting photo $current of $total...',
+        targetLabel: zipLabel,
+        currentItemLabel:
+            previewFile != null ? p.basename(previewFile.path) : '$current / $total photos',
+        progress: current,
+        maxProgress: total,
+        previewFile: previewFile,
+      ),
+    );
+  }
+
+  Future<void> _unpackDirectZipAsync(
+    File zipFile,
+    List<ArchiveFile> imageEntries,
+  ) async {
+    final taskId = _nextZipTaskId++;
+    _activeZipTaskId = taskId;
+    final zipLabel = p.basename(zipFile.path);
+    final total = imageEntries.length;
+
+    _emitZipProgress(taskId, zipLabel: zipLabel, current: 0, total: total);
+
+    try {
+      final targetDir = _ensureZipCacheDir(zipFile);
       final extracted = <File>[];
-      for (final file in archive) {
-        if (!file.isFile) continue;
-        final ext = p.extension(file.name).toLowerCase();
-        if (!_imageExtensions.contains(ext)) continue;
-
-        final safeFileName = p.basename(file.name);
-        final outFile = File('${targetDir.path}/$safeFileName');
-        if (!outFile.existsSync() || outFile.lengthSync() != file.size) {
-          outFile.writeAsBytesSync(file.content as List<int>);
+      for (int i = 0; i < total; i++) {
+        if (!mounted || _activeZipTaskId != taskId) {
+          AiLiveTaskController.instance.dismiss(taskId);
+          return;
         }
+        final outFile = _writeArchiveEntry(targetDir, imageEntries[i]);
         extracted.add(outFile);
+        _emitZipProgress(
+          taskId,
+          zipLabel: zipLabel,
+          current: i + 1,
+          total: total,
+          previewFile: outFile,
+        );
+
+        if ((i + 1) % 4 == 0 && i + 1 < total) {
+          await Future<void>.delayed(Duration.zero);
+        }
       }
+
+      extracted.sort(
+        (a, b) => p
+            .basename(a.path)
+            .toLowerCase()
+            .compareTo(p.basename(b.path).toLowerCase()),
+      );
+
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'Archive Unpacked',
+        message: 'Loaded ${extracted.length} photo(s) from $zipLabel.',
+        success: true,
+      );
+
+      if (mounted) {
+        setState(() {
+          _allFiles = extracted;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      log('Error unpacking zip file ${zipFile.path}: $e');
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'ZIP Unpack Failed',
+        message: 'Could not unpack $zipLabel: $e',
+        success: false,
+      );
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  static List<File> _extractZipImages(File zipFile) {
+    final taskId = _nextZipTaskId++;
+    final zipLabel = p.basename(zipFile.path);
+    try {
+      final imageEntries = _decodeZipImageEntries(zipFile);
+      if (imageEntries == null || imageEntries.isEmpty) return [];
+
+      final total = imageEntries.length;
+      _emitZipProgress(taskId, zipLabel: zipLabel, current: 0, total: total);
+
+      final targetDir = _ensureZipCacheDir(zipFile);
+      final extracted = <File>[];
+      for (int i = 0; i < total; i++) {
+        final outFile = _writeArchiveEntry(targetDir, imageEntries[i]);
+        extracted.add(outFile);
+        _emitZipProgress(
+          taskId,
+          zipLabel: zipLabel,
+          current: i + 1,
+          total: total,
+          previewFile: outFile,
+        );
+      }
+
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'Archive Unpacked',
+        message: 'Loaded ${extracted.length} photo(s) from $zipLabel.',
+        success: true,
+      );
       return extracted;
     } catch (e) {
       log('Error extracting zip file ${zipFile.path}: $e');
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'ZIP Unpack Failed',
+        message: 'Could not unpack $zipLabel.',
+        success: false,
+      );
       return [];
     }
   }

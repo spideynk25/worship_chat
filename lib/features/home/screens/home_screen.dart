@@ -22,7 +22,7 @@ import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -903,7 +903,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 icon: Icons.auto_awesome_rounded,
                 color: aiProfile.primaryColor,
                 title: aiProfile.name,
-                trailing: SakuraMiniAvatar(
+                trailing: AiCompanionMiniAvatar(
                   size: 20,
                   character: aiProfile.id,
                 ),

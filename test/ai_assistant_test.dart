@@ -15,8 +15,8 @@ import 'package:worship_chat/features/assistant/services/ai_action_parser.dart';
 import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
 import 'package:worship_chat/features/assistant/services/ai_assistant_service.dart';
 import 'package:worship_chat/features/assistant/services/ai_context_service.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
@@ -1061,7 +1061,7 @@ Checking details now.
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Sakura Haruno'), findsWidgets);
-      expect(find.byType(SakuraDigitalAvatar), findsWidgets);
+      expect(find.byType(AiCompanionAvatar), findsWidgets);
       expect(find.text('Daily briefing'), findsOneWidget);
       // Zero user-facing configuration UI
       expect(find.byIcon(Icons.tune_rounded), findsNothing);
@@ -1082,7 +1082,7 @@ Checking details now.
       expect(find.byKey(const Key('ai_typing_wave_indicator')), findsNothing);
       expect(find.text('Crafted wish ready!'), findsOneWidget);
       expect(find.text('Copy crafted wish'), findsOneWidget);
-      expect(find.byType(SakuraMiniAvatar), findsWidgets);
+      expect(find.byType(AiCompanionMiniAvatar), findsWidgets);
 
       await tester.ensureVisible(find.text('Confirm'));
       await tester.pump(const Duration(milliseconds: 50));
@@ -1098,7 +1098,7 @@ Checking details now.
         find.text('Queen Anupama\'s sanctuary and all your schedules are on my mind!'),
         findsOneWidget,
       );
-      await tester.tap(find.byType(SakuraDigitalAvatar).first);
+      await tester.tap(find.byType(AiCompanionAvatar).first);
       await tester.pump();
       expect(
         find.text(
@@ -1112,9 +1112,9 @@ Checking details now.
     });
 
     testWidgets(
-        'SakuraFloatingOverlay gives live quick chat over screens, expands to full screen, and toggles off in Settings',
+        'AiCompanionFloatingOverlay gives live quick chat over screens, expands to full screen, and toggles off in Settings',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
 
       String? capturedPrompt;
       final dio = Dio();
@@ -1147,13 +1147,13 @@ Checking details now.
           ],
           child: MaterialApp(
             navigatorKey: navKey,
-            navigatorObservers: [SakuraRouteObserver()],
+            navigatorObservers: [AiCompanionRouteObserver()],
             initialRoute: SettingsScreen.routeName,
             routes: {
               SettingsScreen.routeName: (_) => const SettingsScreen(),
               AiAssistantScreen.routeName: (_) => const AiAssistantScreen(),
             },
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               navigatorKey: navKey,
               child: child ?? const SizedBox.shrink(),
             ),
@@ -1165,7 +1165,7 @@ Checking details now.
 
       // Floating Sakura avatar is visible directly over the current screen.
       final floatingAvatar =
-          find.byKey(const Key('sakura_floating_avatar_button'));
+          find.byKey(const Key('ai_floating_avatar_button'));
       expect(floatingAvatar, findsOneWidget);
 
       // Tap floating avatar -> expands real-time quick panel without leaving Settings.
@@ -1222,7 +1222,7 @@ Checking details now.
       expect(floatingAvatar, findsOneWidget);
 
       // Toggle AI OFF in Settings -> floating avatar and full-chat link disappear.
-      final aiSwitch = find.byKey(const Key('sakura_ai_toggle_switch'));
+      final aiSwitch = find.byKey(const Key('ai_companion_toggle_switch'));
       await tester.ensureVisible(aiSwitch);
       await tester.tap(aiSwitch);
       await tester.pump();
@@ -1285,15 +1285,15 @@ Checking details now.
     });
 
     testWidgets(
-        'SakuraFloatingOverlay stays wherever dropped (no edge snapping) and restores position',
+        'AiCompanionFloatingOverlay stays wherever dropped (no edge snapping) and restores position',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
 
       Widget buildOverlayApp() {
         return ProviderScope(
           child: MaterialApp(
             home: const Scaffold(body: SizedBox.expand()),
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               child: child ?? const SizedBox.shrink(),
             ),
           ),
@@ -1305,7 +1305,7 @@ Checking details now.
       await tester.pump(const Duration(milliseconds: 150));
 
       final floatingAvatar =
-          find.byKey(const Key('sakura_floating_avatar_button'));
+          find.byKey(const Key('ai_floating_avatar_button'));
       final initialCenter = tester.getCenter(floatingAvatar);
 
       // Drag 250px left & 160px up into the interior of the viewport.
@@ -1332,19 +1332,19 @@ Checking details now.
     });
 
     testWidgets(
-        'SakuraOverlayController.setBootGateActive inside initState never throws markNeedsBuild during build',
+        'AiCompanionOverlayController.setBootGateActive inside initState never throws markNeedsBuild during build',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
 
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               child: child ?? const SizedBox.shrink(),
             ),
             home: _BootGateInitTestWidget(
               onInit: () {
-                SakuraOverlayController.instance.setBootGateActive(true);
+                AiCompanionOverlayController.instance.setBootGateActive(true);
               },
             ),
           ),
@@ -1355,18 +1355,18 @@ Checking details now.
     });
 
     testWidgets(
-        'SakuraFloatingOverlay hides when AiAssistantScreen opens via app generateRoute and restores on pop',
+        'AiCompanionFloatingOverlay hides when AiAssistantScreen opens via app generateRoute and restores on pop',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
       final navKey = GlobalKey<NavigatorState>();
 
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
             navigatorKey: navKey,
-            navigatorObservers: [SakuraRouteObserver()],
+            navigatorObservers: [AiCompanionRouteObserver()],
             onGenerateRoute: generateRoute,
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               navigatorKey: navKey,
               child: child ?? const SizedBox.shrink(),
             ),
@@ -1378,7 +1378,7 @@ Checking details now.
       await tester.pump(const Duration(milliseconds: 150));
 
       final floatingAvatar =
-          find.byKey(const Key('sakura_floating_avatar_button'));
+          find.byKey(const Key('ai_floating_avatar_button'));
       expect(floatingAvatar, findsOneWidget);
 
       navKey.currentState!.pushNamed(AiAssistantScreen.routeName);
@@ -1386,8 +1386,8 @@ Checking details now.
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(find.byType(AiAssistantScreen), findsOneWidget);
-      expect(SakuraOverlayController.instance.hideForRoute.value, isTrue);
-      expect(SakuraOverlayController.instance.aiScreenOpen.value, isTrue);
+      expect(AiCompanionOverlayController.instance.hideForRoute.value, isTrue);
+      expect(AiCompanionOverlayController.instance.aiScreenOpen.value, isTrue);
       expect(floatingAvatar, findsNothing);
 
       navKey.currentState!.pop();
@@ -1395,22 +1395,22 @@ Checking details now.
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(find.byType(AiAssistantScreen), findsNothing);
-      expect(SakuraOverlayController.instance.hideForRoute.value, isFalse);
-      expect(SakuraOverlayController.instance.aiScreenOpen.value, isFalse);
+      expect(AiCompanionOverlayController.instance.hideForRoute.value, isFalse);
+      expect(AiCompanionOverlayController.instance.aiScreenOpen.value, isFalse);
       expect(floatingAvatar, findsOneWidget);
     });
 
     testWidgets(
-        'SakuraFloatingOverlay hides when AiAssistantScreen opens via unnamed MaterialPageRoute without route observer',
+        'AiCompanionFloatingOverlay hides when AiAssistantScreen opens via unnamed MaterialPageRoute without route observer',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
       final navKey = GlobalKey<NavigatorState>();
 
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
             navigatorKey: navKey,
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               navigatorKey: navKey,
               child: child ?? const SizedBox.shrink(),
             ),
@@ -1422,7 +1422,7 @@ Checking details now.
       await tester.pump(const Duration(milliseconds: 150));
 
       final floatingAvatar =
-          find.byKey(const Key('sakura_floating_avatar_button'));
+          find.byKey(const Key('ai_floating_avatar_button'));
       expect(floatingAvatar, findsOneWidget);
 
       navKey.currentState!.push(
@@ -1445,7 +1445,7 @@ Checking details now.
     testWidgets(
         'AiAssistantScreen and floating quick chat open at bottom showing most recent messages first',
         (tester) async {
-      SakuraOverlayController.instance.resetForTests();
+      AiCompanionOverlayController.instance.resetForTests();
 
       final storedHistory = List.generate(
         25,
@@ -1492,7 +1492,7 @@ Checking details now.
         ProviderScope(
           child: MaterialApp(
             navigatorKey: navKey,
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               navigatorKey: navKey,
               child: child ?? const SizedBox.shrink(),
             ),
@@ -1503,7 +1503,7 @@ Checking details now.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
 
-      await tester.tap(find.byKey(const Key('sakura_floating_avatar_button')));
+      await tester.tap(find.byKey(const Key('ai_floating_avatar_button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 

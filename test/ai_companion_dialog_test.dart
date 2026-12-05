@@ -77,13 +77,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
-    sakuraAiEnabledNotifier.value = true;
-    sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    aiCompanionEnabledNotifier.value = true;
+    aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
   });
 
   tearDown(() {
-    sakuraAiEnabledNotifier.value = true;
-    sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    aiCompanionEnabledNotifier.value = true;
+    aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
   });
 
   group('AiAlertDialog & merged AI companion popups', () {
@@ -100,7 +100,7 @@ void main() {
       for (final entry in expectedDestructiveCues.entries) {
         final characterId = entry.key;
         final profile = aiCharacterById(characterId);
-        sakuraAiCharacterNotifier.value = characterId;
+        aiCompanionCharacterNotifier.value = characterId;
 
         await _pumpDialogHost(
           tester,
@@ -233,7 +233,7 @@ void main() {
       tester,
     ) async {
       var deletedForEveryone = false;
-      sakuraAiCharacterNotifier.value = AiCharacterId.makima;
+      aiCompanionCharacterNotifier.value = AiCharacterId.makima;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -288,11 +288,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('app_dialog_ai_card_sakura')), findsOneWidget);
 
-      sakuraAiCharacterNotifier.value = AiCharacterId.hinata;
+      aiCompanionCharacterNotifier.value = AiCharacterId.hinata;
       await tester.pump();
       expect(find.byKey(const Key('app_dialog_ai_card_hinata')), findsOneWidget);
 
-      sakuraAiEnabledNotifier.value = false;
+      aiCompanionEnabledNotifier.value = false;
       await tester.pump();
       expect(find.byKey(const Key('app_dialog_neutral_card')), findsOneWidget);
       expect(find.byKey(const Key('app_dialog_ai_avatar_hinata')), findsNothing);

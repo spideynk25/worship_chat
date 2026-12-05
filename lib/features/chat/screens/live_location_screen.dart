@@ -1310,11 +1310,11 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
           // ── Google Maps–Style Draggable Bottom Sheet ────────────────────
           DraggableScrollableSheet(
             controller: _sheetController,
-            initialChildSize: 0.27,
+            initialChildSize: 0.38,
             minChildSize: 0.16,
             maxChildSize: 0.84,
             snap: true,
-            snapSizes: const [0.24, 0.48, 0.84],
+            snapSizes: const [0.28, 0.48, 0.84],
             builder: (context, scrollController) => _buildDraggableBottomSheet(
               scrollController: scrollController,
               active: active,
@@ -2232,6 +2232,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
               accentColor: Color(0xFF4FC3F7),
               badgeIcon: Icons.location_on_rounded,
               cueHint: 'tracking live location',
+              showDragHandle: false,
             ),
           ),
           const SizedBox(height: 8),

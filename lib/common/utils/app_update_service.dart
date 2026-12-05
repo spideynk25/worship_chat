@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -17,6 +18,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/widgets/app_update_dialog.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 
 /// Metadata describing an available Android APK release stored in Firestore
 /// under `app_config/android_update`.
@@ -78,13 +80,14 @@ class AppUpdateInfo {
 
     return AppUpdateInfo(
       latestVersionCode: versionCode,
-      latestVersionName:
-          versionName.isNotEmpty ? versionName : 'v$versionCode',
+      latestVersionName: versionName.isNotEmpty ? versionName : 'v$versionCode',
       apkUrl: apkUrl,
       releaseNotes: rawNotes,
       forceUpdate: forceFlag,
       minSupportedVersionCode: minSupported,
-      sha256: (rawSha != null && rawSha.isNotEmpty) ? rawSha.toLowerCase() : null,
+      sha256: (rawSha != null && rawSha.isNotEmpty)
+          ? rawSha.toLowerCase()
+          : null,
       enabled: enabled,
     );
   }
@@ -141,8 +144,14 @@ class AppUpdateInfo {
     ).hasMatch(rawBody);
 
     final cleanedNotes = rawBody
-        .replaceAll(RegExp(r'sha256\s*:\s*[a-fA-F0-9]{64}', caseSensitive: false), '')
-        .replaceAll(RegExp(r'forceUpdate\s*:\s*(true|false)', caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'sha256\s*:\s*[a-fA-F0-9]{64}', caseSensitive: false),
+          '',
+        )
+        .replaceAll(
+          RegExp(r'forceUpdate\s*:\s*(true|false)', caseSensitive: false),
+          '',
+        )
         .replaceAll(RegExp(r'\[FORCE\]', caseSensitive: false), '')
         .split('\n')
         .map((line) => line.trimRight())
@@ -163,8 +172,12 @@ class AppUpdateInfo {
     );
   }
 
-  static ({String versionName, int versionCode}) _parseTagVersion(String rawTag) {
-    final cleaned = rawTag.replaceFirst(RegExp(r'^v', caseSensitive: false), '').trim();
+  static ({String versionName, int versionCode}) _parseTagVersion(
+    String rawTag,
+  ) {
+    final cleaned = rawTag
+        .replaceFirst(RegExp(r'^v', caseSensitive: false), '')
+        .trim();
     // Matches e.g. 1.0.1+2, 1.0.1-b2, 1.0.1-build.2, 1.0.1-build2
     final match = RegExp(
       r'^(\d+(?:\.\d+)*)(?:(?:\+|-b(?:uild)?\.?)(\d+))?',
@@ -194,10 +207,7 @@ class AppUpdateInfo {
   }
 
   /// Checks whether this remote release is newer than the installed build.
-  bool isNewerThan(
-    int currentVersionCode, {
-    String? currentVersionName,
-  }) {
+  bool isNewerThan(int currentVersionCode, {String? currentVersionName}) {
     if (latestVersionCode > currentVersionCode) {
       return true;
     }
@@ -223,8 +233,7 @@ class AppUpdateInfo {
 
     final partsA = parseParts(a);
     final partsB = parseParts(b);
-    final len =
-        partsA.length > partsB.length ? partsA.length : partsB.length;
+    final len = partsA.length > partsB.length ? partsA.length : partsB.length;
     for (int i = 0; i < len; i++) {
       final va = i < partsA.length ? partsA[i] : 0;
       final vb = i < partsB.length ? partsB[i] : 0;
@@ -300,16 +309,17 @@ class AppUpdateService {
     DateTime Function()? nowProvider,
     Dio? dio,
     this._isAndroidOverride,
-  })  : _nowProvider = nowProvider ?? DateTime.now,
-        _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 20),
-                receiveTimeout: const Duration(minutes: 5),
-                followRedirects: true,
-                maxRedirects: 5,
-              ),
-            );
+  }) : _nowProvider = nowProvider ?? DateTime.now,
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 20),
+               receiveTimeout: const Duration(minutes: 5),
+               followRedirects: true,
+               maxRedirects: 5,
+             ),
+           );
 
   static final AppUpdateService instance = AppUpdateService();
 
@@ -323,8 +333,9 @@ class AppUpdateService {
       'notified_update_version_name';
   static const String lastCheckMillisPrefKey = 'last_update_check_ms';
   static const Duration resumeCheckCooldown = Duration(hours: 2);
-  static const MethodChannel _deviceChannel =
-      MethodChannel('worship_chat/device');
+  static const MethodChannel _deviceChannel = MethodChannel(
+    'worship_chat/device',
+  );
 
   final RemoteUpdateFetcher? _remoteFetcher;
   final InstalledVersionReader? _versionReader;
@@ -365,7 +376,9 @@ class AppUpdateService {
     try {
       final info = await PackageInfo.fromPlatform();
       final code = int.tryParse(info.buildNumber.trim()) ?? 1;
-      final name = info.version.trim().isNotEmpty ? info.version.trim() : '1.0.0';
+      final name = info.version.trim().isNotEmpty
+          ? info.version.trim()
+          : '1.0.0';
       return InstalledAppVersion(versionName: name, versionCode: code);
     } catch (e) {
       log('AppUpdateService: PackageInfo fallback used ($e)');
@@ -406,9 +419,9 @@ class AppUpdateService {
     if (githubInfo == null) return firestoreInfo;
 
     return githubInfo.isNewerThan(
-      firestoreInfo.latestVersionCode,
-      currentVersionName: firestoreInfo.latestVersionName,
-    )
+          firestoreInfo.latestVersionCode,
+          currentVersionName: firestoreInfo.latestVersionName,
+        )
         ? githubInfo
         : firestoreInfo;
   }
@@ -449,25 +462,26 @@ class AppUpdateService {
       final lastCode = prefs.getInt(notifiedVersionCodePrefKey) ?? 0;
       final lastName = prefs.getString(notifiedVersionNamePrefKey) ?? '';
 
-      final alreadyNotified = lastCode > 0 &&
+      final alreadyNotified =
+          lastCode > 0 &&
           !info.isNewerThan(lastCode, currentVersionName: lastName);
       if (alreadyNotified) {
         return false;
       }
 
-      final sender = _notificationSender ??
+      final sender =
+          _notificationSender ??
           ({
             required String versionName,
             required int versionCode,
             String? releaseNotes,
             bool forceUpdate = false,
-          }) =>
-              FirebaseNotificationService.showAppUpdateNotification(
-                versionName: versionName,
-                versionCode: versionCode,
-                releaseNotes: releaseNotes,
-                forceUpdate: forceUpdate,
-              );
+          }) => FirebaseNotificationService.showAppUpdateNotification(
+            versionName: versionName,
+            versionCode: versionCode,
+            releaseNotes: releaseNotes,
+            forceUpdate: forceUpdate,
+          );
 
       await sender(
         versionName: info.latestVersionName,
@@ -488,7 +502,8 @@ class AppUpdateService {
   Future<void> _cancelUpdateNotification() async {
     if (!AppCapabilities.current.notificationsEnabled) return;
     try {
-      final canceller = _notificationCanceller ??
+      final canceller =
+          _notificationCanceller ??
           FirebaseNotificationService.cancelAppUpdateNotification;
       await canceller();
     } catch (_) {}
@@ -526,8 +541,9 @@ class AppUpdateService {
   Future<bool> consumePendingNativeUpdateLaunch() async {
     if (!_isAndroid) return false;
     try {
-      return await _deviceChannel
-              .invokeMethod<bool>('consumePendingUpdateLaunch') ??
+      return await _deviceChannel.invokeMethod<bool>(
+            'consumePendingUpdateLaunch',
+          ) ??
           false;
     } on MissingPluginException {
       return false;
@@ -717,7 +733,8 @@ class AppUpdateService {
         AppSnackBar.info(
           context,
           'No release published yet on GitHub Releases ($githubRepo) or Firestore.',
-          title: 'v${outcome.installed.versionName}+${outcome.installed.versionCode}',
+          title:
+              'v${outcome.installed.versionName}+${outcome.installed.versionCode}',
         );
         break;
       case UpdateCheckStatus.unsupportedPlatform:
@@ -791,13 +808,18 @@ class AppUpdateService {
     );
   }
 
+  static int _nextDownloadTaskId = 20100;
+
   /// Downloads the APK atomically to a `.part` temp file, optionally verifies
   /// its SHA-256 checksum via streaming digest, and renames it to `.apk`.
   Future<File> downloadApk(
     AppUpdateInfo info, {
     CancelToken? cancelToken,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    int? liveTaskId,
   }) async {
+    final taskId = liveTaskId ?? _nextDownloadTaskId++;
+    final versionLabel = 'v${info.latestVersionName}';
     final targetFile = await resolveTargetApkFile(info);
 
     // Clean up older cached APKs or stray .part files so storage doesn't grow
@@ -808,6 +830,26 @@ class AppUpdateService {
       final len = await targetFile.length();
       if (len > 0 && await verifySha256IfProvided(targetFile, info.sha256)) {
         onProgress?.call(len, len);
+        AiLiveTaskController.instance.startOrUpdate(
+          AiLiveTaskState(
+            taskId: taskId,
+            kind: AiLiveTaskKind.appUpdate,
+            title: 'Updating Worship Chat',
+            message: 'Verified $versionLabel APK',
+            targetLabel: versionLabel,
+            currentItemLabel: 'Cached APK',
+            progress: 100,
+            maxProgress: 100,
+            bytesSent: len,
+            totalBytes: len,
+          ),
+        );
+        AiLiveTaskController.instance.complete(
+          taskId,
+          title: 'Update Ready',
+          message: '$versionLabel is ready to install!',
+          success: true,
+        );
         return targetFile;
       }
       await targetFile.delete();
@@ -818,6 +860,20 @@ class AppUpdateService {
       await partFile.delete();
     }
 
+    AiLiveTaskController.instance.startOrUpdate(
+      AiLiveTaskState(
+        taskId: taskId,
+        kind: AiLiveTaskKind.appUpdate,
+        title: 'Downloading Update',
+        message: 'Preparing $versionLabel APK download...',
+        targetLabel: versionLabel,
+        currentItemLabel: 'Worship Chat APK',
+      ),
+    );
+
+    var lastReportedPercent = -1;
+    var lastReportedBytes = 0;
+
     try {
       await _dio.download(
         info.apkUrl,
@@ -826,12 +882,51 @@ class AppUpdateService {
         deleteOnError: true,
         onReceiveProgress: (received, total) {
           onProgress?.call(received, total);
+          final pct = total > 0
+              ? ((received * 100) ~/ total).clamp(0, 100)
+              : -1;
+          final bytesDelta = received - lastReportedBytes;
+          final reachedEnd = total > 0 && received >= total;
+          if (pct != lastReportedPercent || bytesDelta >= 65536 || reachedEnd) {
+            lastReportedPercent = pct;
+            lastReportedBytes = received;
+            AiLiveTaskController.instance.startOrUpdate(
+              AiLiveTaskState(
+                taskId: taskId,
+                kind: AiLiveTaskKind.appUpdate,
+                title: 'Downloading Update',
+                message: 'Downloading $versionLabel...',
+                targetLabel: versionLabel,
+                currentItemLabel: 'Worship Chat APK',
+                progress: pct >= 0 ? pct : null,
+                maxProgress: pct >= 0 ? 100 : null,
+                bytesSent: received,
+                totalBytes: total > 0 ? total : null,
+              ),
+            );
+          }
         },
       );
 
       if (!await partFile.exists() || await partFile.length() == 0) {
         throw const FileSystemException('Downloaded APK file is empty.');
       }
+
+      final partBytes = await partFile.length();
+      AiLiveTaskController.instance.startOrUpdate(
+        AiLiveTaskState(
+          taskId: taskId,
+          kind: AiLiveTaskKind.appUpdate,
+          title: 'Verifying Update',
+          message: 'Verifying $versionLabel security checksum...',
+          targetLabel: versionLabel,
+          currentItemLabel: 'SHA-256 checksum',
+          progress: 99,
+          maxProgress: 100,
+          bytesSent: partBytes,
+          totalBytes: partBytes,
+        ),
+      );
 
       final valid = await verifySha256IfProvided(partFile, info.sha256);
       if (!valid) {
@@ -844,8 +939,27 @@ class AppUpdateService {
       if (await targetFile.exists()) {
         await targetFile.delete();
       }
-      return await partFile.rename(targetFile.path);
-    } catch (_) {
+      final savedApk = await partFile.rename(targetFile.path);
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'Update Ready',
+        message: '$versionLabel downloaded and verified!',
+        success: true,
+      );
+      return savedApk;
+    } catch (e) {
+      if (e is DioException && CancelToken.isCancel(e)) {
+        AiLiveTaskController.instance.dismiss(taskId);
+      } else {
+        AiLiveTaskController.instance.complete(
+          taskId,
+          title: 'Update Failed',
+          message: e is DioException
+              ? (e.message ?? 'Download failed. Please try again.')
+              : e.toString().replaceFirst('Exception: ', ''),
+          success: false,
+        );
+      }
       if (await partFile.exists()) {
         try {
           await partFile.delete();
@@ -907,8 +1021,7 @@ class AppUpdateService {
         return const ApkInstallResult(
           launched: false,
           needsPermission: true,
-          message:
-              'Please allow "Install unknown apps" for Worship Chat in Settings, then tap Install Now.',
+          message: 'Please allow "Install unknown apps" for Worship Chat in Settings, then tap Install Now.',
         );
       }
 
@@ -926,10 +1039,7 @@ class AppUpdateService {
             : 'Could not launch package installer.',
       );
     } catch (e) {
-      return ApkInstallResult(
-        launched: false,
-        message: 'Install failed: $e',
-      );
+      return ApkInstallResult(launched: false, message: 'Install failed: $e');
     }
   }
 }

@@ -198,22 +198,12 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                   ),
                   trailing: const Icon(Icons.calendar_today, color: tabColor),
                   onTap: () async {
-                    final picked = await showDatePicker(
+                    final picked = await showAiDatePicker(
                       context: context,
                       initialDate: selectedDate,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2035),
-                      builder: (context, child) => Theme(
-                        data: Theme.of(context).copyWith(
-                          colorScheme: const ColorScheme.dark(
-                            primary: tabColor,
-                            onPrimary: Colors.white,
-                            surface: Colors.grey,
-                            onSurface: Colors.white,
-                          ),
-                        ),
-                        child: child!,
-                      ),
+                      helpText: 'Select Event Date',
                     );
                     if (picked != null) {
                       setDialogState(() => selectedDate = picked);
@@ -232,9 +222,10 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                   ),
                   trailing: const Icon(Icons.access_time, color: tabColor),
                   onTap: () async {
-                    final picked = await showTimePicker(
+                    final picked = await showAiTimePicker(
                       context: context,
                       initialTime: selectedTime,
+                      helpText: 'Select Event Time',
                     );
                     if (picked != null) {
                       setDialogState(() => selectedTime = picked);

@@ -8,7 +8,7 @@ import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -130,7 +130,7 @@ class SettingsScreen extends StatelessWidget {
                 // ── Section 2.5: Personal AI Assistant ───────────────────────
                 _buildSectionTitle('PERSONAL AI ASSISTANT'),
                 const SizedBox(height: 10),
-                const _SakuraAiSettingsCard(),
+                const _AiCompanionSettingsCard(),
 
                 const SizedBox(height: 24),
 
@@ -548,8 +548,8 @@ class _CheckForUpdatesRowState extends State<_CheckForUpdatesRow> {
   }
 }
 
-class _SakuraAiSettingsCard extends StatelessWidget {
-  const _SakuraAiSettingsCard();
+class _AiCompanionSettingsCard extends StatelessWidget {
+  const _AiCompanionSettingsCard();
 
   @override
   Widget build(BuildContext context) {
@@ -578,15 +578,15 @@ class _SakuraAiSettingsCard extends StatelessWidget {
     }
 
     return ValueListenableBuilder<bool>(
-      valueListenable: sakuraAiEnabledNotifier,
+      valueListenable: aiCompanionEnabledNotifier,
       builder: (context, enabled, _) => ValueListenableBuilder<AiCharacterId>(
-        valueListenable: sakuraAiCharacterNotifier,
+        valueListenable: aiCompanionCharacterNotifier,
         builder: (context, character, _) => _buildCard(
           context: context,
           enabled: enabled,
           character: character,
-          onToggle: (next) => sakuraAiEnabledNotifier.value = next,
-          onSelectCharacter: (next) => sakuraAiCharacterNotifier.value = next,
+          onToggle: (next) => aiCompanionEnabledNotifier.value = next,
+          onSelectCharacter: (next) => aiCompanionCharacterNotifier.value = next,
         ),
       ),
     );
@@ -611,7 +611,7 @@ class _SakuraAiSettingsCard extends StatelessWidget {
         showArrow: false,
         onTap: () => onToggle(!enabled),
         trailing: Switch.adaptive(
-          key: const Key('sakura_ai_toggle_switch'),
+          key: const Key('ai_companion_toggle_switch'),
           value: enabled,
           activeThumbColor: Colors.white,
           activeTrackColor: profile.primaryColor,
@@ -653,28 +653,31 @@ class _SakuraAiSettingsCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 for (int row = 0; row < kAiCharacters.length; row += 2) ...[
                   if (row > 0) const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildCharacterOption(
-                          profile: kAiCharacters[row],
-                          selected: kAiCharacters[row].id == character,
-                          onTap: () => onSelectCharacter(kAiCharacters[row].id),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _buildCharacterOption(
+                            profile: kAiCharacters[row],
+                            selected: kAiCharacters[row].id == character,
+                            onTap: () => onSelectCharacter(kAiCharacters[row].id),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: row + 1 < kAiCharacters.length
-                            ? _buildCharacterOption(
-                                profile: kAiCharacters[row + 1],
-                                selected: kAiCharacters[row + 1].id == character,
-                                onTap: () => onSelectCharacter(
-                                  kAiCharacters[row + 1].id,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: row + 1 < kAiCharacters.length
+                              ? _buildCharacterOption(
+                                  profile: kAiCharacters[row + 1],
+                                  selected: kAiCharacters[row + 1].id == character,
+                                  onTap: () => onSelectCharacter(
+                                    kAiCharacters[row + 1].id,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
             ],
@@ -692,7 +695,7 @@ class _SakuraAiSettingsCard extends StatelessWidget {
           iconColor: profile.softColor,
           title: 'Open Full Chat with ${profile.shortName}',
           subtitle: 'Craft wishes, get briefings, manage tasks & events',
-          trailing: SakuraMiniAvatar(size: 24, character: profile.id),
+          trailing: AiCompanionMiniAvatar(size: 24, character: profile.id),
           onTap: () => Navigator.pushNamed(context, AiAssistantScreen.routeName),
         ),
       ],
@@ -710,6 +713,7 @@ class _SakuraAiSettingsCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
+        constraints: const BoxConstraints(minHeight: 64),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
           color: selected
@@ -728,7 +732,7 @@ class _SakuraAiSettingsCard extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                SakuraMiniAvatar(size: 36, character: profile.id),
+                AiCompanionMiniAvatar(size: 36, character: profile.id),
                 if (selected)
                   Positioned(
                     right: -2,

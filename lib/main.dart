@@ -17,7 +17,7 @@ import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/auth/screens/login_screen.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/group/services/roleplay_service.dart';
 import 'package:worship_chat/features/landing/screens/landing_screen.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
@@ -361,9 +361,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       navigatorKey: navigatorKey,
       navigatorObservers: [
         DiagnosticsNavigatorObserver(),
-        SakuraRouteObserver(),
+        AiCompanionRouteObserver(),
       ],
-      builder: (context, child) => SakuraFloatingOverlay(
+      builder: (context, child) => AiCompanionFloatingOverlay(
         navigatorKey: navigatorKey,
         child: child ?? const SizedBox.shrink(),
       ),
@@ -397,7 +397,7 @@ class _RootGateState extends State<RootGate> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_hasNavigated) {
-        SakuraOverlayController.instance.setBootGateActive(true);
+        AiCompanionOverlayController.instance.setBootGateActive(true);
       }
     });
     // Safety watchdog: Guarantees the splash screen NEVER hangs or freezes.
@@ -415,7 +415,7 @@ class _RootGateState extends State<RootGate> {
   @override
   void dispose() {
     _watchdogTimer?.cancel();
-    SakuraOverlayController.instance.setBootGateActive(false);
+    AiCompanionOverlayController.instance.setBootGateActive(false);
     super.dispose();
   }
 
@@ -443,7 +443,7 @@ class _RootGateState extends State<RootGate> {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _watchdogTimer?.cancel();
-    SakuraOverlayController.instance.setBootGateActive(false);
+    AiCompanionOverlayController.instance.setBootGateActive(false);
     FirebaseNotificationService.isAppReady = true;
     unawaited(
       DiagnosticsService.instance.recordStartupDuration(

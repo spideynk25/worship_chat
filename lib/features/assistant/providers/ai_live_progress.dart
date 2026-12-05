@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 enum AiLiveTaskKind {
   galleryUpload,
   galleryDownload,
+  appUpdate,
+  duplicateScan,
   wish,
   mediaSend,
   generic,
@@ -120,6 +122,10 @@ AiLiveTaskKind inferAiLiveTaskKind(String title, {AiLiveTaskKind? explicit}) {
   if (explicit != null) return explicit;
   final lower = title.toLowerCase();
   if (lower.contains('wish')) return AiLiveTaskKind.wish;
+  if (lower.contains('update') || lower.contains('apk')) {
+    return AiLiveTaskKind.appUpdate;
+  }
+  if (lower.contains('duplicate')) return AiLiveTaskKind.duplicateScan;
   if (lower.contains('upload') && lower.contains('gallery')) {
     return AiLiveTaskKind.galleryUpload;
   }
@@ -145,9 +151,10 @@ class AiLiveTaskController {
       ValueNotifier<AiLiveTaskState?>(null);
 
   /// Tracks how many bottom [SnackBar] instances are currently mounted so
-  /// [SakuraFloatingOverlay] can glide upward and avoid overlapping bottom toasts.
-  final ValueNotifier<bool> bottomSnackBarVisibleNotifier =
-      ValueNotifier<bool>(false);
+  /// [AiCompanionFloatingOverlay] can glide upward and avoid overlapping bottom toasts.
+  final ValueNotifier<bool> bottomSnackBarVisibleNotifier = ValueNotifier<bool>(
+    false,
+  );
 
   int _bottomSnackBarCount = 0;
   String? _pendingTargetLabel;
@@ -156,8 +163,7 @@ class AiLiveTaskController {
   /// task started without altering repository/controller signatures.
   void setNextTaskTarget(String? targetLabel) {
     final trimmed = targetLabel?.trim();
-    _pendingTargetLabel =
-        (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    _pendingTargetLabel = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
   String? consumePendingTargetLabel() {

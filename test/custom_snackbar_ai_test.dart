@@ -9,7 +9,7 @@ import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 
 class _FakeAiSettingsNotifier extends AiAssistantSettingsNotifier {
   final AiAssistantSettings initial;
@@ -77,19 +77,19 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
-    sakuraAiEnabledNotifier.value = true;
-    sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    aiCompanionEnabledNotifier.value = true;
+    aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
     BackgroundTaskService.instance.resetForTests();
     AiLiveTaskController.instance.resetForTests();
-    SakuraOverlayController.instance.resetForTests();
+    AiCompanionOverlayController.instance.resetForTests();
   });
 
   tearDown(() {
-    sakuraAiEnabledNotifier.value = true;
-    sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    aiCompanionEnabledNotifier.value = true;
+    aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
     BackgroundTaskService.instance.resetForTests();
     AiLiveTaskController.instance.resetForTests();
-    SakuraOverlayController.instance.resetForTests();
+    AiCompanionOverlayController.instance.resetForTests();
   });
 
   group('AppSnackBar AI companion voice & avatar', () {
@@ -108,7 +108,7 @@ void main() {
         final expectedHeader = entry.value;
         final profile = aiCharacterById(characterId);
 
-        sakuraAiCharacterNotifier.value = characterId;
+        aiCompanionCharacterNotifier.value = characterId;
         await _pumpSnackBarHarness(tester);
 
         await tester.tap(find.text('Trigger'));
@@ -153,12 +153,12 @@ void main() {
       expect(find.byKey(const Key('app_snackbar_ai_card_sakura')), findsOneWidget);
       expect(find.text('🖤 Sakura says • All set!'), findsOneWidget);
 
-      sakuraAiCharacterNotifier.value = AiCharacterId.hinata;
+      aiCompanionCharacterNotifier.value = AiCharacterId.hinata;
       await tester.pump();
       expect(find.byKey(const Key('app_snackbar_ai_card_hinata')), findsOneWidget);
       expect(find.text('🖤 Hinata says • All done for you...'), findsOneWidget);
 
-      sakuraAiEnabledNotifier.value = false;
+      aiCompanionEnabledNotifier.value = false;
       await tester.pump();
       expect(find.byKey(const Key('app_snackbar_neutral_card')), findsOneWidget);
       expect(find.text('Task copied'), findsOneWidget);
@@ -208,7 +208,7 @@ void main() {
     testWidgets('preserves explicit title, action callback, showSnackBar utility, and tight 320px width', (
       tester,
     ) async {
-      sakuraAiCharacterNotifier.value = AiCharacterId.nami;
+      aiCompanionCharacterNotifier.value = AiCharacterId.nami;
       var actionPressed = false;
 
       await _pumpSnackBarHarness(
@@ -248,7 +248,7 @@ void main() {
     testWidgets('renders realistic speech bubble and live gallery/wish progression inside AppSnackBar', (
       tester,
     ) async {
-      sakuraAiCharacterNotifier.value = AiCharacterId.nami;
+      aiCompanionCharacterNotifier.value = AiCharacterId.nami;
 
       await _pumpSnackBarHarness(
         tester,
@@ -319,7 +319,7 @@ void main() {
     });
   });
 
-  group('SakuraFloatingOverlay near-profile bubble & overflow protection', () {
+  group('AiCompanionFloatingOverlay near-profile bubble & overflow protection', () {
     test('computeFloatingBubblePlacement stays strictly inside safe bounds across every quadrant and keyboard state', () {
       const screen = Size(320, 568);
       const safePad = EdgeInsets.only(top: 24, bottom: 16);
@@ -436,7 +436,7 @@ void main() {
               ),
             ],
             child: MaterialApp(
-              builder: (context, child) => SakuraFloatingOverlay(
+              builder: (context, child) => AiCompanionFloatingOverlay(
                 child: child ?? const SizedBox.shrink(),
               ),
               home: const Scaffold(
@@ -449,7 +449,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 220));
 
         expect(tester.takeException(), isNull, reason: pos.label);
-        final bubbleFinder = find.byKey(const Key('sakura_floating_chat_bubble'));
+        final bubbleFinder = find.byKey(const Key('ai_floating_chat_bubble'));
         expect(bubbleFinder, findsOneWidget, reason: pos.label);
 
         final bubbleRect = tester.getRect(bubbleFinder);
@@ -490,7 +490,7 @@ void main() {
             ),
           ],
           child: MaterialApp(
-            builder: (context, child) => SakuraFloatingOverlay(
+            builder: (context, child) => AiCompanionFloatingOverlay(
               child: child ?? const SizedBox.shrink(),
             ),
             home: Scaffold(
@@ -509,7 +509,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 220));
 
-      final avatarFinder = find.byKey(const Key('sakura_floating_avatar_button'));
+      final avatarFinder = find.byKey(const Key('ai_floating_avatar_button'));
       final beforeCenterY = tester.getCenter(avatarFinder).dy;
 
       await tester.tap(find.text('Show Toast'));
@@ -525,5 +525,106 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
+
+    testWidgets(
+      'renders APK update and duplicate scan live progress inside floating companion speech bubble',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 0.85}),
+        });
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.sakura,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const Scaffold(
+                body: Center(child: Text('Update Host')),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+
+        // 1. APK update download live progress
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
+            taskId: 801,
+            kind: AiLiveTaskKind.appUpdate,
+            title: 'Downloading Update',
+            message: 'Downloading v1.0.13...',
+            progress: 50,
+            maxProgress: 100,
+            currentItemLabel: 'Worship Chat APK',
+            targetLabel: 'v1.0.13',
+            bytesSent: 5242880,
+            totalBytes: 10485760,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('ai_floating_progress_bubble_801')), findsOneWidget);
+        expect(find.text('🖤 Sakura says • Updating...'), findsOneWidget);
+        expect(find.text('Downloading Update'), findsOneWidget);
+        expect(find.text('5.0 / 10.0 MB'), findsOneWidget);
+        expect(find.text('50%'), findsOneWidget);
+
+        // 2. Duplicate scan live progress
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
+            taskId: 802,
+            kind: AiLiveTaskKind.duplicateScan,
+            title: 'Scanning Duplicates',
+            message: 'Comparing 40 gallery photos...',
+            progress: 20,
+            maxProgress: 40,
+            currentItemLabel: '3 groups found',
+            targetLabel: 'All Galleries',
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('ai_floating_progress_bubble_802')), findsOneWidget);
+        expect(find.text('🖤 Sakura says • Scanning...'), findsOneWidget);
+        expect(find.text('Scanning Duplicates'), findsOneWidget);
+        expect(find.text('50%'), findsOneWidget);
+
+        AiLiveTaskController.instance.complete(
+          802,
+          title: 'Duplicate Scan Complete',
+          message: 'Found 3 duplicate groups.',
+          success: true,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('🖤 Sakura says • All set!'), findsOneWidget);
+        expect(find.text('100%'), findsOneWidget);
+
+        // Advance past linger auto-dismiss timer so test tears down cleanly
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

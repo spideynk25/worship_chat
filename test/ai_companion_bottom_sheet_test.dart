@@ -68,8 +68,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
-    sakuraAiEnabledNotifier.value = true;
-    sakuraAiCharacterNotifier.value = AiCharacterId.sakura;
+    aiCompanionEnabledNotifier.value = true;
+    aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
   });
 
   group('AiCompanionBottomSheet & showAiModalBottomSheet', () {
@@ -77,7 +77,7 @@ void main() {
       testWidgets(
         'renders ${character.name} companion avatar, Queen Fuck Toy badge, and speech cue cleanly',
         (tester) async {
-          sakuraAiCharacterNotifier.value = character;
+          aiCompanionCharacterNotifier.value = character;
           final profile = aiCharacterById(character);
 
           await _pumpSheetHost(
@@ -135,8 +135,8 @@ void main() {
     testWidgets(
       'falls back cleanly to neutral dark sheet when AI is disabled and updates live when toggled',
       (tester) async {
-        sakuraAiEnabledNotifier.value = false;
-        sakuraAiCharacterNotifier.value = AiCharacterId.nami;
+        aiCompanionEnabledNotifier.value = false;
+        aiCompanionCharacterNotifier.value = AiCharacterId.nami;
 
         await _pumpSheetHost(
           tester,
@@ -163,7 +163,7 @@ void main() {
         expect(find.text('Share Options Body'), findsOneWidget);
 
         // Live-toggle AI on -> switches immediately to Nami's companion sheet.
-        sakuraAiEnabledNotifier.value = true;
+        aiCompanionEnabledNotifier.value = true;
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -229,7 +229,7 @@ void main() {
     testWidgets(
       'works seamlessly inside DraggableScrollableSheet with AiCompanionBottomSheetHeader',
       (tester) async {
-        sakuraAiCharacterNotifier.value = AiCharacterId.hinata;
+        aiCompanionCharacterNotifier.value = AiCharacterId.hinata;
 
         await _pumpSheetHost(
           tester,

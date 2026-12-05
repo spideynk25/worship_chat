@@ -3,12 +3,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 
-const String kSakuraAvatarAsset = 'assets/images/sakura_avatar.jpg';
-const Color kSakuraBlossomPink = Color(0xFFFF6B9D);
-const Color kSakuraSoftPink = Color(0xFFFFB7C5);
-const Color kSakuraChakraMint = Color(0xFF4ADE80);
+const String kDefaultCompanionAvatarAsset = 'assets/images/sakura_avatar.jpg';
+const Color kCompanionPrimaryPink = Color(0xFFFF6B9D);
+const Color kCompanionSoftPink = Color(0xFFFFB7C5);
+const Color kCompanionMintGreen = Color(0xFF4ADE80);
 
-enum SakuraAvatarMood {
+enum AiCompanionAvatarMood {
   idle,
   thinking,
   excited,
@@ -17,18 +17,18 @@ enum SakuraAvatarMood {
 /// Animated digital avatar portrait for the selected Queen's Fuck Toy AI companion
 /// (Sakura Haruno, Hinata Hyuga, Nami, or Makima) with companion-themed
 /// ambient aura particles and thinking rings.
-class SakuraDigitalAvatar extends StatefulWidget {
+class AiCompanionAvatar extends StatefulWidget {
   final double size;
-  final SakuraAvatarMood mood;
+  final AiCompanionAvatarMood mood;
   final AiCharacterId character;
   final bool showPetals;
   final bool enableAnimation;
   final VoidCallback? onTap;
 
-  const SakuraDigitalAvatar({
+  const AiCompanionAvatar({
     super.key,
     this.size = 96,
-    this.mood = SakuraAvatarMood.idle,
+    this.mood = AiCompanionAvatarMood.idle,
     this.character = AiCharacterId.sakura,
     this.showPetals = true,
     this.enableAnimation = true,
@@ -36,10 +36,10 @@ class SakuraDigitalAvatar extends StatefulWidget {
   });
 
   @override
-  State<SakuraDigitalAvatar> createState() => _SakuraDigitalAvatarState();
+  State<AiCompanionAvatar> createState() => _AiCompanionAvatarState();
 }
 
-class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
+class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -56,7 +56,7 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
   }
 
   @override
-  void didUpdateWidget(covariant SakuraDigitalAvatar oldWidget) {
+  void didUpdateWidget(covariant AiCompanionAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mood != widget.mood) {
       _controller.duration = _durationForMood(widget.mood);
@@ -73,13 +73,13 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
     }
   }
 
-  Duration _durationForMood(SakuraAvatarMood mood) {
+  Duration _durationForMood(AiCompanionAvatarMood mood) {
     switch (mood) {
-      case SakuraAvatarMood.thinking:
+      case AiCompanionAvatarMood.thinking:
         return const Duration(milliseconds: 2200);
-      case SakuraAvatarMood.excited:
+      case AiCompanionAvatarMood.excited:
         return const Duration(milliseconds: 2800);
-      case SakuraAvatarMood.idle:
+      case AiCompanionAvatarMood.idle:
         return const Duration(milliseconds: 5200);
     }
   }
@@ -91,15 +91,15 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
   }
 
   Color _ringColorForMood(
-    SakuraAvatarMood mood,
+    AiCompanionAvatarMood mood,
     AiCharacterProfile profile,
   ) {
     switch (mood) {
-      case SakuraAvatarMood.thinking:
+      case AiCompanionAvatarMood.thinking:
         return profile.thinkingColor;
-      case SakuraAvatarMood.excited:
+      case AiCompanionAvatarMood.excited:
         return const Color(0xFFFFD700);
-      case SakuraAvatarMood.idle:
+      case AiCompanionAvatarMood.idle:
         return profile.primaryColor;
     }
   }
@@ -118,7 +118,7 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
         final breath = math.sin(t * math.pi * 2);
         final floatDy = widget.size >= 60 ? breath * 2.2 : 0.0;
         final haloAlpha =
-            widget.mood == SakuraAvatarMood.thinking ? 0.42 : 0.24;
+            widget.mood == AiCompanionAvatarMood.thinking ? 0.42 : 0.24;
 
         return RepaintBoundary(
           child: SizedBox(
@@ -128,15 +128,16 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              if (widget.showPetals || widget.mood == SakuraAvatarMood.thinking)
+              if (widget.showPetals ||
+                  widget.mood == AiCompanionAvatarMood.thinking)
                 CustomPaint(
                   size: Size.square(outerSize),
-                  painter: _SakuraAuraPainter(
+                  painter: _AiCompanionAuraPainter(
                     progress: t,
                     characterId: profile.id,
                     accent: accent,
                     softColor: profile.softColor,
-                    isThinking: widget.mood == SakuraAvatarMood.thinking,
+                    isThinking: widget.mood == AiCompanionAvatarMood.thinking,
                     drawPetals: widget.showPetals,
                   ),
                 ),
@@ -206,7 +207,7 @@ class _SakuraDigitalAvatarState extends State<SakuraDigitalAvatar>
   }
 }
 
-class _SakuraAuraPainter extends CustomPainter {
+class _AiCompanionAuraPainter extends CustomPainter {
   final double progress;
   final AiCharacterId characterId;
   final Color accent;
@@ -214,7 +215,7 @@ class _SakuraAuraPainter extends CustomPainter {
   final bool isThinking;
   final bool drawPetals;
 
-  const _SakuraAuraPainter({
+  const _AiCompanionAuraPainter({
     required this.progress,
     required this.characterId,
     required this.accent,
@@ -291,7 +292,7 @@ class _SakuraAuraPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SakuraAuraPainter oldDelegate) =>
+  bool shouldRepaint(covariant _AiCompanionAuraPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.characterId != characterId ||
       oldDelegate.isThinking != isThinking ||
@@ -301,11 +302,11 @@ class _SakuraAuraPainter extends CustomPainter {
 }
 
 /// Compact static circular avatar used inside menu rows, cards, and dashboard pills.
-class SakuraMiniAvatar extends StatelessWidget {
+class AiCompanionMiniAvatar extends StatelessWidget {
   final double size;
   final AiCharacterId character;
 
-  const SakuraMiniAvatar({
+  const AiCompanionMiniAvatar({
     super.key,
     this.size = 24,
     this.character = AiCharacterId.sakura,
@@ -338,6 +339,112 @@ class SakuraMiniAvatar extends StatelessWidget {
               color: profile.softColor,
               size: size * 0.58,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Equal-width horizontal 4-companion selector bar giving Sakura, Hinata, Nami,
+/// and Makima balanced tap targets and height across screens.
+class AiCompanionSwitcherRow extends StatelessWidget {
+  final AiCharacterId activeCharacter;
+  final ValueChanged<AiCharacterId> onSelect;
+  final String keyPrefix;
+  final EdgeInsetsGeometry padding;
+  final Color backgroundColor;
+  final Color borderColor;
+  final double avatarSize;
+  final double fontSize;
+  final double borderRadius;
+  final EdgeInsetsGeometry itemPadding;
+
+  const AiCompanionSwitcherRow({
+    super.key,
+    required this.activeCharacter,
+    required this.onSelect,
+    required this.keyPrefix,
+    this.padding = const EdgeInsets.fromLTRB(12, 8, 12, 6),
+    this.backgroundColor = const Color(0xFF12101F),
+    this.borderColor = const Color(0x14FFFFFF),
+    this.avatarSize = 20,
+    this.fontSize = 11.5,
+    this.borderRadius = 12,
+    this.itemPadding = const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        border: Border(
+          bottom: BorderSide(color: borderColor),
+        ),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (int i = 0; i < kAiCharacters.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: _buildItem(kAiCharacters[i]),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildItem(AiCharacterProfile companion) {
+    final selected = companion.id == activeCharacter;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key('${keyPrefix}_${companion.id.name}'),
+        borderRadius: BorderRadius.circular(borderRadius),
+        onTap: () => onSelect(companion.id),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: itemPadding,
+          decoration: BoxDecoration(
+            color: selected
+                ? companion.primaryColor.withValues(alpha: 0.2)
+                : const Color(0xFF1A172B),
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: Border.all(
+              color: selected
+                  ? companion.primaryColor.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.08),
+              width: selected ? 1.2 : 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AiCompanionMiniAvatar(
+                size: avatarSize,
+                character: companion.id,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  companion.shortName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: fontSize,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

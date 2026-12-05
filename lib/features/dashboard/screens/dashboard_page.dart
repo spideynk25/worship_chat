@@ -9,7 +9,7 @@ import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
-import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
@@ -274,7 +274,7 @@ class _BannerSection extends ConsumerWidget {
                                   return _ActionPill(
                                     icon: Icons.auto_awesome_rounded,
                                     iconColor: aiProfile.primaryColor,
-                                    leadingWidget: SakuraMiniAvatar(
+                                    leadingWidget: AiCompanionMiniAvatar(
                                       size: 30,
                                       character: aiProfile.id,
                                     ),

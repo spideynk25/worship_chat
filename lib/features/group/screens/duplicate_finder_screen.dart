@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/repository/group_gallery_repository.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
@@ -45,10 +46,17 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
   bool _deepPerceptualScan = true;
   final Map<String, String> _groupNames = {};
 
+  static int _nextDuplicateTaskId = 20500;
+  int? _activeTaskId;
+
   final DateFormat _dateFormat = DateFormat('d MMM y, HH:mm');
 
   @override
   void dispose() {
+    final activeId = _activeTaskId;
+    if (activeId != null && _isScanning) {
+      AiLiveTaskController.instance.dismiss(activeId);
+    }
     _progressNotifier.dispose();
     super.dispose();
   }
@@ -64,12 +72,27 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
   Future<void> _startScan() async {
     if (_isScanning) return;
 
+    final taskId = _nextDuplicateTaskId++;
+    _activeTaskId = taskId;
+    final targetLabel = widget.groupName ?? 'All Galleries';
+
     _progressNotifier.value = const DuplicateScanProgress(
       phase: DuplicateScanPhase.preparing,
       current: 0,
       total: 0,
       clustersFound: 0,
       message: 'Initializing gallery scan...',
+    );
+
+    AiLiveTaskController.instance.startOrUpdate(
+      AiLiveTaskState(
+        taskId: taskId,
+        kind: AiLiveTaskKind.duplicateScan,
+        title: 'Scanning Duplicates',
+        message: 'Initializing gallery scan...',
+        targetLabel: targetLabel,
+        currentItemLabel: 'Preparing photos',
+      ),
     );
 
     setState(() {
@@ -109,7 +132,30 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
         groupNames: _groupNames,
         onProgress: (p) {
           _progressNotifier.value = p;
+          AiLiveTaskController.instance.startOrUpdate(
+            AiLiveTaskState(
+              taskId: taskId,
+              kind: AiLiveTaskKind.duplicateScan,
+              title: 'Scanning Duplicates',
+              message: p.message,
+              targetLabel: targetLabel,
+              currentItemLabel: p.clustersFound > 0
+                  ? '${p.clustersFound} group${p.clustersFound == 1 ? '' : 's'} found'
+                  : 'Analyzing photos',
+              progress: p.total > 0 ? p.current : null,
+              maxProgress: p.total > 0 ? p.total : null,
+            ),
+          );
         },
+      );
+
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'Duplicate Scan Complete',
+        message: clusters.isEmpty
+            ? 'All clean — zero duplicate photos found!'
+            : 'Found ${clusters.length} duplicate group${clusters.length == 1 ? '' : 's'}.',
+        success: true,
       );
 
       if (mounted) {
@@ -123,6 +169,12 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
       }
     } catch (e) {
       log('Error during duplicate scan: $e');
+      AiLiveTaskController.instance.complete(
+        taskId,
+        title: 'Duplicate Scan Failed',
+        message: 'Scan encountered an issue: $e',
+        success: false,
+      );
       if (mounted) {
         setState(() => _isScanning = false);
         showSnackBar(
@@ -234,8 +286,12 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
 
     final toDelete = Set<String>.of(_selectedImageIds);
     final repo = ref.read(groupGalleryRepositoryProvider);
+    final taskId = _nextDuplicateTaskId++;
+    _activeTaskId = taskId;
+    final targetLabel = widget.groupName ?? 'All Galleries';
 
     int deletedCount = 0;
+    int processedCount = 0;
     // Map imageId -> groupId
     final imageToGroup = <String, String>{};
     for (final cluster in _clusters) {
@@ -245,6 +301,18 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
     }
 
     setState(() => _isScanning = true);
+    AiLiveTaskController.instance.startOrUpdate(
+      AiLiveTaskState(
+        taskId: taskId,
+        kind: AiLiveTaskKind.duplicateScan,
+        title: 'Removing Duplicates',
+        message: 'Deleting ${toDelete.length} duplicate photo(s)...',
+        targetLabel: targetLabel,
+        currentItemLabel: '0 / ${toDelete.length} removed',
+        progress: 0,
+        maxProgress: toDelete.length,
+      ),
+    );
 
     for (final imgId in toDelete) {
       final gId = imageToGroup[imgId];
@@ -256,7 +324,28 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
           log('Error deleting duplicate $imgId: $e');
         }
       }
+      processedCount++;
+      AiLiveTaskController.instance.startOrUpdate(
+        AiLiveTaskState(
+          taskId: taskId,
+          kind: AiLiveTaskKind.duplicateScan,
+          title: 'Removing Duplicates',
+          message:
+              'Deleting duplicate $processedCount of ${toDelete.length}...',
+          targetLabel: targetLabel,
+          currentItemLabel: '$deletedCount removed',
+          progress: processedCount,
+          maxProgress: toDelete.length,
+        ),
+      );
     }
+
+    AiLiveTaskController.instance.complete(
+      taskId,
+      title: 'Duplicates Removed',
+      message: 'Removed $deletedCount duplicate photo(s).',
+      success: deletedCount > 0 || toDelete.isEmpty,
+    );
 
     if (mounted) {
       setState(() {

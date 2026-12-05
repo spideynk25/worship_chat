@@ -381,7 +381,8 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   Future<void> _downloadAllAsZip(List<GroupGalleryImage> images) async {
     if (_isDownloadingZip || images.isEmpty) return;
     setState(() => _isDownloadingZip = true);
-    _snack('📦 Downloading ${images.length} photos as ZIP...');
+    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
+    AppSnackBar.liveProgress(context);
 
     try {
       final result = await GalleryMediaService().downloadGalleryAsZip(
@@ -1750,6 +1751,7 @@ class _GalleryGrid extends ConsumerWidget {
               (context, index) {
                 final img = images[index];
                 return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     if (img.isVideo) {
                       Navigator.push(
