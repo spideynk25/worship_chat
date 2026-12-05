@@ -1,9 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
@@ -460,8 +460,8 @@ class RecentGalleryPhotosSectionState
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: 4,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (_, __) => Container(
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (_, _) => Container(
           width: 110,
           decoration: BoxDecoration(
             color: mobileChatBoxColor,
@@ -552,7 +552,7 @@ class RecentGalleryPhotosSectionState
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         itemCount: _photos.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
           final photo = _photos[index];
           final group = groupsById[photo.groupId];
@@ -598,7 +598,7 @@ class RecentGalleryPhotosSectionState
                         imageUrl: thumbUrl,
                         fit: BoxFit.cover,
                         memCacheWidth: 320,
-                        placeholder: (_, __) => Container(
+                        placeholder: (_, _) => Container(
                           color: const Color(0xFF1F1F2E),
                           child: Center(
                             child: Icon(
@@ -608,7 +608,7 @@ class RecentGalleryPhotosSectionState
                             ),
                           ),
                         ),
-                        errorWidget: (_, __, ___) => Container(
+                        errorWidget: (_, _, _) => Container(
                           color: const Color(0xFF1F1F2E),
                           child: const Icon(
                             Icons.broken_image_outlined,
@@ -675,7 +675,7 @@ class RecentGalleryPhotosSectionState
                                 fit: BoxFit.cover,
                                 memCacheWidth: 96,
                                 memCacheHeight: 96,
-                                errorWidget: (_, __, ___) => Container(
+                                errorWidget: (_, _, _) => Container(
                                   color: accent.withValues(alpha: 0.3),
                                 ),
                               ),

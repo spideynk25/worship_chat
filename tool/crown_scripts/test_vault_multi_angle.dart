@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Renders a multi-angle 3D crown view with smooth angle interpolation,
@@ -115,10 +115,10 @@ void main() {
       canvas.save();
       final transform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translate(cx, cy - 8.0, 0.0)
+        ..translateByDouble(cx, cy - 8.0, 0.0, 1.0)
         ..rotateY(localYawOffset)
         ..rotateX(pitch)
-        ..translate(-cx, -cy + 8.0, 0.0);
+        ..translateByDouble(-cx, -cy + 8.0, 0.0, 1.0);
 
       canvas.transform(transform.storage);
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -460,7 +460,7 @@ class _MediaThumbState extends State<_MediaThumb> {
         fit: BoxFit.cover,
         alignment: Alignment.topCenter,
         gaplessPlayback: true,
-        errorBuilder: (_, __, ___) => _errWidget(),
+        errorBuilder: (_, _, _) => _errWidget(),
       );
     }
 
@@ -470,8 +470,8 @@ class _MediaThumbState extends State<_MediaThumb> {
       alignment: Alignment.topCenter,
       fadeInDuration: Duration.zero,
       fadeOutDuration: Duration.zero,
-      placeholder: (_, __) => Container(color: const Color(0xFF1A1A2E)),
-      errorWidget: (_, __, ___) => _errWidget(),
+      placeholder: (_, _) => Container(color: const Color(0xFF1A1A2E)),
+      errorWidget: (_, _, _) => _errWidget(),
     );
   }
 

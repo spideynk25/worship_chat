@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,35 +92,37 @@ void main() {
 
       for (final type in types) {
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    MyMessageCard(
-                      message: type == 'text' ? 'Hi' : 'Media test',
-                      date: '10:00 PM',
-                      messageType: type,
-                      fileMessageData: type != 'text' ? 'https://example.com/asset' : null,
-                      repliedText: '',
-                      username: '',
-                      repliedMessageType: 'text',
-                      onLeftSwipe: () {},
-                      isSeen: true,
-                      isDelivered: true,
-                      isSending: false,
-                    ),
-                    SenderMessageCard(
-                      message: type == 'text' ? 'Hi there, how are you doing today?' : 'Sender Media',
-                      date: '10:01 PM',
-                      messageType: type,
-                      fileMessageData: type != 'text' ? 'https://example.com/asset' : null,
-                      repliedText: '',
-                      username: '',
-                      repliedMessageType: 'text',
-                      onRightSwipe: () {},
-                    ),
-                  ],
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      MyMessageCard(
+                        message: type == 'text' ? 'Hi' : 'Media test',
+                        date: '10:00 PM',
+                        messageType: type,
+                        fileMessageData: type != 'text' ? 'https://example.com/asset' : null,
+                        repliedText: '',
+                        username: '',
+                        repliedMessageType: 'text',
+                        onLeftSwipe: () {},
+                        isSeen: true,
+                        isDelivered: true,
+                        isSending: false,
+                      ),
+                      SenderMessageCard(
+                        message: type == 'text' ? 'Hi there, how are you doing today?' : 'Sender Media',
+                        date: '10:01 PM',
+                        messageType: type,
+                        fileMessageData: type != 'text' ? 'https://example.com/asset' : null,
+                        repliedText: '',
+                        username: '',
+                        repliedMessageType: 'text',
+                        onRightSwipe: () {},
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -511,18 +514,20 @@ void main() {
 
     testWidgets('MyMessageCard renders document and location messages without error', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'report.pdf',
-              date: '10:00 AM',
-              messageType: 'document',
-              fileMessageData: 'https://example.com/report.pdf',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'report.pdf',
+                date: '10:00 AM',
+                messageType: 'document',
+                fileMessageData: 'https://example.com/report.pdf',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: false,
+              ),
             ),
           ),
         ),
@@ -535,34 +540,36 @@ void main() {
     testWidgets('MyMessageCard and SenderMessageCard render reaction badges correctly',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                MyMessageCard(
-                  message: 'Hello with reaction',
-                  date: '10:00 AM',
-                  messageType: 'text',
-                  onLeftSwipe: () {},
-                  repliedText: '',
-                  username: 'Me',
-                  repliedMessageType: 'text',
-                  isSeen: true,
-                  currentUserId: 'user1',
-                  reactions: const {'user1': '❤️', 'user2': '👍'},
-                ),
-                SenderMessageCard(
-                  message: 'Sender message with reaction',
-                  date: '10:01 AM',
-                  messageType: 'text',
-                  onRightSwipe: () {},
-                  repliedText: '',
-                  username: 'Sender',
-                  repliedMessageType: 'text',
-                  currentUserId: 'user1',
-                  reactions: const {'user1': '🔥'},
-                ),
-              ],
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  MyMessageCard(
+                    message: 'Hello with reaction',
+                    date: '10:00 AM',
+                    messageType: 'text',
+                    onLeftSwipe: () {},
+                    repliedText: '',
+                    username: 'Me',
+                    repliedMessageType: 'text',
+                    isSeen: true,
+                    currentUserId: 'user1',
+                    reactions: const {'user1': '❤️', 'user2': '👍'},
+                  ),
+                  SenderMessageCard(
+                    message: 'Sender message with reaction',
+                    date: '10:01 AM',
+                    messageType: 'text',
+                    onRightSwipe: () {},
+                    repliedText: '',
+                    username: 'Sender',
+                    repliedMessageType: 'text',
+                    currentUserId: 'user1',
+                    reactions: const {'user1': '🔥'},
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -698,19 +705,21 @@ void main() {
     testWidgets('MyMessageCard with isSending: true renders sending status icon and entrance animation',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'Hello animated',
-              date: '10:00 AM',
-              messageType: 'text',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: false,
-              isDelivered: false,
-              isSending: true,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'Hello animated',
+                date: '10:00 AM',
+                messageType: 'text',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: false,
+                isDelivered: false,
+                isSending: true,
+              ),
             ),
           ),
         ),
@@ -730,19 +739,21 @@ void main() {
     testWidgets('MyMessageCard transition from isSending: true to isSending: false triggers settle transition and updates status icon',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'Sending then sent',
-              date: '10:00 AM',
-              messageType: 'text',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: false,
-              isDelivered: false,
-              isSending: true,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'Sending then sent',
+                date: '10:00 AM',
+                messageType: 'text',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: false,
+                isDelivered: false,
+                isSending: true,
+              ),
             ),
           ),
         ),
@@ -753,19 +764,21 @@ void main() {
 
       // Update widget to isSending: false (sent)
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'Sending then sent',
-              date: '10:00 AM',
-              messageType: 'text',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: false,
-              isDelivered: false,
-              isSending: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'Sending then sent',
+                date: '10:00 AM',
+                messageType: 'text',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: false,
+                isDelivered: false,
+                isSending: false,
+              ),
             ),
           ),
         ),
@@ -779,19 +792,21 @@ void main() {
     testWidgets('MyMessageCard with isSending: false renders immediately at full scale',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'Old message',
-              date: '09:00 AM',
-              messageType: 'text',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: true,
-              isDelivered: true,
-              isSending: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'Old message',
+                date: '09:00 AM',
+                messageType: 'text',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: true,
+                isDelivered: true,
+                isSending: false,
+              ),
             ),
           ),
         ),
@@ -831,20 +846,22 @@ void main() {
     testWidgets('MyMessageCard renders captioned media with fixed width and caption text',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MyMessageCard(
-              message: 'Check out this sunset!',
-              date: '06:30 PM',
-              messageType: 'image',
-              fileMessageData: 'https://example.com/sunset.jpg',
-              onLeftSwipe: () {},
-              repliedText: '',
-              username: 'User',
-              repliedMessageType: 'text',
-              isSeen: false,
-              isDelivered: true,
-              isSending: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MyMessageCard(
+                message: 'Check out this sunset!',
+                date: '06:30 PM',
+                messageType: 'image',
+                fileMessageData: 'https://example.com/sunset.jpg',
+                onLeftSwipe: () {},
+                repliedText: '',
+                username: 'User',
+                repliedMessageType: 'text',
+                isSeen: false,
+                isDelivered: true,
+                isSending: false,
+              ),
             ),
           ),
         ),
@@ -858,17 +875,19 @@ void main() {
     testWidgets('SenderMessageCard renders captioned media with fixed width and caption text',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SenderMessageCard(
-              message: 'Watch this celebration!',
-              date: '07:15 PM',
-              messageType: 'video',
-              fileMessageData: 'https://example.com/video.mp4',
-              onRightSwipe: () {},
-              repliedText: '',
-              username: 'Friend',
-              repliedMessageType: 'text',
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SenderMessageCard(
+                message: 'Watch this celebration!',
+                date: '07:15 PM',
+                messageType: 'video',
+                fileMessageData: 'https://example.com/video.mp4',
+                onRightSwipe: () {},
+                repliedText: '',
+                username: 'Friend',
+                repliedMessageType: 'text',
+              ),
             ),
           ),
         ),
@@ -901,17 +920,19 @@ void main() {
     testWidgets('SenderMessageCard with isNewlyReceived: true plays entrance animation smoothly',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SenderMessageCard(
-              message: 'Incoming message!',
-              date: '10:05 AM',
-              messageType: 'text',
-              onRightSwipe: () {},
-              repliedText: '',
-              username: 'Sender',
-              repliedMessageType: 'text',
-              isNewlyReceived: true,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SenderMessageCard(
+                message: 'Incoming message!',
+                date: '10:05 AM',
+                messageType: 'text',
+                onRightSwipe: () {},
+                repliedText: '',
+                username: 'Sender',
+                repliedMessageType: 'text',
+                isNewlyReceived: true,
+              ),
             ),
           ),
         ),
@@ -929,17 +950,19 @@ void main() {
     testWidgets('SenderMessageCard with isNewlyReceived: false renders immediately',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SenderMessageCard(
-              message: 'Old received message',
-              date: '08:00 AM',
-              messageType: 'text',
-              onRightSwipe: () {},
-              repliedText: '',
-              username: 'Sender',
-              repliedMessageType: 'text',
-              isNewlyReceived: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SenderMessageCard(
+                message: 'Old received message',
+                date: '08:00 AM',
+                messageType: 'text',
+                onRightSwipe: () {},
+                repliedText: '',
+                username: 'Sender',
+                repliedMessageType: 'text',
+                isNewlyReceived: false,
+              ),
             ),
           ),
         ),
@@ -952,22 +975,24 @@ void main() {
     testWidgets('MyMessageCard pure media (image without caption) locks width to mediaWidth',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(size: Size(360, 780)),
-            child: Scaffold(
-              body: MyMessageCard(
-                message: '',
-                date: '06:46 PM',
-                messageType: 'image',
-                fileMessageData: 'https://example.com/portrait.jpg',
-                onLeftSwipe: () {},
-                repliedText: '',
-                username: 'User',
-                repliedMessageType: 'text',
-                isSeen: true,
-                isDelivered: true,
-                isSending: false,
+        ProviderScope(
+          child: MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(360, 780)),
+              child: Scaffold(
+                body: MyMessageCard(
+                  message: '',
+                  date: '06:46 PM',
+                  messageType: 'image',
+                  fileMessageData: 'https://example.com/portrait.jpg',
+                  onLeftSwipe: () {},
+                  repliedText: '',
+                  username: 'User',
+                  repliedMessageType: 'text',
+                  isSeen: true,
+                  isDelivered: true,
+                  isSending: false,
+                ),
               ),
             ),
           ),
@@ -987,19 +1012,21 @@ void main() {
     testWidgets('SenderMessageCard pure media (image without caption) locks width to mediaWidth',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(size: Size(360, 780)),
-            child: Scaffold(
-              body: SenderMessageCard(
-                message: '',
-                date: '06:46 PM',
-                messageType: 'image',
-                fileMessageData: 'https://example.com/portrait.jpg',
-                onRightSwipe: () {},
-                repliedText: '',
-                username: 'Friend',
-                repliedMessageType: 'text',
+        ProviderScope(
+          child: MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(360, 780)),
+              child: Scaffold(
+                body: SenderMessageCard(
+                  message: '',
+                  date: '06:46 PM',
+                  messageType: 'image',
+                  fileMessageData: 'https://example.com/portrait.jpg',
+                  onRightSwipe: () {},
+                  repliedText: '',
+                  username: 'Friend',
+                  repliedMessageType: 'text',
+                ),
               ),
             ),
           ),

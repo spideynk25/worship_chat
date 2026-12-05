@@ -1,11 +1,12 @@
 import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
@@ -16,6 +17,7 @@ import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/auth/screens/login_screen.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_floating_overlay.dart';
 import 'package:worship_chat/features/group/services/roleplay_service.dart';
 import 'package:worship_chat/features/landing/screens/landing_screen.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
@@ -121,7 +123,13 @@ Future<void> main() async {
       // Local cache & storage
       await MediaCacheService().init();
 
-      await Hive.initFlutter('worship_chat');
+      await Hive.initFlutter(
+        'worship_chat',
+        HiveStorageBackendPreference.native,
+        null,
+        null,
+        true,
+      );
       Hive.registerAdapter(UserModelAdapter());
       Hive.registerAdapter(OneToOneMessageModelAdapter());
       Hive.registerAdapter(GroupChatMessageModelAdapter());
@@ -314,9 +322,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(
-        DiagnosticsService.instance.syncPendingReports(),
-      );
+      unawaited(DiagnosticsService.instance.syncPendingReports());
       if (AppCapabilities.current.notificationsEnabled &&
           AppCapabilities.current.chatEnabled) {
         WishReminderService.instance.checkReminders();
@@ -337,7 +343,14 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       title: 'Worship Chat',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
-      navigatorObservers: [DiagnosticsNavigatorObserver()],
+      navigatorObservers: [
+        DiagnosticsNavigatorObserver(),
+        SakuraRouteObserver(),
+      ],
+      builder: (context, child) => SakuraFloatingOverlay(
+        navigatorKey: navigatorKey,
+        child: child ?? const SizedBox.shrink(),
+      ),
       theme: MyApp.theme,
       onGenerateRoute: (settings) => generateRoute(settings),
       home: RootGate(initialChatScreen: widget.initialChatScreen),
@@ -366,6 +379,7 @@ class _RootGateState extends State<RootGate> {
   @override
   void initState() {
     super.initState();
+    SakuraOverlayController.instance.setBootGateActive(true);
     // Safety watchdog: Guarantees the splash screen NEVER hangs or freezes.
     // If initialization does not finish within 5s, force navigation immediately!
     _watchdogTimer = Timer(const Duration(milliseconds: 5000), () {
@@ -408,6 +422,7 @@ class _RootGateState extends State<RootGate> {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _watchdogTimer?.cancel();
+    SakuraOverlayController.instance.setBootGateActive(false);
     FirebaseNotificationService.isAppReady = true;
     unawaited(
       DiagnosticsService.instance.recordStartupDuration(
@@ -425,13 +440,21 @@ class _RootGateState extends State<RootGate> {
     // Fail-safe 2: Perform smooth fade transition via navigatorKey or context
     try {
       final nav = navigatorKey.currentState ?? Navigator.of(context);
+      final RouteSettings? routeSettings;
+      if (target is HomeScreen) {
+        routeSettings = const RouteSettings(name: HomeScreen.routeName);
+      } else if (target is LandingScreen) {
+        routeSettings = const RouteSettings(name: '/landing');
+      } else if (target is LoginScreen) {
+        routeSettings = const RouteSettings(name: LoginScreen.routeName);
+      } else {
+        routeSettings = null;
+      }
       nav.pushReplacement(
         PageRouteBuilder(
-          settings: target is HomeScreen
-              ? const RouteSettings(name: HomeScreen.routeName)
-              : null,
-          pageBuilder: (_, __, ___) => target,
-          transitionsBuilder: (_, animation, __, child) => FadeTransition(
+          settings: routeSettings,
+          pageBuilder: (_, _, _) => target,
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
           ),
@@ -572,8 +595,8 @@ class _RootGateState extends State<RootGate> {
           final nav = navigatorKey.currentState;
           nav?.push(
             PageRouteBuilder(
-              pageBuilder: (_, __, ___) => directChatScreen!,
-              transitionsBuilder: (_, animation, __, child) => FadeTransition(
+              pageBuilder: (_, _, _) => directChatScreen!,
+              transitionsBuilder: (_, animation, _, child) => FadeTransition(
                 opacity: CurvedAnimation(
                   parent: animation,
                   curve: Curves.easeOut,

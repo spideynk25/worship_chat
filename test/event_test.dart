@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/models/event.dart';
@@ -391,7 +391,6 @@ void main() {
     });
 
     testWidgets('Event card layout renders title across full width without right-side button crowding', (tester) async {
-      final now = DateTime(2026, 11, 4);
       final event = Event(
         id: 'ev_anushka_01',
         title: "Supreme Elora Goddess Anushka Shetty's Birthday",

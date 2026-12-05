@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A reusable, smooth shimmer effect that sweeps across child skeleton shapes.
 class ShimmerEffect extends StatefulWidget {
@@ -476,7 +476,7 @@ class BookmarkUserListSkeleton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         physics: const NeverScrollableScrollPhysics(),
         itemCount: itemCount,
-        separatorBuilder: (_, __) => Divider(
+        separatorBuilder: (_, _) => Divider(
           color: Colors.white.withValues(alpha: 0.08),
           height: 1,
           indent: 72,
@@ -636,7 +636,7 @@ class RecentBookmarksSkeleton extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: itemCount,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, index) {
                 return Container(
                   width: 110,
@@ -995,7 +995,7 @@ class TaskPageSkeleton extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 85),
         itemCount: itemCount,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           final titleWidths = [160.0, 200.0, 140.0, 180.0, 220.0, 150.0];
           final descWidths = [0.85, 0.7, 0.9, 0.6, 0.8, 0.75];

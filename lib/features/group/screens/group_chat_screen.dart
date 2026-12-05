@@ -3,13 +3,13 @@ import 'dart:developer';
 import 'dart:io';
 import 'dart:math' hide log;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
@@ -770,7 +770,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     }
     final displayImage = displayImageBox.get('displayImage') ?? true;
     if (!mounted) return;
-    ref.read(displayImageProvider.notifier).state = displayImage;
+    ref.read(displayImageProvider.notifier).set(displayImage);
   }
 
   Future<File?> _cropImage(File imageFile) async {
@@ -893,7 +893,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
               : await Hive.openBox('displayImage');
           await displayImageBox.put('displayImage', true);
           if (!mounted) return;
-          ref.read(displayImageProvider.notifier).state = true;
+          ref.read(displayImageProvider.notifier).set(true);
         }
 
         if (!mounted) return;
@@ -929,7 +929,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final currentDisplayImage = ref.read(displayImageProvider);
     await displayImageBox.put('displayImage', !currentDisplayImage);
     if (!mounted) return;
-    ref.read(displayImageProvider.notifier).state = !currentDisplayImage;
+    ref.read(displayImageProvider.notifier).set(!currentDisplayImage);
   }
 
   @override
@@ -1007,7 +1007,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                     radius: 21,
                                     backgroundImage: bgImage,
                                     onBackgroundImageError:
-                                        bgImage != null ? (_, __) {} : null,
+                                        bgImage != null ? (_, _) {} : null,
                                     backgroundColor: Colors.grey[850],
                                     child: bgImage == null
                                         ? const Icon(
@@ -1530,7 +1530,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             image: DecorationImage(
                               image: bgProvider,
                               fit: BoxFit.cover,
-                              onError: (_, __) {},
+                              onError: (_, _) {},
                             ),
                           ),
                         )

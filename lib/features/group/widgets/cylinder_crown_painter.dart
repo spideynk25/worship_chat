@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Universal 360° Royal Crown Painter.
 /// Provides authentic 3D cylindrical depth, seamless lateral horizon connections,

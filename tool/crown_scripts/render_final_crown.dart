@@ -1,9 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
+import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
 
 void main() {
   test('render final crown painter', () async {
@@ -29,16 +29,11 @@ void main() {
       final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 400, 360));
       canvas.drawColor(const Color(0xFF0F0E17), BlendMode.src);
 
-      final painter = VolumetricCrownPainter(
-        image: realImage,
+      final painter = CylinderCrownPainter(
+        frontImage: realImage,
         yaw: yaw,
         pitch: pitch,
         glowColor: const Color(0xFFE5A93C),
-        enableBackWall: true,
-        enableExtrusion: true,
-        enableBaseRing: false,
-        enableGlint: true,
-        glintOffset: 0.0,
       );
 
       painter.paint(canvas, const Size(400, 360));

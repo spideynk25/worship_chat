@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/widgets/chat_unavailable_screen.dart';
 import 'package:worship_chat/common/widgets/error_screen.dart';
@@ -17,6 +17,7 @@ import 'package:worship_chat/features/status/screens/confirm_status_screen.dart'
 import 'package:worship_chat/features/status/screens/view_status_screen.dart';
 import 'package:worship_chat/features/dashboard/widgets/todo_page.dart';
 import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
@@ -133,6 +134,9 @@ Route<dynamic> generateRoute(RouteSettings settings) {
           accentColor: (args?['accentColor'] as Color?) ?? Colors.amber,
         ),
       );
+
+    case AiAssistantScreen.routeName:
+      return MaterialPageRoute(builder: (context) => const AiAssistantScreen());
 
     default:
       return MaterialPageRoute(

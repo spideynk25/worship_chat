@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -88,7 +88,6 @@ Future<ui.Image> _renderCrown({
 
   final absYaw = normYaw.abs();
   final isBackHalf = absYaw >= math.pi * 0.48; // Viewing back half of crown
-  final isProfile = absYaw >= math.pi * 0.30 && absYaw <= math.pi * 0.70;
 
   // 1. Soft Floor Shadow
   final shadowPaint = Paint()

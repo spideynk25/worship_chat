@@ -6,9 +6,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
@@ -123,10 +123,10 @@ class GroupRepository {
         'livingPlace': livingPlace ?? '',
         'priority': priority,
         'order': priority,
-        if (parentGroupId != null) 'parentGroupId': parentGroupId,
-        if (parentGroupName != null) 'parentGroupName': parentGroupName,
-        if (isSubGroup != null) 'isSubGroup': isSubGroup,
-        if (subGroupType != null) 'subGroupType': subGroupType,
+        'parentGroupId': ?parentGroupId,
+        'parentGroupName': ?parentGroupName,
+        'isSubGroup': ?isSubGroup,
+        'subGroupType': ?subGroupType,
       };
 
       if (groupProfilePic != null) {
@@ -324,7 +324,9 @@ class GroupRepository {
       } else {
         groupProfileUrl = _normalizeHttpsUrl(groupProfilePicUrl);
       }
+      // Backend notify/index.js targets FCM registration tokens rather than FIDs.
       String currentUserFcmToken =
+          // ignore: deprecated_member_use
           await FirebaseMessaging.instance.getToken() ?? "";
 
       final currentUserId = auth.currentUser?.uid;
@@ -470,6 +472,8 @@ class GroupRepository {
 
   Future<void> saveUserFcmToken(String userId) async {
     try {
+      // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+      // ignore: deprecated_member_use
       final fcmToken = await FirebaseMessaging.instance.getToken();
       if (fcmToken != null && fcmToken.isNotEmpty) {
         await FirebaseFirestore.instance.collection('users').doc(userId).update(
@@ -1208,6 +1212,8 @@ class GroupRepository {
     Future.microtask(() async {
       try {
         log('📢 _sendGroupNotificationAsync called with ${fcmToken.length} candidate tokens for group "$groupName" ($groupId)');
+        // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+        // ignore: deprecated_member_use
         final currentUserToken = await FirebaseMessaging.instance.getToken();
 
         List<String> validTokens = fcmToken
@@ -1763,7 +1769,7 @@ class GroupRepository {
       'senderId': senderId,
       'lastMessage': lastMessage,
       'timeSent': timeSent.millisecondsSinceEpoch,
-      if (unseenMessages != null) 'unseenMessages': unseenMessages,
+      'unseenMessages': ?unseenMessages,
     });
   }
 

@@ -214,7 +214,7 @@ void main() {
       final service = GalleryMediaService(
         isDesktop: true,
         fetchBytes: (_) async => imageBytes,
-        saveZipFile: (_, __) async => null,
+        saveZipFile: (_, _) async => null,
       );
 
       final result = await service.downloadGalleryAsZip(
@@ -237,7 +237,7 @@ void main() {
           shouldCancel = true; // cancel after first download
           return imageBytes;
         },
-        saveZipFile: (_, __) async =>
+        saveZipFile: (_, _) async =>
             throw StateError('Should not be called when cancelled'),
       );
 

@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 
@@ -50,7 +50,7 @@ class UserAvatar extends StatelessWidget {
                 memCacheWidth: (size * 2).toInt(),
                 memCacheHeight: (size * 2).toInt(),
                 // Show a coloured circle while loading
-                placeholder: (_, __) => _fallback(bg, size),
+                placeholder: (_, _) => _fallback(bg, size),
                 errorWidget: (context, errorUrl, error) {
                   debugPrint('⚠️ UserAvatar CachedNetworkImage failed for $errorUrl: $error');
                   return _fallback(bg, size);
@@ -139,7 +139,7 @@ class SafeNetworkCircleAvatar extends StatelessWidget {
       radius: radius,
       backgroundColor: backgroundColor,
       backgroundImage: bgImage,
-      onBackgroundImageError: bgImage != null ? (_, __) {} : null,
+      onBackgroundImageError: bgImage != null ? (_, _) {} : null,
       child: bgImage == null ? fallbackChild : null,
     );
   }

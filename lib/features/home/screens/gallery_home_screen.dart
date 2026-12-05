@@ -1,9 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
@@ -16,7 +19,7 @@ import 'package:worship_chat/models/user_model.dart';
 final galleryGroupsProvider = StreamProvider.autoDispose<List<GroupModel>>((
   ref,
 ) {
-  final uid = ref.watch(authStateChangesProvider).valueOrNull?.uid;
+  final uid = ref.watch(authStateChangesProvider).value?.uid;
   if (uid == null) return Stream.value(const []);
   return FirebaseFirestore.instance
       .collection('groups')
@@ -460,7 +463,9 @@ class _GalleryHomeScreenState extends ConsumerState<GalleryHomeScreen> {
               child: const Icon(Icons.account_circle, color: tabColor, size: 24),
             ),
             onSelected: (value) {
-              if (value == 'profile') {
+              if (value == 'ai_assistant') {
+                Navigator.pushNamed(context, AiAssistantScreen.routeName);
+              } else if (value == 'profile') {
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const ProfileScreen()),
@@ -468,34 +473,49 @@ class _GalleryHomeScreenState extends ConsumerState<GalleryHomeScreen> {
               } else if (value == 'settings') {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  MaterialPageRoute(
+                    settings:
+                        const RouteSettings(name: SettingsScreen.routeName),
+                    builder: (_) => const SettingsScreen(),
+                  ),
                 );
               } else {
                 _logout();
               }
             },
-            itemBuilder: (_) => [
-              _buildGalleryMenuItem(
-                value: 'profile',
-                icon: Icons.person_rounded,
-                color: const Color(0xFF8B5CF6),
-                title: 'Profile',
-              ),
-              _buildGalleryMenuItem(
-                value: 'settings',
-                icon: Icons.settings_rounded,
-                color: const Color(0xFF00D2D3),
-                title: 'Settings',
-              ),
-              _buildGalleryMenuDivider(),
-              _buildGalleryMenuItem(
-                value: 'logout',
-                icon: Icons.logout_rounded,
-                color: const Color(0xFFFF5252),
-                title: 'Logout',
-                textColor: const Color(0xFFFF6B6B),
-              ),
-            ],
+            itemBuilder: (_) {
+              final aiSettings = ref.read(aiAssistantSettingsProvider);
+              final aiProfile = aiCharacterById(aiSettings.character);
+              return [
+                if (aiSettings.enabled)
+                  _buildGalleryMenuItem(
+                    value: 'ai_assistant',
+                    icon: Icons.auto_awesome_rounded,
+                    color: aiProfile.primaryColor,
+                    title: aiProfile.name,
+                  ),
+                _buildGalleryMenuItem(
+                  value: 'profile',
+                  icon: Icons.person_rounded,
+                  color: const Color(0xFF8B5CF6),
+                  title: 'Profile',
+                ),
+                _buildGalleryMenuItem(
+                  value: 'settings',
+                  icon: Icons.settings_rounded,
+                  color: const Color(0xFF00D2D3),
+                  title: 'Settings',
+                ),
+                _buildGalleryMenuDivider(),
+                _buildGalleryMenuItem(
+                  value: 'logout',
+                  icon: Icons.logout_rounded,
+                  color: const Color(0xFFFF5252),
+                  title: 'Logout',
+                  textColor: const Color(0xFFFF6B6B),
+                ),
+              ];
+            },
           ),
         ],
       ),

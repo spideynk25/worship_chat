@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:any_link_preview/any_link_preview.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -948,7 +948,7 @@ class _ChatLinkPreviewWidgetState extends State<ChatLinkPreviewWidget>
                       color: theme.colorScheme.surfaceContainerHighest
                           .withValues(alpha: 0.4),
                     ),
-                    errorWidget: (context, _, __) => const SizedBox.shrink(),
+                    errorWidget: (context, _, _) => const SizedBox.shrink(),
                   ),
                 Padding(
                   padding: const EdgeInsets.symmetric(

@@ -1,6 +1,6 @@
 // ============================================
 // File: lib/controllers/event_controller.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
 import 'package:worship_chat/models/event.dart';
@@ -33,11 +33,14 @@ class EventState {
 }
 
 // Event Controller
-class EventController extends StateNotifier<EventState> {
-  final EventRepository _repository;
+class EventController extends Notifier<EventState> {
+  late final EventRepository _repository;
 
-  EventController(this._repository)
-      : super(EventState(events: {}, isLoading: false));
+  @override
+  EventState build() {
+    _repository = ref.watch(eventRepositoryProvider);
+    return EventState(events: {}, isLoading: false);
+  }
 
   // Load events from repository
   Future<void> loadEvents() async {
@@ -235,14 +238,12 @@ class EventController extends StateNotifier<EventState> {
 
 // Provider for EventController
 final eventControllerProvider =
-    StateNotifierProvider<EventController, EventState>((ref) {
-  final repository = ref.watch(eventRepositoryProvider);
-  return EventController(repository);
-});
+    NotifierProvider<EventController, EventState>(EventController.new);
 
 // Provider for events of a specific day
 final eventsForDayProvider =
     Provider.family<List<Event>, DateTime>((ref, date) {
-  final controller = ref.watch(eventControllerProvider.notifier);
+  ref.watch(eventControllerProvider);
+  final controller = ref.read(eventControllerProvider.notifier);
   return controller.getEventsForDay(date);
 });

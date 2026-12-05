@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -110,22 +110,31 @@ void main() {
     });
 
     test('ChatBubbleSettingsNotifier sets and clamps transparency value', () async {
-      final notifier = ChatBubbleSettingsNotifier();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(chatBubbleSettingsProvider.notifier);
 
       await notifier.setTransparency(0.40);
-      expect((notifier.state.transparency - 0.40).abs() < 0.001, isTrue);
+      expect(
+        (container.read(chatBubbleSettingsProvider).transparency - 0.40).abs() <
+            0.001,
+        isTrue,
+      );
 
       // Clamp above 1.0
       await notifier.setTransparency(1.5);
-      expect(notifier.state.transparency, 1.0);
+      expect(container.read(chatBubbleSettingsProvider).transparency, 1.0);
 
       // Clamp below 0.0
       await notifier.setTransparency(-0.5);
-      expect(notifier.state.transparency, 0.0);
+      expect(container.read(chatBubbleSettingsProvider).transparency, 0.0);
 
       // Reset to default
       await notifier.resetToDefault();
-      expect(notifier.state.transparency, ChatBubbleSettings.defaultTransparency);
+      expect(
+        container.read(chatBubbleSettingsProvider).transparency,
+        ChatBubbleSettings.defaultTransparency,
+      );
     });
   });
 

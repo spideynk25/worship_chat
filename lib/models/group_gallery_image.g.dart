@@ -8,7 +8,7 @@ part of 'group_gallery_image.dart';
 
 class GroupGalleryImageAdapter extends TypeAdapter<GroupGalleryImage> {
   @override
-  final int typeId = 10;
+  final typeId = 10;
 
   @override
   GroupGalleryImage read(BinaryReader reader) {
@@ -24,7 +24,7 @@ class GroupGalleryImageAdapter extends TypeAdapter<GroupGalleryImage> {
       uploadedByName: fields[4] as String,
       uploadedAt: fields[5] as DateTime,
       caption: fields[6] as String?,
-      mediaType: (fields[7] as String?) ?? 'image',
+      mediaType: fields[7] == null ? 'image' : fields[7] as String,
     );
   }
 

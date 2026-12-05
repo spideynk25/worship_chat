@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
 
 /// Set to true if dragging feels like it rotates the crown the wrong way.

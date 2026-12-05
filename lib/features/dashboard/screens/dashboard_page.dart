@@ -1,11 +1,15 @@
 import 'dart:developer';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
@@ -160,7 +164,7 @@ class _BannerSection extends ConsumerWidget {
                   'assets/images/img1.png',
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.high,
-                  errorBuilder: (_, __, ___) =>
+                  errorBuilder: (_, _, _) =>
                       Container(color: Colors.grey[900]),
                 ),
 
@@ -253,6 +257,36 @@ class _BannerSection extends ConsumerWidget {
                                 EventsCalendarPage.routeName,
                               ),
                             ),
+                            if (ref.watch(
+                              aiAssistantSettingsProvider
+                                  .select((s) => s.enabled),
+                            )) ...[
+                              const SizedBox(width: 10),
+                              // Selected AI companion pill
+                              Builder(
+                                builder: (context) {
+                                  final aiProfile = aiCharacterById(
+                                    ref.watch(
+                                      aiAssistantSettingsProvider
+                                          .select((s) => s.character),
+                                    ),
+                                  );
+                                  return _ActionPill(
+                                    icon: Icons.auto_awesome_rounded,
+                                    iconColor: aiProfile.primaryColor,
+                                    leadingWidget: SakuraMiniAvatar(
+                                      size: 30,
+                                      character: aiProfile.id,
+                                    ),
+                                    label: aiProfile.pillLabel,
+                                    onTap: () => Navigator.pushNamed(
+                                      context,
+                                      AiAssistantScreen.routeName,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ],
                         ),
                       );
@@ -273,6 +307,7 @@ class _BannerSection extends ConsumerWidget {
 class _ActionPill extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
+  final Widget? leadingWidget;
   final String label;
   final String? badge;
   final VoidCallback onTap;
@@ -282,6 +317,7 @@ class _ActionPill extends StatelessWidget {
     required this.iconColor,
     required this.label,
     required this.onTap,
+    this.leadingWidget,
     this.badge,
   });
 
@@ -313,15 +349,16 @@ class _ActionPill extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, color: iconColor, size: 16),
-                ),
+                leadingWidget ??
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: iconColor.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, color: iconColor, size: 16),
+                    ),
                 if (badge != null)
                   Positioned(
                     top: -5,
@@ -429,7 +466,7 @@ class _RecentBookmarks extends ConsumerWidget {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: recent.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final bm = recent[index];
                   return GestureDetector(

@@ -1,0 +1,830 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
+
+/// Returns context-aware 1-tap prompts tailored to the active screen and character.
+List<({String label, String prompt, IconData icon})> sakuraPromptsForScreen(
+  String? screenHint, {
+  AiCharacterId character = AiCharacterId.sakura,
+}) {
+  final profile = aiCharacterById(character);
+  final name = profile.shortName;
+  final lower = (screenHint ?? '').toLowerCase();
+  if (lower.contains('chat')) {
+    return [
+      (
+        label: 'Sweet reply idea',
+        prompt:
+            '$name, give me 3 warm, devotional, and sweet reply ideas I can use in this chat right now.',
+        icon: Icons.chat_bubble_outline_rounded,
+      ),
+      (
+        label: 'Craft a royal wish',
+        prompt:
+            '$name, write a poetic, heartfelt royal wish I can copy and send in this chat.',
+        icon: Icons.auto_awesome_rounded,
+      ),
+      (
+        label: 'Daily briefing',
+        prompt:
+            '$name, give me a quick summary of upcoming birthdays, events, and my current tasks.',
+        icon: Icons.today_rounded,
+      ),
+      (
+        label: 'Add a task',
+        prompt: '$name, create a task from what we just talked about.',
+        icon: Icons.add_task_rounded,
+      ),
+    ];
+  }
+  if (lower.contains('gallery') || lower.contains('photo')) {
+    return [
+      (
+        label: 'Organize gallery',
+        prompt:
+            '$name, create a shared task to organize new gallery photos this weekend.',
+        icon: Icons.photo_library_outlined,
+      ),
+      (
+        label: 'Royal caption',
+        prompt:
+            '$name, write 3 poetic royal captions for my Queendom gallery memories.',
+        icon: Icons.auto_awesome_rounded,
+      ),
+      (
+        label: 'Daily briefing',
+        prompt:
+            '$name, give me a quick summary of upcoming birthdays, events, and my current tasks.',
+        icon: Icons.today_rounded,
+      ),
+      (
+        label: profile.chatPromptTitle,
+        prompt: profile.chatPromptText,
+        icon: Icons.favorite_border_rounded,
+      ),
+    ];
+  }
+
+  return [
+    (
+      label: 'Daily briefing',
+      prompt:
+          '$name, give me a quick summary of upcoming birthdays, events, and my current tasks.',
+      icon: Icons.today_rounded,
+    ),
+    (
+      label: 'Craft a royal wish',
+      prompt:
+          '$name, write a poetic, heartfelt royal birthday wish for one of my Queendom deities.',
+      icon: Icons.auto_awesome_rounded,
+    ),
+    (
+      label: 'Add a task',
+      prompt:
+          '$name, create a shared task to organize new gallery photos this weekend.',
+      icon: Icons.add_task_rounded,
+    ),
+    (
+      label: profile.chatPromptTitle,
+      prompt: profile.chatPromptText,
+      icon: Icons.favorite_border_rounded,
+    ),
+  ];
+}
+
+IconData sakuraActionIcon(AiActionType type) {
+  switch (type) {
+    case AiActionType.createTodo:
+      return Icons.add_task_rounded;
+    case AiActionType.createEvent:
+      return Icons.event_available_rounded;
+    case AiActionType.openScreen:
+      return Icons.open_in_new_rounded;
+    case AiActionType.copyWish:
+      return Icons.auto_awesome_rounded;
+  }
+}
+
+class SakuraMessageBubble extends ConsumerWidget {
+  final AiChatMessage message;
+  final double bubbleMaxWidth;
+  final AiCharacterId character;
+  final BuildContext? navigationContext;
+  final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
+
+  const SakuraMessageBubble({
+    super.key,
+    required this.message,
+    required this.bubbleMaxWidth,
+    this.character = AiCharacterId.sakura,
+    this.navigationContext,
+    this.onBeforeNavigateAction,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = aiCharacterById(character);
+    final isUser = message.isUser;
+
+    final userGradient = LinearGradient(
+      colors: [
+        Color.lerp(messageColor, profile.primaryColor, 0.30) ?? messageColor,
+        const Color(0xFF471235),
+      ],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+
+    final assistantGradient = message.isError
+        ? const LinearGradient(
+            colors: [Color(0xFF391924), Color(0xFF28121B)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : LinearGradient(
+            colors: [
+              Color.lerp(const Color(0xFF1D1A30), profile.primaryColor, 0.08)!,
+              const Color(0xFF141222),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          );
+
+    final borderColor = isUser
+        ? Color.lerp(tabColor, profile.primaryColor, 0.45)!
+            .withValues(alpha: 0.45)
+        : message.isError
+            ? const Color(0xFFFF5252).withValues(alpha: 0.50)
+            : profile.primaryColor.withValues(alpha: 0.28);
+
+    final bubbleCard = Container(
+      constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
+      child: Column(
+        crossAxisAlignment:
+            isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+            decoration: BoxDecoration(
+              gradient: isUser ? userGradient : assistantGradient,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(isUser ? 20 : 6),
+                topRight: const Radius.circular(20),
+                bottomLeft: const Radius.circular(20),
+                bottomRight: Radius.circular(isUser ? 6 : 20),
+              ),
+              border: Border.all(color: borderColor, width: 1.0),
+              boxShadow: [
+                BoxShadow(
+                  color: (isUser ? profile.primaryColor : Colors.black)
+                      .withValues(alpha: isUser ? 0.14 : 0.28),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isUser) ...[
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: message.isError
+                              ? const Color(0xFFFF5252)
+                              : profile.primaryColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          profile.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: profile.softColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            Clipboard.setData(
+                              ClipboardData(text: message.content),
+                            );
+                            showSnackBar(
+                              context: navigationContext ?? context,
+                              content: 'Copied response',
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.content_copy_rounded,
+                                  size: 11.5,
+                                  color: Colors.white60,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Copy',
+                                  style: TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                ],
+                SelectableText(
+                  message.content,
+                  style: TextStyle(
+                    color: message.isError
+                        ? const Color(0xFFFFC1C1)
+                        : Colors.white.withValues(alpha: 0.95),
+                    fontSize: 14.2,
+                    height: 1.48,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (message.proposedActions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                children: message.proposedActions
+                    .map(
+                      (act) => SakuraActionCard(
+                        messageId: message.id,
+                        action: act,
+                        character: character,
+                        navigationContext: navigationContext,
+                        onBeforeNavigateAction: onBeforeNavigateAction,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: bubbleCard,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2, right: 8),
+            child: SakuraMiniAvatar(size: 30, character: character),
+          ),
+          Flexible(child: bubbleCard),
+        ],
+      ),
+    );
+  }
+}
+
+class SakuraActionCard extends ConsumerWidget {
+  final String messageId;
+  final AiProposedAction action;
+  final AiCharacterId character;
+  final BuildContext? navigationContext;
+  final ValueChanged<AiProposedAction>? onBeforeNavigateAction;
+
+  const SakuraActionCard({
+    super.key,
+    required this.messageId,
+    required this.action,
+    this.character = AiCharacterId.sakura,
+    this.navigationContext,
+    this.onBeforeNavigateAction,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = aiCharacterById(character);
+    final isDone = action.status == AiActionStatus.completed;
+    final isDismissed = action.status == AiActionStatus.dismissed;
+    final actionContext = navigationContext ?? context;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Color.lerp(
+              const Color(0xFF201B36),
+              isDone ? const Color(0xFF00E676) : profile.primaryColor,
+              0.08,
+            )!,
+            const Color(0xFF171427),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDone
+              ? const Color(0xFF00E676).withValues(alpha: 0.45)
+              : profile.primaryColor.withValues(alpha: 0.36),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: (isDone
+                          ? const Color(0xFF00E676)
+                          : profile.primaryColor)
+                      .withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  sakuraActionIcon(action.type),
+                  size: 16,
+                  color: isDone ? const Color(0xFF69F0AE) : profile.softColor,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  action.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDismissed ? Colors.white38 : Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    decoration: isDismissed ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+              ),
+              if (action.status != AiActionStatus.pending)
+                Container(
+                  margin: const EdgeInsets.only(left: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (isDone ? const Color(0xFF00E676) : Colors.white)
+                        .withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    isDone ? 'Done ✓' : 'Dismissed',
+                    style: TextStyle(
+                      color: isDone ? const Color(0xFF69F0AE) : Colors.white38,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (action.status == AiActionStatus.pending) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => ref
+                      .read(aiAssistantProvider.notifier)
+                      .dismissAction(messageId: messageId, actionId: action.id),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  child: const Text(
+                    'Dismiss',
+                    style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () async {
+                    try {
+                      if (action.type == AiActionType.openScreen) {
+                        onBeforeNavigateAction?.call(action);
+                      }
+                      final feedback = await ref
+                          .read(aiAssistantProvider.notifier)
+                          .executeProposedAction(
+                            context: actionContext,
+                            messageId: messageId,
+                            action: action,
+                          );
+                      if (feedback != null && actionContext.mounted) {
+                        showSnackBar(
+                          context: actionContext,
+                          content: feedback,
+                        );
+                      }
+                    } catch (e) {
+                      if (actionContext.mounted) {
+                        showSnackBar(
+                          context: actionContext,
+                          content: 'Action failed: $e',
+                        );
+                      }
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: profile.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(76, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  child: const Text(
+                    'Confirm',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Modern animated AI pulse-wave indicator replacing generic circular spinners.
+class SakuraTypingBubble extends StatefulWidget {
+  final SakuraAvatarMood mood;
+  final AiCharacterId character;
+
+  const SakuraTypingBubble({
+    super.key,
+    this.mood = SakuraAvatarMood.thinking,
+    this.character = AiCharacterId.sakura,
+  });
+
+  @override
+  State<SakuraTypingBubble> createState() => _SakuraTypingBubbleState();
+}
+
+class _SakuraTypingBubbleState extends State<SakuraTypingBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = aiCharacterById(widget.character);
+
+    return Padding(
+      key: const Key('ai_typing_wave_indicator'),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SakuraDigitalAvatar(
+            size: 32,
+            mood: widget.mood,
+            character: widget.character,
+            showPetals: false,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final t = _controller.value;
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color.lerp(
+                          const Color(0xFF1D1A31),
+                          profile.thinkingColor,
+                          0.09,
+                        )!,
+                        const Color(0xFF151324),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(6),
+                      topRight: Radius.circular(20),
+                      bottomLeft: Radius.circular(20),
+                      bottomRight: Radius.circular(20),
+                    ),
+                    border: Border.all(
+                      color: profile.thinkingColor.withValues(alpha: 0.42),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: profile.thinkingColor.withValues(alpha: 0.16),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _TypingWaveOrbs(
+                        progress: t,
+                        primaryColor: profile.primaryColor,
+                        softColor: profile.softColor,
+                        thinkingColor: profile.thinkingColor,
+                      ),
+                      const SizedBox(width: 11),
+                      Flexible(
+                        child: ShaderMask(
+                          blendMode: BlendMode.srcIn,
+                          shaderCallback: (bounds) {
+                            final slide = (t * 2.0) - 0.5;
+                            return LinearGradient(
+                              begin: Alignment(slide - 0.5, 0),
+                              end: Alignment(slide + 0.5, 0),
+                              colors: [
+                                profile.softColor.withValues(alpha: 0.70),
+                                Colors.white,
+                                profile.thinkingColor,
+                              ],
+                            ).createShader(bounds);
+                          },
+                          child: Text(
+                            profile.thinkingStatus,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.15,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TypingWaveOrbs extends StatelessWidget {
+  final double progress;
+  final Color primaryColor;
+  final Color softColor;
+  final Color thinkingColor;
+
+  const _TypingWaveOrbs({
+    required this.progress,
+    required this.primaryColor,
+    required this.softColor,
+    required this.thinkingColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = [primaryColor, softColor, thinkingColor];
+    return SizedBox(
+      height: 16,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: List.generate(3, (index) {
+          final phase = (progress * math.pi * 2) - (index * 0.85);
+          final wave = math.sin(phase);
+          final dy = -wave * 3.4;
+          final scale = 0.82 + (wave + 1.0) * 0.22;
+          final glowAlpha = (0.35 + (wave + 1.0) * 0.28).clamp(0.25, 0.88);
+          final orbColor = colors[index];
+
+          return Padding(
+            padding: EdgeInsets.only(right: index == 2 ? 0 : 5),
+            child: Transform.translate(
+              offset: Offset(0, dy),
+              child: Transform.scale(
+                scale: scale,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: orbColor,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: orbColor.withValues(alpha: glowAlpha),
+                        blurRadius: 7,
+                        spreadRadius: 0.5,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}
+
+class SakuraChatInputBar extends StatelessWidget {
+  final TextEditingController controller;
+  final bool isSending;
+  final String hintText;
+  final VoidCallback onSend;
+  final bool useSafeArea;
+  final Color accentColor;
+
+  const SakuraChatInputBar({
+    super.key,
+    required this.controller,
+    required this.isSending,
+    required this.onSend,
+    this.hintText = 'Message Sakura Haruno...',
+    this.useSafeArea = true,
+    this.accentColor = kSakuraBlossomPink,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final composer = Padding(
+      padding: EdgeInsets.fromLTRB(12, 6, 12, useSafeArea ? 10 : 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+        decoration: BoxDecoration(
+          color: const Color(0xFF171528),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(
+            color: accentColor.withValues(alpha: isSending ? 0.45 : 0.28),
+            width: 1.1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.36),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+            BoxShadow(
+              color: accentColor.withValues(alpha: 0.08),
+              blurRadius: 18,
+              spreadRadius: 0,
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: controller,
+                maxLines: 4,
+                minLines: 1,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => onSend(),
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: hintText,
+                  hintStyle: const TextStyle(
+                    color: Colors.white38,
+                    fontSize: 14,
+                  ),
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    accentColor,
+                    Color.lerp(accentColor, accentOrange, 0.45) ?? accentColor,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.38),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                tooltip: 'Send',
+                onPressed: isSending ? null : onSend,
+                icon: Icon(
+                  isSending
+                      ? Icons.auto_awesome_rounded
+                      : Icons.arrow_upward_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!useSafeArea) return composer;
+    return SafeArea(top: false, child: composer);
+  }
+}

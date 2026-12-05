@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 
 /// Interactive, full-featured Queendom Color Picker with 2D Saturation/Value area,

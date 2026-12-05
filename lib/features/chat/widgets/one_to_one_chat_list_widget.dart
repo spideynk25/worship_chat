@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/adapters.dart';
+import 'package:hive_ce_flutter/adapters.dart';
 import 'package:intl/intl.dart';
 import 'dart:developer';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -398,12 +398,12 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
         : (message.isNotEmpty && fileMessageData.isEmpty
               ? message
               : fileMessageData);
-    ref.read(messageReplyProvider.notifier).state = MessageReply(
+    ref.read(messageReplyProvider.notifier).set(MessageReply(
       message: effectiveMessage,
       isMe: isMe,
       messageType: messageType,
       fileMessageData: fileMessageData,
-    );
+    ));
   }
 
   void _navigateToRepliedMessage(OneToOneMessageModel sourceMessage) {
@@ -1202,12 +1202,12 @@ class _ChatRowWidget extends ConsumerWidget {
                           : () {
                               ref
                                   .read(messageEditProvider.notifier)
-                                  .state = MessageEdit(
+                                  .set(MessageEdit(
                                 messageId: messageData.messageId,
                                 text: messageData.text,
                                 chatType: 'one_to_one',
                                 receiverUserId: receiverUserId,
-                              );
+                              ));
                             },
                       onDelete: () {
                         DeleteMessageDialog.show(

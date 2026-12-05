@@ -2,7 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:photo_view/photo_view.dart';
@@ -109,7 +109,7 @@ class BookmarkScreen extends ConsumerWidget {
             return ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
               itemCount: users.length,
-              separatorBuilder: (_, __) =>
+              separatorBuilder: (_, _) =>
                   Divider(color: Colors.grey[800], height: 1, indent: 72),
               itemBuilder: (context, index) {
                 final u = users[index];
@@ -210,7 +210,7 @@ class _BookmarkUserTile extends StatelessWidget {
                       fit: BoxFit.cover,
                       memCacheWidth: 120,
                       memCacheHeight: 120,
-                      errorWidget: (_, __, ___) => Container(
+                      errorWidget: (_, _, _) => Container(
                         width: 36,
                         height: 36,
                         color: Colors.grey[850],
@@ -1214,7 +1214,7 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                     imageUrl: bm.imageUrl,
                     fit: BoxFit.cover,
                     memCacheWidth: 400,
-                    errorWidget: (_, __, ___) => Container(
+                    errorWidget: (_, _, _) => Container(
                       color: Colors.grey[900],
                       child: const Icon(
                         Icons.broken_image_outlined,
@@ -1424,7 +1424,7 @@ class BookmarkFullscreenViewerState
               ),
               minScale: PhotoViewComputedScale.contained,
               maxScale: PhotoViewComputedScale.covered * 4,
-              onTapUp: (_, __, ___) => setState(() => _overlayOn = !_overlayOn),
+              onTapUp: (_, _, _) => setState(() => _overlayOn = !_overlayOn),
               heroAttributes: PhotoViewHeroAttributes(
                 tag: 'bookmark_${_bookmarks[i].bookmarkId}',
               ),

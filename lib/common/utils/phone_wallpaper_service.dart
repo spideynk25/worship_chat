@@ -2,7 +2,7 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:worship_chat/colors.dart';
@@ -37,11 +37,9 @@ typedef WallpaperResolver = Future<String?> Function(String url);
 class PhoneWallpaperService {
   PhoneWallpaperService({
     MethodChannel? channelOverride,
-    WallpaperResolver? resolverOverride,
-    bool? isAndroidOverride,
-  })  : _channel = channelOverride ?? const MethodChannel('worship_chat/device'),
-        _resolverOverride = resolverOverride,
-        _isAndroidOverride = isAndroidOverride;
+    this._resolverOverride,
+    this._isAndroidOverride,
+  })  : _channel = channelOverride ?? const MethodChannel('worship_chat/device');
 
   static final PhoneWallpaperService instance = PhoneWallpaperService();
 

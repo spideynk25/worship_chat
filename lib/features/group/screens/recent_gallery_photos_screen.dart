@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gallery_saver_plus/gallery_saver.dart';
@@ -459,7 +459,7 @@ class _RecentGalleryPhotosScreenState
                                       imageUrl: thumbUrl,
                                       fit: BoxFit.cover,
                                       memCacheWidth: 400,
-                                      placeholder: (_, __) => Container(
+                                      placeholder: (_, _) => Container(
                                         color: const Color(0xFF1C1B29),
                                         child: Center(
                                           child: Icon(
@@ -469,7 +469,7 @@ class _RecentGalleryPhotosScreenState
                                           ),
                                         ),
                                       ),
-                                      errorWidget: (_, __, ___) => Container(
+                                      errorWidget: (_, _, _) => Container(
                                         color: const Color(0xFF1C1B29),
                                         child: Icon(
                                           img.isVideo
@@ -551,7 +551,7 @@ class _RecentGalleryPhotosScreenState
                                               fit: BoxFit.cover,
                                               memCacheWidth: 96,
                                               memCacheHeight: 96,
-                                              errorWidget: (_, __, ___) =>
+                                              errorWidget: (_, _, _) =>
                                                   Container(
                                                 color: accent.withValues(
                                                   alpha: 0.3,
@@ -783,7 +783,7 @@ class _RecentPhotoViewerScreenState
               final item = widget.images[i];
               if (item.isVideo) {
                 return PhotoViewGalleryPageOptions.customChild(
-                  onTapUp: (_, __, ___) =>
+                  onTapUp: (_, _, _) =>
                       setState(() => _overlayOn = !_overlayOn),
                   child: Center(
                     child: Column(
@@ -820,7 +820,7 @@ class _RecentPhotoViewerScreenState
                 ),
                 minScale: PhotoViewComputedScale.contained,
                 maxScale: PhotoViewComputedScale.covered * 4,
-                onTapUp: (_, __, ___) =>
+                onTapUp: (_, _, _) =>
                     setState(() => _overlayOn = !_overlayOn),
                 heroAttributes: PhotoViewHeroAttributes(
                   tag: 'recent_gallery_${item.imageId}',

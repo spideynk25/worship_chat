@@ -3,13 +3,14 @@ import 'dart:developer';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/adapters.dart';
+import 'package:hive_ce_flutter/adapters.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/widgets/chat_unavailable_screen.dart';
 import 'package:worship_chat/common/utils/active_chat_notifier.dart';
@@ -28,7 +29,10 @@ import 'package:worship_chat/features/home/screens/home_screen.dart';
 import 'package:worship_chat/models/user_model.dart';
 import 'package:worship_chat/features/chat/widgets/one_to_one_chat_list_widget.dart';
 
-final displayImageProvider = StateProvider<bool>((ref) => true);
+final displayImageProvider =
+    NotifierProvider<MutableStateNotifier<bool>, bool>(
+      () => MutableStateNotifier<bool>(() => true),
+    );
 
 class OneToOneChatScreen extends ConsumerStatefulWidget {
   static const String routeName = '/mobile-chat-screen';
@@ -200,7 +204,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
     }
     final displayImage = displayImageBox.get('displayImage') ?? true;
     if (!mounted) return;
-    ref.read(displayImageProvider.notifier).state = displayImage;
+    ref.read(displayImageProvider.notifier).set(displayImage);
   }
 
   Future<File?> _cropImage(File imageFile) async {
@@ -302,7 +306,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
               : await Hive.openBox('displayImage');
           await displayImageBox.put('displayImage', true);
           if (!mounted) return;
-          ref.read(displayImageProvider.notifier).state = true;
+          ref.read(displayImageProvider.notifier).set(true);
         }
 
         if (!mounted) return;
@@ -340,7 +344,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
     final currentDisplayImage = ref.read(displayImageProvider);
     await displayImageBox.put('displayImage', !currentDisplayImage);
     if (!mounted) return;
-    ref.read(displayImageProvider.notifier).state = !currentDisplayImage;
+    ref.read(displayImageProvider.notifier).set(!currentDisplayImage);
   }
 
   // ✅ Navigate to user info screen
@@ -680,7 +684,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
                         image: DecorationImage(
                           image: bgProvider,
                           fit: BoxFit.cover,
-                          onError: (_, __) {},
+                          onError: (_, _) {},
                         ),
                       ),
                     )

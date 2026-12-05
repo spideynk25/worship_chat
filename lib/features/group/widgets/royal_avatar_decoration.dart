@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 
 /// Animation style for the royal crown avatar decoration.
@@ -852,7 +852,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
           width: crownSize,
           height: crownSize,
           fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       );
     }
@@ -912,7 +912,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
                 width: crownSize,
                 height: crownSize,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
 
               // Left micro-sparkle twinkle
@@ -993,7 +993,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
                 width: crownSize,
                 height: crownSize,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
               if (showSparkles) ...[
                 Positioned(

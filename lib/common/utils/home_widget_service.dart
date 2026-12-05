@@ -171,13 +171,10 @@ typedef WidgetMediaResolver = Future<String?> Function(String url);
 class HomeWidgetService {
   HomeWidgetService({
     MethodChannel? channelOverride,
-    WidgetDirectoryProvider? directoryProviderOverride,
-    WidgetMediaResolver? mediaResolverOverride,
-    bool? isAndroidOverride,
-  })  : _channel = channelOverride ?? const MethodChannel('worship_chat/device'),
-        _directoryProviderOverride = directoryProviderOverride,
-        _mediaResolverOverride = mediaResolverOverride,
-        _isAndroidOverride = isAndroidOverride;
+    this._directoryProviderOverride,
+    this._mediaResolverOverride,
+    this._isAndroidOverride,
+  })  : _channel = channelOverride ?? const MethodChannel('worship_chat/device');
 
   static final HomeWidgetService instance = HomeWidgetService();
 

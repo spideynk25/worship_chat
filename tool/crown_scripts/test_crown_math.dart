@@ -1,7 +1,6 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -9,11 +8,7 @@ void main() {
     final assetFile = File('assets/emojis/aura_elixiria.png');
     final bytes = assetFile.readAsBytesSync();
     final codec = await ui.instantiateImageCodec(bytes);
-    final frame = await codec.getNextFrame();
-    final image = frame.image;
-
-    final imgW = image.width.toDouble();
-    final imgH = image.height.toDouble();
+    await codec.getNextFrame();
 
     // Generate bespoke rear band texture
     final rearRecorder = ui.PictureRecorder();

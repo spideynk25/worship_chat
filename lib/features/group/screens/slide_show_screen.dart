@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
@@ -624,7 +624,7 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                               imageUrl: getOriginalHighQualityImageUrl(photo.imageUrl),
                               fit: BoxFit.contain,
                               alignment: Alignment.center,
-                              placeholder: (_, __) => const Center(
+                              placeholder: (_, _) => const Center(
                                 child: SizedBox(
                                   width: 28,
                                   height: 28,
@@ -634,7 +634,7 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                                   ),
                                 ),
                               ),
-                              errorWidget: (_, __, ___) => const Center(
+                              errorWidget: (_, _, _) => const Center(
                                 child: Icon(Icons.broken_image, color: Colors.white38),
                               ),
                             )
@@ -1198,7 +1198,7 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                 // Progress bar
                 AnimatedBuilder(
                   animation: _progressAnim,
-                  builder: (_, __) => ClipRRect(
+                  builder: (_, _) => ClipRRect(
                     borderRadius: BorderRadius.circular(2),
                     child: LinearProgressIndicator(
                       value: _progressAnim.value,

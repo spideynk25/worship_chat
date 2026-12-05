@@ -3,7 +3,7 @@ import 'dart:developer';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:image/image.dart' as img;
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';

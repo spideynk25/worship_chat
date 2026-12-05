@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/common/enums/message_status_enum.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
@@ -227,11 +228,13 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           messageReplyProvider.overrideWith(
-            (ref) => MessageReply(
-              message: wishText,
-              isMe: false,
-              messageType: 'wish',
-              fileMessageData: '',
+            () => MutableStateNotifier<MessageReply?>(
+              () => MessageReply(
+                message: wishText,
+                isMe: false,
+                messageType: 'wish',
+                fileMessageData: '',
+              ),
             ),
           ),
         ],

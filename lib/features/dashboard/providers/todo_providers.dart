@@ -48,7 +48,7 @@ final todoStatsProvider = Provider<TodoStats>((ref) {
       );
     },
     loading: () => TodoStats(totalTasks: 0, totalSubtasks: 0, completedSubtasks: 0),
-    error: (_, __) => TodoStats(totalTasks: 0, totalSubtasks: 0, completedSubtasks: 0),
+    error: (_, _) => TodoStats(totalTasks: 0, totalSubtasks: 0, completedSubtasks: 0),
   );
 });
 

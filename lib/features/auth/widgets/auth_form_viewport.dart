@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Keeps authentication forms centered while allowing short windows to scroll.
 class AuthFormViewport extends StatelessWidget {

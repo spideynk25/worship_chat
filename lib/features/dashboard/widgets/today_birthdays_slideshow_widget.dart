@@ -3,10 +3,10 @@ import 'dart:io';
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -937,8 +937,6 @@ class _CelebrantGridCard extends StatefulWidget {
 }
 
 class _CelebrantGridCardState extends State<_CelebrantGridCard> {
-  static const int _virtualTotalPages = 10000;
-
   late PageController _pageController;
   Timer? _slideshowTimer;
   int _currentPhotoIndex = 0;
@@ -1118,7 +1116,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
                     },
                     child: PageView.builder(
                       controller: _pageController,
-                      itemCount: widget.photos.isEmpty ? 0 : _virtualTotalPages,
+                      itemCount: widget.photos.isEmpty ? 0 : null,
                       onPageChanged: (idx) {
                         if (widget.photos.isEmpty) return;
                         final realIdx = idx % widget.photos.length;
@@ -1264,8 +1262,6 @@ class _SingleCelebrantCard extends StatefulWidget {
 }
 
 class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
-  static const int _virtualTotalPages = 10000;
-
   late PageController _pageController;
   Timer? _slideshowTimer;
   int _currentPhotoIndex = 0;
@@ -1530,7 +1526,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                             width: 16,
                             height: 16,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 const Text('🎂', style: TextStyle(fontSize: 15)),
                           )
                         : const Text(
@@ -1608,7 +1604,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                     },
                     child: PageView.builder(
                       controller: _pageController,
-                      itemCount: widget.photos.isEmpty ? 0 : _virtualTotalPages,
+                      itemCount: widget.photos.isEmpty ? 0 : null,
                       onPageChanged: (idx) {
                         if (widget.photos.isEmpty) return;
                         final realIdx = idx % widget.photos.length;
@@ -1782,7 +1778,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                             width: 18,
                             height: 18,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 const Text('🎂', style: TextStyle(fontSize: 18)),
                           )
                         else

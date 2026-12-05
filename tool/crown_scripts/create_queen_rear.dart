@@ -1,7 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -26,8 +25,7 @@ void main() {
     // In the center of Queen's crown (x: 100..156, y: 110..175) is the front heart ruby.
     // In the back of an imperial crown, the central arch has an antique gold fleur-de-lis setting
     // and red velvet cap behind it, with a square ruby in the band below.
-    // We can sample the side arch/velvet from x=60..100 and x=156..196 to cover the front heart:
-    final sideArchRect = Rect.fromLTWH(w * 0.22, h * 0.40, w * 0.18, h * 0.28);
+    // We can sample the side arch/velvet around the front heart:
     final centerHeartRect = Rect.fromCenter(center: Offset(w * 0.50, h * 0.54), width: w * 0.28, height: h * 0.24);
 
     // Draw antique gold backing over the front heart jewel to represent the interior gold mounting

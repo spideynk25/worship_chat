@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
@@ -597,7 +597,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: reversed.length,
-                    separatorBuilder: (_, __) => Divider(
+                    separatorBuilder: (_, _) => Divider(
                       height: 1,
                       color: Colors.white.withValues(alpha: 0.06),
                     ),
@@ -915,7 +915,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: ChatSearchFilter.values.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
                       itemBuilder: (_, idx) {
                         final item = ChatSearchFilter.values[idx];
                         final selected = _filter == item;
@@ -994,7 +994,7 @@ class PinnedMessagesBanner extends StatefulWidget {
         return SafeArea(
           child: ValueListenableBuilder<List<ChatMessageSummary>>(
             valueListenable: controller.messagesNotifier,
-            builder: (_, allMessages, __) {
+            builder: (_, allMessages, _) {
               final pinned = ChatPowerUpHelper.extractPinned(allMessages);
               return ConstrainedBox(
                 constraints: BoxConstraints(
@@ -1077,7 +1077,7 @@ class PinnedMessagesBanner extends StatefulWidget {
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: pinned.length,
-                          separatorBuilder: (_, __) => Divider(
+                          separatorBuilder: (_, _) => Divider(
                             height: 1,
                             color: Colors.white.withValues(alpha: 0.06),
                           ),

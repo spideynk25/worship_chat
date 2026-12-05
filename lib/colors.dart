@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // ─── Core Dark Theme ───────────────────────────────────────────────────────
 const backgroundColor     = Color(0xFF0A0A0F); // Deep near-black with cool tint

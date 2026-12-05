@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:worship_chat/colors.dart';
@@ -654,9 +654,9 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
                 child: CachedNetworkImage(
                   imageUrl: item.imageUrl,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) =>
+                  placeholder: (_, _) =>
                       Container(color: const Color(0xFF1F1B33)),
-                  errorWidget: (_, __, ___) => Container(
+                  errorWidget: (_, _, _) => Container(
                     color: const Color(0xFF1F1B33),
                     child: const Icon(
                       Icons.broken_image_rounded,
@@ -833,9 +833,9 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
                 child: CachedNetworkImage(
                   imageUrl: bm.imageUrl,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) =>
+                  placeholder: (_, _) =>
                       Container(color: const Color(0xFF1F1B33)),
-                  errorWidget: (_, __, ___) => Container(
+                  errorWidget: (_, _, _) => Container(
                     color: const Color(0xFF1F1B33),
                     child: const Icon(
                       Icons.broken_image_rounded,

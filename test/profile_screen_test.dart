@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/auth/repository/auth_repository.dart';
 import 'package:worship_chat/features/home/screens/profile_screen.dart';
@@ -70,7 +70,7 @@ class _FakeAuthController implements AuthController {
   ) async {}
 
   @override
-  Ref<Object?> get ref => throw UnimplementedError();
+  Ref get ref => throw UnimplementedError();
 
   @override
   Future<void> registerWithEmail(

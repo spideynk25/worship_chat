@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
@@ -333,16 +333,19 @@ class ChatBubbleSettings {
   }
 }
 
-class ChatBubbleSettingsNotifier extends StateNotifier<ChatBubbleSettings> {
+class ChatBubbleSettingsNotifier extends Notifier<ChatBubbleSettings> {
   static const String prefKey = 'chat_bubble_transparency_setting';
 
-  ChatBubbleSettingsNotifier() : super(const ChatBubbleSettings()) {
+  @override
+  ChatBubbleSettings build() {
     _loadFromPrefs();
+    return const ChatBubbleSettings();
   }
 
   Future<void> _loadFromPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!ref.mounted) return;
       if (prefs.containsKey(prefKey)) {
         final val = prefs.getDouble(prefKey);
         if (val != null) {
@@ -354,6 +357,7 @@ class ChatBubbleSettingsNotifier extends StateNotifier<ChatBubbleSettings> {
 
   Future<void> setTransparency(double value) async {
     final clamped = value.clamp(0.0, 1.0);
+    if (!ref.mounted) return;
     state = state.copyWith(transparency: clamped);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -367,6 +371,6 @@ class ChatBubbleSettingsNotifier extends StateNotifier<ChatBubbleSettings> {
 }
 
 final chatBubbleSettingsProvider =
-    StateNotifierProvider<ChatBubbleSettingsNotifier, ChatBubbleSettings>((ref) {
-  return ChatBubbleSettingsNotifier();
-});
+    NotifierProvider<ChatBubbleSettingsNotifier, ChatBubbleSettings>(
+      ChatBubbleSettingsNotifier.new,
+    );

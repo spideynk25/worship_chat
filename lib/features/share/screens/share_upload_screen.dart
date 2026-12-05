@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -1149,7 +1149,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                   width: 74,
                   height: 74,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorBuilder: (_, _, _) => Container(
                     width: 74,
                     height: 74,
                     color: const Color(0xFF1E1A2E),
@@ -1667,7 +1667,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: groupsList.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (context, index) {
                 final g = groupsList[index];
                 return GestureDetector(
@@ -1869,7 +1869,7 @@ class _GroupListState extends State<_GroupList>
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           itemCount: groups.length,
-          separatorBuilder: (_, __) => Divider(
+          separatorBuilder: (_, _) => Divider(
             color: Colors.white.withValues(alpha: 0.05),
             height: 1,
           ),
@@ -2126,7 +2126,7 @@ class _ContactListState extends State<_ContactList>
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           itemCount: contacts.length,
-          separatorBuilder: (_, __) => Divider(
+          separatorBuilder: (_, _) => Divider(
             color: Colors.white.withValues(alpha: 0.05),
             height: 1,
           ),

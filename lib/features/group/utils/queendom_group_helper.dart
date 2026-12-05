@@ -1,7 +1,7 @@
 import 'dart:developer';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
@@ -444,7 +444,7 @@ class _QueendomGroupListViewState extends State<_QueendomGroupListView>
         return ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           itemCount: groups.length,
-          separatorBuilder: (_, __) =>
+          separatorBuilder: (_, _) =>
               Divider(color: Colors.white.withValues(alpha: 0.05), height: 1),
           itemBuilder: (context, index) {
             final group = groups[index];
@@ -489,7 +489,7 @@ class _QueendomGroupListViewState extends State<_QueendomGroupListView>
                             backgroundColor: const Color(0xFF221E36),
                             backgroundImage: bgImage,
                             onBackgroundImageError:
-                                bgImage != null ? (_, __) {} : null,
+                                bgImage != null ? (_, _) {} : null,
                             child: bgImage == null
                                 ? Text(
                                     group.name.isNotEmpty

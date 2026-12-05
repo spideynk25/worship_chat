@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -26,12 +26,10 @@ import 'package:worship_chat/models/user_model.dart';
 class _FakeUser implements User {
   _FakeUser({
     required this.uid,
-    String? displayName,
-    String? photoURL,
+    this._displayName,
+    this._photoURL,
     String? email,
-  })  : _displayName = displayName,
-        _photoURL = photoURL,
-        _email = email ?? '$uid@example.com';
+  })  : _email = email ?? '$uid@example.com';
 
   @override
   final String uid;
@@ -133,9 +131,10 @@ class _FakeWriteBatch implements WriteBatch {
   final List<({String path, Map<String, dynamic> data})> _ops = [];
 
   @override
-  void update(DocumentReference<Object?> document, Map<String, dynamic> data) {
+  void update<T>(DocumentReference<T> document, T data) {
     final docRef = document as _FakeDocRef;
-    _ops.add((path: docRef.pathKey, data: Map<String, dynamic>.from(data)));
+    final mapData = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+    _ops.add((path: docRef.pathKey, data: mapData));
   }
 
   @override

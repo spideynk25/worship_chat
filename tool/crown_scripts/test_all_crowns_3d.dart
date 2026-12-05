@@ -1,7 +1,6 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -77,15 +76,14 @@ void main() {
 
       // 2. BACKGROUND: Reverse side of front crest (Antique Gold Repousse Backing)
       const pitch = -0.15;
-      const yaw = math.pi; // 180°
 
       canvas.save();
       final bgTransform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translate(cx, cy - size.height * 0.04, 0.0)
-        ..scale(0.92, 0.92, 1.0)
+        ..translateByDouble(cx, cy - size.height * 0.04, 0.0, 1.0)
+        ..scaleByDouble(0.92, 0.92, 1.0, 1.0)
         ..rotateX(pitch)
-        ..translate(-cx, -cy + size.height * 0.04, 0.0);
+        ..translateByDouble(-cx, -cy + size.height * 0.04, 0.0, 1.0);
       canvas.transform(bgTransform.storage);
 
       final bgDestRect = Rect.fromCenter(
@@ -117,9 +115,9 @@ void main() {
       canvas.save();
       final fgTransform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translate(cx, cy + size.height * 0.12, 0.0)
+        ..translateByDouble(cx, cy + size.height * 0.12, 0.0, 1.0)
         ..rotateX(pitch * 0.6)
-        ..translate(-cx, -cy - size.height * 0.12, 0.0);
+        ..translateByDouble(-cx, -cy - size.height * 0.12, 0.0, 1.0);
       canvas.transform(fgTransform.storage);
 
       // Source rectangle of the bandeau in aura_elixiria_rear.png

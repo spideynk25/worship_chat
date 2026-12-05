@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
@@ -729,7 +729,7 @@ class _EmojiReactionPickerSheetState extends State<EmojiReactionPickerSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     scrollDirection: Axis.horizontal,
                     itemCount: 1 + ReactionEmojiCatalog.categories.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 4),
+                    separatorBuilder: (_, _) => const SizedBox(width: 4),
                     itemBuilder: (_, idx) {
                       final selected = _selectedCategoryIndex == idx;
                       final IconData icon;

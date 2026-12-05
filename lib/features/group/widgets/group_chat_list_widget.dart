@@ -4,9 +4,9 @@ import 'dart:developer';
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
@@ -351,12 +351,12 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
         : (message.isNotEmpty && fileMessageData.isEmpty
             ? message
             : fileMessageData);
-    ref.read(messageReplyProvider.notifier).state = MessageReply(
+    ref.read(messageReplyProvider.notifier).set(MessageReply(
       message: effectiveMessage,
       isMe: isMe,
       messageType: messageType,
       fileMessageData: fileMessageData,
-    );
+    ));
   }
 
   void _navigateToRepliedMessage(GroupChatMessageModel sourceMessage) {
@@ -1260,13 +1260,14 @@ class _GroupMessageItemWidget extends ConsumerWidget {
                       onEdit: (messageData.isDeleted || messageData.messageType != 'text')
                           ? null
                           : () {
-                              ref.read(messageEditProvider.notifier).state =
-                                  MessageEdit(
-                                messageId: messageData.messageId,
-                                text: messageData.text,
-                                chatType: 'group',
-                                groupId: messageData.groupId,
-                              );
+                              ref.read(messageEditProvider.notifier).set(
+                                    MessageEdit(
+                                      messageId: messageData.messageId,
+                                      text: messageData.text,
+                                      chatType: 'group',
+                                      groupId: messageData.groupId,
+                                    ),
+                                  );
                             },
                       onDelete: () {
                         DeleteMessageDialog.show(

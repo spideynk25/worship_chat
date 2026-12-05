@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -111,7 +111,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
                       itemCount: celebrants.length,
-                      separatorBuilder: (_, __) => Divider(
+                      separatorBuilder: (_, _) => Divider(
                         height: 1,
                         color: Colors.white.withValues(alpha: 0.06),
                       ),
@@ -240,7 +240,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                     backgroundColor: const Color(0xFF261D36),
                     backgroundImage: imageProvider,
                     onBackgroundImageError:
-                        imageProvider != null ? (_, __) {} : null,
+                        imageProvider != null ? (_, _) {} : null,
                     child: imageProvider == null
                         ? const Icon(Icons.person, color: Colors.white, size: 36)
                         : null,
@@ -656,7 +656,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       itemCount: celebrants.length,
-      separatorBuilder: (_, __) => const SizedBox(width: 10),
+      separatorBuilder: (_, _) => const SizedBox(width: 10),
       itemBuilder: (context, index) {
         final celebrant = celebrants[index];
         final cleanName = TodayBirthdaysSlideshowWidget.extractCelebrantName(

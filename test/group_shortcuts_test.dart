@@ -82,8 +82,6 @@ void main() {
       bool hasLoadedFromStorage = false;
       List<String> shortcutIds = [];
 
-      final allGroups = ['grp_1', 'grp_2', 'grp_3', 'grp_4', 'grp_5', 'grp_6', 'grp_7', 'grp_8', 'grp_9'];
-
       // While syncing cloud on fresh install, we must NOT override with default 8
       bool shouldShowDefaultShortcuts() {
         if (isSyncingCloud && !hasLoadedFromStorage && shortcutIds.isEmpty) {

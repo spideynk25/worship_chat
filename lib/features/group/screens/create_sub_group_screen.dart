@@ -1,190 +1,18 @@
 import 'dart:io';
-import 'dart:math' as math;
 
-import 'package:extended_image/extended_image.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image/image.dart' as img;
 
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/app_media_picker_sheet.dart';
+import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/widgets/select_contacts_group.dart';
 import 'package:worship_chat/models/group.dart';
-
-Uint8List? _cropSubGroupImageIsolate(Map<String, dynamic> params) {
-  try {
-    final Uint8List rawData = params['rawData'] as Uint8List;
-    final double left = (params['left'] as num).toDouble();
-    final double top = (params['top'] as num).toDouble();
-    final double width = (params['width'] as num).toDouble();
-    final double height = (params['height'] as num).toDouble();
-    final double rotate = (params['rotate'] as num?)?.toDouble() ?? 0.0;
-    final bool flipY = (params['flipY'] as bool?) ?? false;
-
-    img.Image? image = img.decodeImage(rawData);
-    if (image == null) return null;
-
-    // Handle rotation: radians vs degrees
-    double degrees;
-    if (rotate.abs() <= 2 * math.pi) {
-      degrees = rotate * 180 / math.pi;
-    } else {
-      degrees = rotate;
-    }
-    if (degrees % 360 != 0) {
-      image = img.copyRotate(image, angle: degrees);
-    }
-
-    if (flipY) {
-      image = img.flipHorizontal(image);
-    }
-
-    final int x = left.round().clamp(0, image.width - 1);
-    final int y = top.round().clamp(0, image.height - 1);
-    final int w = width.round().clamp(1, image.width - x);
-    final int h = height.round().clamp(1, image.height - y);
-
-    final img.Image cropped = img.copyCrop(
-      image,
-      x: x,
-      y: y,
-      width: w,
-      height: h,
-    );
-
-    final List<int> jpg = img.encodeJpg(cropped, quality: 90);
-    return Uint8List.fromList(jpg);
-  } catch (e) {
-    return null;
-  }
-}
-
-class _SubGroupImageCropScreen extends StatefulWidget {
-  final File file;
-  final Function(File) onCropped;
-
-  const _SubGroupImageCropScreen({required this.file, required this.onCropped});
-
-  @override
-  State<_SubGroupImageCropScreen> createState() =>
-      _SubGroupImageCropScreenState();
-}
-
-class _SubGroupImageCropScreenState extends State<_SubGroupImageCropScreen> {
-  final GlobalKey<ExtendedImageEditorState> editorKey = GlobalKey();
-  bool _isCropping = false;
-
-  Future<void> _cropImage() async {
-    if (_isCropping) return;
-    setState(() => _isCropping = true);
-
-    try {
-      final state = editorKey.currentState;
-      if (state == null) {
-        setState(() => _isCropping = false);
-        return;
-      }
-
-      final Uint8List stateData = state.rawImageData;
-      final Uint8List rawData = stateData.isNotEmpty
-          ? stateData
-          : await widget.file.readAsBytes();
-
-      final Rect? cropRect = state.getCropRect();
-      final EditActionDetails? action = state.editAction;
-
-      if (cropRect == null || action == null) {
-        setState(() => _isCropping = false);
-        return;
-      }
-
-      final Uint8List? croppedData = await compute(_cropSubGroupImageIsolate, {
-        'rawData': rawData,
-        'left': cropRect.left,
-        'top': cropRect.top,
-        'width': cropRect.width,
-        'height': cropRect.height,
-        'rotate': action.rotateAngle,
-        'flipY': action.flipY,
-      });
-
-      if (croppedData == null) {
-        if (mounted) {
-          AppSnackBar.error(context, 'Failed to crop image. Please try again.');
-          setState(() => _isCropping = false);
-        }
-        return;
-      }
-
-      final tempDir = Directory.systemTemp;
-      final target = File(
-        '${tempDir.path}/cropped_wife_${DateTime.now().millisecondsSinceEpoch}.jpg',
-      );
-      await target.writeAsBytes(croppedData);
-
-      widget.onCropped(target);
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        AppSnackBar.error(context, 'Error cropping image: $e');
-        setState(() => _isCropping = false);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Crop Wife Profile Picture'),
-        actions: [
-          _isCropping
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                )
-              : IconButton(icon: const Icon(Icons.done), onPressed: _cropImage),
-        ],
-      ),
-      body: Center(
-        child: ExtendedImage.file(
-          widget.file,
-          fit: BoxFit.contain,
-          mode: ExtendedImageMode.editor,
-          cacheRawData: true,
-          extendedImageEditorKey: editorKey,
-          initEditorConfigHandler: (state) {
-            return EditorConfig(
-              maxScale: 8.0,
-              cropRectPadding: const EdgeInsets.all(20),
-              hitTestSize: 20,
-              cornerColor: tabColor,
-              lineColor: Colors.white,
-              lineHeight: 2,
-              cornerSize: const Size(30, 3),
-              cropAspectRatio: 1,
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
 
 class CreateSubGroupScreen extends ConsumerStatefulWidget {
   final GroupModel parentGroup;
@@ -228,7 +56,7 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
     super.initState();
     _selectedSubGroupType = widget.initialSubGroupType;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(selectedGroupContacts.notifier).state = [];
+      ref.read(selectedGroupContacts.notifier).set([]);
     });
   }
 
@@ -245,19 +73,16 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
       initialGroupName: widget.parentGroup.name,
       onLocalFileSelected: (picked) async {
         if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => _SubGroupImageCropScreen(
-              file: picked,
-              onCropped: (croppedFile) {
-                setState(() {
-                  image = croppedFile;
-                  selectedImageUrl = null;
-                });
-              },
-            ),
-          ),
+        final croppedFile = await cropImageToSquare(
+          context,
+          picked,
+          title: 'Crop Profile Picture',
         );
+        if (!mounted || croppedFile == null) return;
+        setState(() {
+          image = croppedFile;
+          selectedImageUrl = null;
+        });
       },
       onRemoteUrlSelected: (url) async {
         if (!mounted) return;
@@ -318,7 +143,7 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
             subGroupType: _selectedSubGroupType,
           );
 
-      ref.read(selectedGroupContacts.notifier).state = [];
+      ref.read(selectedGroupContacts.notifier).set([]);
 
       if (mounted) {
         AppSnackBar.success(
@@ -398,7 +223,7 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
                             radius: 28,
                             backgroundImage: bgImage,
                             onBackgroundImageError:
-                                bgImage != null ? (_, __) {} : null,
+                                bgImage != null ? (_, _) {} : null,
                             backgroundColor: Colors.grey[800],
                             child: bgImage == null
                                 ? const Icon(Icons.group, color: Colors.white)

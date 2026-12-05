@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
@@ -148,7 +148,7 @@ class _HomeWidgetSettingsScreenState
                       return ListView.separated(
                         shrinkWrap: true,
                         itemCount: collections.length,
-                        separatorBuilder: (_, __) => Divider(
+                        separatorBuilder: (_, _) => Divider(
                           height: 1,
                           color: Colors.white.withValues(alpha: 0.06),
                         ),
@@ -309,7 +309,7 @@ class _HomeWidgetSettingsScreenState
                       return ListView.separated(
                         shrinkWrap: true,
                         itemCount: groups.length,
-                        separatorBuilder: (_, __) => Divider(
+                        separatorBuilder: (_, _) => Divider(
                           height: 1,
                           color: Colors.white.withValues(alpha: 0.06),
                         ),

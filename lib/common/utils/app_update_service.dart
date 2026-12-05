@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -293,18 +293,14 @@ typedef UpdateNotificationCanceller = Future<void> Function();
 /// Self-hosted in-app APK updater for non-Play-Store Android distribution.
 class AppUpdateService {
   AppUpdateService({
-    RemoteUpdateFetcher? remoteFetcher,
-    InstalledVersionReader? versionReader,
-    UpdateNotificationSender? notificationSender,
-    UpdateNotificationCanceller? notificationCanceller,
+    this._remoteFetcher,
+    this._versionReader,
+    this._notificationSender,
+    this._notificationCanceller,
     DateTime Function()? nowProvider,
     Dio? dio,
-    bool? isAndroidOverride,
-  })  : _remoteFetcher = remoteFetcher,
-        _versionReader = versionReader,
-        _notificationSender = notificationSender,
-        _notificationCanceller = notificationCanceller,
-        _nowProvider = nowProvider ?? DateTime.now,
+    this._isAndroidOverride,
+  })  : _nowProvider = nowProvider ?? DateTime.now,
         _dio = dio ??
             Dio(
               BaseOptions(
@@ -313,8 +309,7 @@ class AppUpdateService {
                 followRedirects: true,
                 maxRedirects: 5,
               ),
-            ),
-        _isAndroidOverride = isAndroidOverride;
+            );
 
   static final AppUpdateService instance = AppUpdateService();
 

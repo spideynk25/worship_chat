@@ -3,10 +3,10 @@ import 'dart:developer';
 import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -438,7 +438,8 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     );
 
     // ── Inject the reply into the provider so sendTextMessage picks it up ──
-    ref.read(messageReplyProvider.notifier).state = storyReply;
+    final replyNotifier = ref.read(messageReplyProvider.notifier);
+    replyNotifier.set(storyReply);
 
     // ── Fetch the status owner's FCM token ────────────────────────────────
     String fcmToken = '';
@@ -456,8 +457,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     } catch (_) {}
 
     if (!mounted) {
-      ref.read(messageReplyProvider.notifier).state = null;
-      setState(() => _isSendingReply = false);
+      replyNotifier.set(null);
       return;
     }
 
@@ -477,7 +477,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
         );
 
     // Clear the reply provider after sending
-    ref.read(messageReplyProvider.notifier).state = null;
+    replyNotifier.set(null);
 
     if (mounted) {
       setState(() {
@@ -512,7 +512,8 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
       repliedTo: ownerName,
     );
 
-    ref.read(messageReplyProvider.notifier).state = storyReply;
+    final replyNotifier = ref.read(messageReplyProvider.notifier);
+    replyNotifier.set(storyReply);
 
     String fcmToken = '';
     try {
@@ -529,7 +530,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     } catch (_) {}
 
     if (!mounted) {
-      ref.read(messageReplyProvider.notifier).state = null;
+      replyNotifier.set(null);
       return;
     }
 
@@ -547,7 +548,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
           "others",
         );
 
-    ref.read(messageReplyProvider.notifier).state = null;
+    replyNotifier.set(null);
 
     if (mounted) {
       _showReplySentToast(
@@ -744,9 +745,9 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                           fit: BoxFit.cover,
                           color: Colors.black.withValues(alpha: 0.4),
                           colorBlendMode: BlendMode.darken,
-                          placeholder: (_, __) =>
+                          placeholder: (_, _) =>
                               const ColoredBox(color: Colors.black),
-                          errorWidget: (_, __, ___) =>
+                          errorWidget: (_, _, _) =>
                               const ColoredBox(color: Colors.black),
                         ),
                       )
@@ -763,13 +764,13 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                           : CachedNetworkImage(
                               imageUrl: url,
                               fit: BoxFit.contain,
-                              placeholder: (_, __) => const Center(
+                              placeholder: (_, _) => const Center(
                                 child: CircularProgressIndicator(
                                   color: Colors.white54,
                                   strokeWidth: 1.5,
                                 ),
                               ),
-                              errorWidget: (_, __, ___) => const Icon(
+                              errorWidget: (_, _, _) => const Icon(
                                 Icons.broken_image_outlined,
                                 color: Colors.white30,
                                 size: 64,
@@ -838,7 +839,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                             padding: const EdgeInsets.symmetric(horizontal: 2),
                             child: AnimatedBuilder(
                               animation: _progressControllers[i],
-                              builder: (_, __) {
+                              builder: (_, _) {
                                 double val;
                                 if (i < _currentIndex) {
                                   val = 1.0;
@@ -1264,12 +1265,12 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                               width: 52,
                               height: 68,
                               fit: BoxFit.cover,
-                              placeholder: (_, __) => Container(
+                              placeholder: (_, _) => Container(
                                 width: 52,
                                 height: 68,
                                 color: Colors.white10,
                               ),
-                              errorWidget: (_, __, ___) => Container(
+                              errorWidget: (_, _, _) => Container(
                                 width: 52,
                                 height: 68,
                                 color: Colors.white10,
@@ -1399,7 +1400,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   itemCount: _quickEmojis.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
                   itemBuilder: (context, idx) {
                     final em = _quickEmojis[idx];
                     return GestureDetector(

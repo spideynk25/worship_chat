@@ -71,7 +71,7 @@ class GalleryMediaService {
     Future<Uint8List> Function(String url)? fetchBytes,
     Future<Directory?> Function()? downloadsDirectory,
     Future<Directory> Function()? documentsDirectory,
-    Future<Uri?> Function(String fileName, Uint8List bytes)? saveZipFile,
+    this._saveZipFile,
   }) : isDesktop = isDesktop ?? AppCapabilities.current.isDesktop,
        _download = download ?? _downloadImage,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
@@ -79,8 +79,7 @@ class GalleryMediaService {
        _saveToAlbum = saveToAlbum ?? _saveMobileImage,
        _fetchBytes = fetchBytes ?? _defaultFetchBytes,
        _downloadsDirectory = downloadsDirectory ?? getDownloadsDirectory,
-       _documentsDirectory = documentsDirectory ?? getApplicationDocumentsDirectory,
-       _saveZipFile = saveZipFile;
+       _documentsDirectory = documentsDirectory ?? getApplicationDocumentsDirectory;
 
   Future<List<File>> pickImages() async {
     if (isDesktop) {
@@ -552,8 +551,6 @@ class GalleryMediaService {
             dialogTitle: 'Save Gallery Animated GIF',
             fileName: gifFileName,
             bytes: gifBytes,
-            type: FileType.custom,
-            allowedExtensions: ['gif'],
           );
           return uri == null
               ? GallerySaveResult.cancelled
@@ -622,7 +619,6 @@ class GalleryMediaService {
       dialogTitle: isVideo ? 'Save video' : 'Save photo',
       fileName: fileName,
       bytes: bytes,
-      type: isVideo ? FileType.video : FileType.image,
     );
   }
 
@@ -631,8 +627,6 @@ class GalleryMediaService {
       dialogTitle: 'Save Gallery ZIP',
       fileName: fileName,
       bytes: bytes,
-      type: FileType.custom,
-      allowedExtensions: ['zip'],
     );
   }
 

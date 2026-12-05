@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
@@ -883,7 +883,7 @@ class _CollectionDetailScreenState
                                   imageUrl: bm.imageUrl,
                                   fit: BoxFit.cover,
                                   memCacheWidth: 400,
-                                  errorWidget: (_, __, ___) => Container(
+                                  errorWidget: (_, _, _) => Container(
                                     color: Colors.grey[900],
                                     child: const Icon(
                                       Icons.broken_image_outlined,

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,8 +18,9 @@ void main() {
 
   group('QueendomCustomization Model & Provider Tests', () {
     test('Default families and categories are pre-populated', () {
-      final notifier = QueendomCustomizationNotifier();
-      final state = notifier.state;
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final state = container.read(queendomCustomizationProvider);
 
       expect(state.customFamilies.isEmpty, isTrue);
       expect(state.customCategories.isEmpty, isTrue);
@@ -39,13 +40,21 @@ void main() {
     });
 
     test('Adding, editing, deleting, and resetting families works and persists', () async {
-      final notifier = QueendomCustomizationNotifier();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(queendomCustomizationProvider.notifier);
 
       // 1. Add custom family
       final addRes = await notifier.addFamily('Celestial');
       expect(addRes.success, isTrue);
-      expect(notifier.state.customFamilies.contains('Celestial'), isTrue);
-      expect(notifier.state.allFamilies.contains('Celestial'), isTrue);
+      expect(
+        container.read(queendomCustomizationProvider).customFamilies.contains('Celestial'),
+        isTrue,
+      );
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestial'),
+        isTrue,
+      );
 
       // Duplicate add fails
       final dupRes = await notifier.addFamily('celestial');
@@ -57,8 +66,14 @@ void main() {
         updatedName: 'Celestial Seraph',
       );
       expect(editRes.success, isTrue);
-      expect(notifier.state.allFamilies.contains('Celestial Seraph'), isTrue);
-      expect(notifier.state.allFamilies.contains('Celestial'), isFalse);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestial Seraph'),
+        isTrue,
+      );
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestial'),
+        isFalse,
+      );
 
       // Edit non-existent family fails
       final editGhost = await notifier.editFamily(
@@ -70,7 +85,10 @@ void main() {
       // 3. Delete family
       final delRes = await notifier.deleteFamily('Celestial Seraph');
       expect(delRes.success, isTrue);
-      expect(notifier.state.allFamilies.contains('Celestial Seraph'), isFalse);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Celestial Seraph'),
+        isFalse,
+      );
 
       // Deleting already removed family fails
       final delAgain = await notifier.deleteFamily('Celestial Seraph');
@@ -78,15 +96,23 @@ void main() {
 
       // 4. Reset to defaults
       await notifier.deleteFamily('Velisse');
-      expect(notifier.state.allFamilies.contains('Velisse'), isFalse);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Velisse'),
+        isFalse,
+      );
       final resetRes = await notifier.resetFamiliesToDefault();
       expect(resetRes.success, isTrue);
-      expect(notifier.state.allFamilies.contains('Velisse'), isTrue);
-      expect(notifier.state.familyOrder.length, 13);
+      expect(
+        container.read(queendomCustomizationProvider).allFamilies.contains('Velisse'),
+        isTrue,
+      );
+      expect(container.read(queendomCustomizationProvider).familyOrder.length, 13);
     });
 
     test('Adding, editing, deleting, and resetting categories works and persists', () async {
-      final notifier = QueendomCustomizationNotifier();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(queendomCustomizationProvider.notifier);
 
       const newCategory = QueendomCategory(
         title: 'Archangels',
@@ -99,15 +125,29 @@ void main() {
       // 1. Add category
       final addRes = await notifier.addCategory(newCategory);
       expect(addRes.success, isTrue);
-      expect(notifier.state.customCategories.any((c) => c.position == 'Archangel'), isTrue);
-      expect(notifier.state.allPositions.contains('Archangel'), isTrue);
+      expect(
+        container
+            .read(queendomCustomizationProvider)
+            .customCategories
+            .any((c) => c.position == 'Archangel'),
+        isTrue,
+      );
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Archangel'),
+        isTrue,
+      );
 
       // Duplicate add fails
       final dupRes = await notifier.addCategory(newCategory);
       expect(dupRes.success, isFalse);
 
       // Check structure
-      expect(notifier.state.categoryHasOtherFamilies('Archangel'), isTrue);
+      expect(
+        container
+            .read(queendomCustomizationProvider)
+            .categoryHasOtherFamilies('Archangel'),
+        isTrue,
+      );
       expect(GroupTemplateHelper.categoryHasOtherFamilies('Archangel'), isTrue);
 
       // 2. Edit category
@@ -122,9 +162,17 @@ void main() {
         ),
       );
       expect(editRes.success, isTrue);
-      expect(notifier.state.allPositions.contains('Seraph'), isTrue);
-      expect(notifier.state.allPositions.contains('Archangel'), isFalse);
-      final seraphCat = notifier.state.getCategoryByPosition('Seraph');
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Seraph'),
+        isTrue,
+      );
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Archangel'),
+        isFalse,
+      );
+      final seraphCat = container
+          .read(queendomCustomizationProvider)
+          .getCategoryByPosition('Seraph');
       expect(seraphCat, isNotNull);
       expect(seraphCat!.title, 'Seraphim Angels');
       expect(seraphCat.color, const Color(0xFFFF1493));
@@ -132,19 +180,30 @@ void main() {
       // 3. Delete category
       final delRes = await notifier.deleteCategory('Seraph');
       expect(delRes.success, isTrue);
-      expect(notifier.state.allPositions.contains('Seraph'), isFalse);
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Seraph'),
+        isFalse,
+      );
 
       // 4. Reset categories to defaults
       await notifier.deleteCategory('Goddess');
-      expect(notifier.state.allPositions.contains('Goddess'), isFalse);
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Goddess'),
+        isFalse,
+      );
       final resetRes = await notifier.resetCategoriesToDefault();
       expect(resetRes.success, isTrue);
-      expect(notifier.state.allPositions.contains('Goddess'), isTrue);
-      expect(notifier.state.allCategories.length, 13);
+      expect(
+        container.read(queendomCustomizationProvider).allPositions.contains('Goddess'),
+        isTrue,
+      );
+      expect(container.read(queendomCustomizationProvider).allCategories.length, 13);
     });
 
     test('Template generator formats deity name and wishes for custom category', () async {
-      final notifier = QueendomCustomizationNotifier();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(queendomCustomizationProvider.notifier);
       await notifier.addCategory(
         const QueendomCategory(
           title: 'Valkyries',
@@ -178,12 +237,15 @@ void main() {
         ],
       });
 
-      final notifier = QueendomCustomizationNotifier();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(queendomCustomizationProvider);
       await Future.delayed(const Duration(milliseconds: 50));
 
-      expect(notifier.state.getCategoryByPosition('Aura Elixiria')?.title, 'Aura Elixiria Goddesses');
-      expect(notifier.state.getCategoryByPosition('Core Supreme Goddess')?.title, 'Custom Supreme Title');
-      expect(notifier.state.getCategoryByPosition('Golden Blossom Goddess')?.title, 'Golden Blossom Goddesses');
+      final state = container.read(queendomCustomizationProvider);
+      expect(state.getCategoryByPosition('Aura Elixiria')?.title, 'Aura Elixiria Goddesses');
+      expect(state.getCategoryByPosition('Core Supreme Goddess')?.title, 'Custom Supreme Title');
+      expect(state.getCategoryByPosition('Golden Blossom Goddess')?.title, 'Golden Blossom Goddesses');
     });
   });
 

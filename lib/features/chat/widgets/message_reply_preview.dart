@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
@@ -10,7 +10,7 @@ class MessageReplyPreview extends ConsumerWidget {
   const MessageReplyPreview({super.key});
 
   void cancelReply(WidgetRef ref) {
-    ref.read(messageReplyProvider.notifier).state = null;
+    ref.read(messageReplyProvider.notifier).set(null);
   }
 
   Widget _buildPhotoPreview(String? fileMessageData) {

@@ -8,7 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -750,7 +750,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
     if (!_isMapReady) return;
     final pts = <LatLng>[
       ..._activeSharers.map((s) => s.position),
-      if (_myPosition != null) _myPosition!,
+      ?_myPosition,
       if (_droppedPin != null) _droppedPin!.latLng,
     ];
     if (pts.isEmpty) return;
@@ -1420,7 +1420,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 4),
           itemCount: _searchResults.length,
-          separatorBuilder: (_, __) => Divider(
+          separatorBuilder: (_, _) => Divider(
             height: 1,
             color: Colors.white.withValues(alpha: 0.08),
           ),
@@ -1732,7 +1732,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
           ),
         AnimatedBuilder(
           animation: _pulseController,
-          builder: (_, __) {
+          builder: (_, _) {
             final s = 0.8 + (_pulseController.value * 0.65);
             return Transform.scale(
               scale: s,
@@ -1834,9 +1834,9 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
               ? CachedNetworkImage(
                   imageUrl: s.profilePic!,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) =>
+                  placeholder: (_, _) =>
                       const Icon(Icons.person, color: Colors.white54, size: 18),
-                  errorWidget: (_, __, ___) =>
+                  errorWidget: (_, _, _) =>
                       const Icon(Icons.person, color: Colors.white54, size: 18),
                 )
               : const Icon(Icons.person, color: Colors.white54, size: 18),
@@ -1876,9 +1876,9 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
             ? CachedNetworkImage(
                 imageUrl: s.profilePic!,
                 fit: BoxFit.cover,
-                placeholder: (_, __) =>
+                placeholder: (_, _) =>
                     const Icon(Icons.person, color: Colors.white54, size: 15),
-                errorWidget: (_, __, ___) =>
+                errorWidget: (_, _, _) =>
                     const Icon(Icons.person, color: Colors.white54, size: 15),
               )
             : const Icon(Icons.person, color: Colors.white54, size: 15),
@@ -1909,7 +1909,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
             if (isActuallyLive)
               AnimatedBuilder(
                 animation: _pulseController,
-                builder: (_, __) {
+                builder: (_, _) {
                   final scale = 1.0 + (_pulseController.value * 0.46);
                   final opacity =
                       (1.0 - _pulseController.value).clamp(0.0, 1.0);
@@ -1951,12 +1951,12 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
                     ? CachedNetworkImage(
                         imageUrl: sharer.profilePic!,
                         fit: BoxFit.cover,
-                        placeholder: (_, __) => const Icon(
+                        placeholder: (_, _) => const Icon(
                           Icons.person,
                           color: Colors.white,
                           size: 24,
                         ),
-                        errorWidget: (_, __, ___) => const Icon(
+                        errorWidget: (_, _, _) => const Icon(
                           Icons.person,
                           color: Colors.white,
                           size: 24,
@@ -2477,7 +2477,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: active.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (_, idx) {
                   final s = active[idx];
                   final selected = _focusedSharerId == s.userId;
@@ -2521,7 +2521,7 @@ class _LiveLocationScreenState extends State<LiveLocationScreen>
                                 radius: 15,
                                 backgroundImage: bgImage,
                                 onBackgroundImageError:
-                                    bgImage != null ? (_, __) {} : null,
+                                    bgImage != null ? (_, _) {} : null,
                                 child: bgImage == null
                                     ? Text(
                                         s.name.isNotEmpty ? s.name[0] : 'U',

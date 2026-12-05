@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -54,14 +54,23 @@ String resolveActualDirectoryPath(String rawPath) {
       final sub = path.substring(primaryIdx + 'primary:'.length);
       path = '/storage/emulated/0/$sub';
     } else {
-      final storageMatch =
-          RegExp(r'/storage/[A-Za-z0-9_-]+/[^:]*').firstMatch(path);
-      if (storageMatch != null &&
-          !storageMatch.group(0)!.contains('/storage/raw')) {
-        path = storageMatch.group(0)!;
+      final treeVolMatch = RegExp(
+        r'(?:^|/tree/)([A-Za-z0-9_-]+):(.*)$',
+      ).firstMatch(path);
+      if (treeVolMatch != null && treeVolMatch.group(1) != 'raw') {
+        final vol = treeVolMatch.group(1)!;
+        final sub = treeVolMatch.group(2)!;
+        path = sub.isEmpty ? '/storage/$vol' : '/storage/$vol/$sub';
       } else {
-        path = path.replaceFirst(RegExp(r'^.*?/storage/raw[:/]*'), '/');
-        path = path.replaceFirst(RegExp(r'^raw:/*'), '/');
+        final storageMatch =
+            RegExp(r'/storage/[A-Za-z0-9_-]+/[^:]*').firstMatch(path);
+        if (storageMatch != null &&
+            !storageMatch.group(0)!.contains('/storage/raw')) {
+          path = storageMatch.group(0)!;
+        } else {
+          path = path.replaceFirst(RegExp(r'^.*?/storage/raw[:/]*'), '/');
+          path = path.replaceFirst(RegExp(r'^raw:/*'), '/');
+        }
       }
     }
   }
@@ -121,16 +130,32 @@ class FolderGalleryScreen extends ConsumerStatefulWidget {
     return FolderPickerBottomSheet.show(context, accentColor: accentColor);
   }
 
+  static Future<String?> _pickFolderPath({
+    required String dialogTitle,
+    String? initialDirectory,
+  }) async {
+    final pickedUri = await FilePicker.pickDirectory(
+      dialogTitle: dialogTitle,
+      initialDirectory: initialDirectory,
+    );
+    if (pickedUri == null) return null;
+    final raw = pickedUri.scheme == 'file'
+        ? pickedUri.toFilePath()
+        : pickedUri.toString();
+    final resolved = resolveActualDirectoryPath(raw).trim();
+    return resolved.isEmpty ? null : resolved;
+  }
+
   /// Opens the native folder picker and pushes [FolderGalleryScreen] on success.
   static Future<void> openFolder(
     BuildContext context, {
     Color accentColor = tabColor,
   }) async {
     try {
-      final selectedPath = await FilePicker.getDirectoryPath(
+      final selectedPath = await _pickFolderPath(
         dialogTitle: 'Select Photos Folder',
       );
-      if (selectedPath == null || selectedPath.trim().isEmpty) return;
+      if (selectedPath == null) return;
       if (!context.mounted) return;
 
       Navigator.push(
@@ -264,12 +289,12 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
 
   Future<void> _pickAnotherFolder() async {
     try {
-      final selectedPath = await FilePicker.getDirectoryPath(
+      final selectedPath = await FolderGalleryScreen._pickFolderPath(
         dialogTitle: 'Select Photos Folder',
         initialDirectory: _folderPath,
       );
-      if (selectedPath != null && selectedPath.trim().isNotEmpty && mounted) {
-        _loadFolder(selectedPath.trim());
+      if (selectedPath != null && mounted) {
+        _loadFolder(selectedPath);
       }
     } catch (e) {
       log('Pick folder error: $e');
@@ -317,12 +342,11 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
 
   Future<void> _addFolderToMultiShuffle() async {
     try {
-      final selectedPath = await FilePicker.getDirectoryPath(
+      final cleanPath = await FolderGalleryScreen._pickFolderPath(
         dialogTitle: 'Select Additional Folder to Multi-Shuffle',
         initialDirectory: _folderPath,
       );
-      if (selectedPath == null || selectedPath.trim().isEmpty) return;
-      final cleanPath = selectedPath.trim();
+      if (cleanPath == null) return;
       final newFiles = _scanFolder(cleanPath);
       if (newFiles.isEmpty) {
         if (mounted) {
@@ -1002,7 +1026,7 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: _recentFolders.length,
-                      separatorBuilder: (_, __) =>
+                      separatorBuilder: (_, _) =>
                           const Divider(color: Colors.white10, height: 1),
                       itemBuilder: (_, index) {
                         final item = _recentFolders[index];
@@ -1538,7 +1562,7 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: _recentFolders.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (_, index) {
                 final item = _recentFolders[index];
                 return Material(
@@ -1761,7 +1785,7 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
                           file,
                           fit: BoxFit.cover,
                           cacheWidth: 400,
-                          errorBuilder: (_, __, ___) => Container(
+                          errorBuilder: (_, _, _) => Container(
                             color: Colors.grey[900],
                             child: const Icon(
                               Icons.broken_image_rounded,
@@ -2010,12 +2034,12 @@ class _LocalFullscreenViewerState extends State<_LocalFullscreenViewer> {
               imageProvider: FileImage(_files[i]),
               minScale: PhotoViewComputedScale.contained,
               maxScale: PhotoViewComputedScale.covered * 4,
-              onTapUp: (_, __, ___) => setState(() => _overlayOn = !_overlayOn),
+              onTapUp: (_, _, _) => setState(() => _overlayOn = !_overlayOn),
               heroAttributes: PhotoViewHeroAttributes(
                 tag: 'local_file_${_files[i].path}',
               ),
             ),
-            loadingBuilder: (_, __) =>
+            loadingBuilder: (_, _) =>
                 const Center(child: CircularProgressIndicator()),
           ),
 

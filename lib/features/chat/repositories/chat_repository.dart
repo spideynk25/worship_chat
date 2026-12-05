@@ -6,9 +6,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/adapters.dart';
+import 'package:hive_ce_flutter/adapters.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
@@ -908,6 +908,8 @@ class ChatRepository {
     if (currentUserId == null) return;
 
     try {
+      // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+      // ignore: deprecated_member_use
       final myToken = await FirebaseMessaging.instance.getToken() ?? '';
 
       // The receiver's contact entry on the receiver's device should keep their own wallpaper.

@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -281,7 +281,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
     if (Hive.isBoxOpen('userBox')) {
       currentUser = Hive.box<UserModel>('userBox').get('currentUser');
     }
-    currentUser ??= ref.watch(userDataAuthProvider).valueOrNull;
+    currentUser ??= ref.watch(userDataAuthProvider).value;
 
     final sourceGroupId = widget.sourceGroupId?.trim() ?? '';
     final hasSourceGroup =
@@ -349,7 +349,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                                   ? CachedNetworkImage(
                                       imageUrl: cleanUrl,
                                       fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) => Container(
+                                      errorWidget: (_, _, _) => Container(
                                         color: const Color(0xFF242038),
                                       ),
                                     )
@@ -604,7 +604,7 @@ class _SetAsProfilePicSheetState extends ConsumerState<SetAsProfilePicSheet> {
                       child: ListView.separated(
                         shrinkWrap: true,
                         itemCount: filteredGroups.length,
-                        separatorBuilder: (_, __) => const Divider(
+                        separatorBuilder: (_, _) => const Divider(
                           height: 1,
                           color: Colors.white10,
                         ),

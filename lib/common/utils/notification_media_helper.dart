@@ -2,12 +2,13 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -144,12 +145,16 @@ class NotificationMediaHelper {
     return '${prefix}w_$sizePx,h_$sizePx,c_fill,g_face,q_auto,f_png/$rest';
   }
 
+  @visibleForTesting
+  static Directory? debugCacheDirOverride;
+
   static Future<Directory> _resolveCacheDir(Directory? override) async {
-    if (override != null) {
-      if (!override.existsSync()) {
-        await override.create(recursive: true);
+    final effectiveOverride = override ?? debugCacheDirOverride;
+    if (effectiveOverride != null) {
+      if (!effectiveOverride.existsSync()) {
+        await effectiveOverride.create(recursive: true);
       }
-      return override;
+      return effectiveOverride;
     }
     final tempDir = await getTemporaryDirectory();
     final dir = Directory(p.join(tempDir.path, 'notif_media'));
@@ -310,38 +315,95 @@ class NotificationMediaHelper {
 
       if (rawBytes == null || rawBytes.isEmpty) return null;
 
-      final decoded = img.decodeImage(Uint8List.fromList(rawBytes));
-      if (decoded == null) return null;
-
-      final minDim = math.min(decoded.width, decoded.height);
-      final cropX = (decoded.width - minDim) ~/ 2;
-      final cropY = (decoded.height - minDim) ~/ 2;
-      final square = (decoded.width == minDim && decoded.height == minDim)
-          ? decoded
-          : img.copyCrop(
-              decoded,
-              x: cropX,
-              y: cropY,
-              width: minDim,
-              height: minDim,
-            );
-
-      final resized = (square.width == sizePx && square.height == sizePx)
-          ? square
-          : img.copyResize(
-              square,
-              width: sizePx,
-              height: sizePx,
-              interpolation: img.Interpolation.linear,
-            );
-
-      final circular = _maskCircle(resized, sizePx);
-      final pngBytes = img.encodePng(circular);
-      await cacheFile.writeAsBytes(pngBytes, flush: true);
+      final file = await writeCircularAvatarFromBytes(
+        rawBytes: Uint8List.fromList(rawBytes),
+        targetFile: cacheFile,
+        sizePx: sizePx,
+      );
+      if (file == null) return null;
       await _pruneCacheDir(cacheDir);
-      return cacheFile;
+      return file;
     } catch (e) {
       log('⚠️ NotificationMediaHelper.downloadCircularAvatar skipped: $e');
+      return null;
+    }
+  }
+
+  /// Decodes raw image bytes, center-crops to a square, applies an anti-aliased
+  /// circular mask at [sizePx], and writes the resulting PNG to [targetFile].
+  static Future<File?> writeCircularAvatarFromBytes({
+    required Uint8List rawBytes,
+    required File targetFile,
+    int sizePx = 192,
+  }) async {
+    if (rawBytes.isEmpty) return null;
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return null;
+
+    final minDim = math.min(decoded.width, decoded.height);
+    final cropX = (decoded.width - minDim) ~/ 2;
+    final cropY = (decoded.height - minDim) ~/ 2;
+    final square = (decoded.width == minDim && decoded.height == minDim)
+        ? decoded
+        : img.copyCrop(
+            decoded,
+            x: cropX,
+            y: cropY,
+            width: minDim,
+            height: minDim,
+          );
+
+    final resized = (square.width == sizePx && square.height == sizePx)
+        ? square
+        : img.copyResize(
+            square,
+            width: sizePx,
+            height: sizePx,
+            interpolation: img.Interpolation.linear,
+          );
+
+    final circular = _maskCircle(resized, sizePx);
+    final pngBytes = img.encodePng(circular);
+    if (!targetFile.parent.existsSync()) {
+      await targetFile.parent.create(recursive: true);
+    }
+    await targetFile.writeAsBytes(pngBytes, flush: true);
+    return targetFile;
+  }
+
+  /// Loads a bundled Flutter asset image, circular-crops it into a PNG file,
+  /// and caches it for system notifications (e.g. AI companion notifications).
+  static Future<File?> createCircularAvatarFromAsset({
+    required String assetPath,
+    int sizePx = 192,
+    Directory? cacheDirOverride,
+    AssetBundle? assetBundleOverride,
+  }) async {
+    try {
+      final cacheDir = await _resolveCacheDir(cacheDirOverride);
+      final hash = _hashKey('asset:$assetPath');
+      final cacheFile =
+          File(p.join(cacheDir.path, 'asset_avatar_${hash}_$sizePx.png'));
+
+      if (cacheFile.existsSync() && cacheFile.lengthSync() > 0) {
+        return cacheFile;
+      }
+
+      final byteData = await (assetBundleOverride ?? rootBundle).load(assetPath);
+      final bytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+      final file = await writeCircularAvatarFromBytes(
+        rawBytes: bytes,
+        targetFile: cacheFile,
+        sizePx: sizePx,
+      );
+      if (file == null) return null;
+      await _pruneCacheDir(cacheDir);
+      return file;
+    } catch (e) {
+      log('⚠️ NotificationMediaHelper.createCircularAvatarFromAsset skipped ($assetPath): $e');
       return null;
     }
   }

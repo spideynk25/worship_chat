@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gallery_saver_plus/gallery_saver.dart';
@@ -1119,7 +1119,7 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
               ),
               minScale: PhotoViewComputedScale.contained,
               maxScale: PhotoViewComputedScale.covered * 4,
-              onTapUp: (_, __, ___) => setState(() => _overlayOn = !_overlayOn),
+              onTapUp: (_, _, _) => setState(() => _overlayOn = !_overlayOn),
               heroAttributes: PhotoViewHeroAttributes(
                 tag: 'gallery_${widget.images[i].imageId}',
               ),

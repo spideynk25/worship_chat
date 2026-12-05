@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -140,7 +140,6 @@ void main() {
         shadowPaint,
       );
 
-      final contentInset = 0.0; // full natural wings
       final effectiveImgW = imgW;
       final srcSliceW = effectiveImgW / (totalSlices * (frontArc / math.pi));
       final rearImgW = 512.0;

@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/models/user_model.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
@@ -25,6 +25,8 @@ class FCMTokenManager {
     }
     try {
       await _messaging.setAutoInitEnabled(false);
+      // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+      // ignore: deprecated_member_use
       await _messaging.deleteToken().timeout(const Duration(seconds: 5));
     } catch (e) {
       log('Could not clear this tablet installation notification token: $e');
@@ -58,6 +60,8 @@ class FCMTokenManager {
       }
 
       // Always listen for token refresh
+      // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+      // ignore: deprecated_member_use
       _messaging.onTokenRefresh.listen((newToken) {
         log('🔄 FCM token refreshed: $newToken');
         _saveFCMTokenToFirestore(newToken);
@@ -105,6 +109,8 @@ class FCMTokenManager {
       String? token;
       for (int attempt = 1; attempt <= maxRetries; attempt++) {
         try {
+          // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+          // ignore: deprecated_member_use
           token = await _messaging.getToken();
           if (token != null && token.isNotEmpty) break;
         } catch (e) {
@@ -270,6 +276,8 @@ class FCMTokenManager {
           '⚠️ No tokens from user documents, checking stored group.fcmTokens as fallback',
         );
         final storedTokens = List<String>.from(groupData['fcmTokens'] ?? []);
+        // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+        // ignore: deprecated_member_use
         final currentToken = await _messaging.getToken();
         tokens = storedTokens
             .where((t) => t.isNotEmpty && t != currentToken)

@@ -2,14 +2,12 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloudinary_flutter/cloudinary_context.dart';
-import 'package:cloudinary_url_gen/cloudinary.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/adapters.dart';
+import 'package:hive_ce_flutter/adapters.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
@@ -118,6 +116,8 @@ class AuthRepository {
       String? token;
       if (AppCapabilities.current.notificationsEnabled) {
         try {
+          // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+          // ignore: deprecated_member_use
           token = await FirebaseMessaging.instance.getToken();
         } catch (e) {
           log('Could not get FCM token during registration: $e');
@@ -385,6 +385,8 @@ class AuthRepository {
 
       if (AppCapabilities.current.notificationsEnabled && existingFcm.isEmpty) {
         try {
+          // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+          // ignore: deprecated_member_use
           existingFcm = await FirebaseMessaging.instance.getToken() ?? "";
         } catch (_) {}
       }
@@ -598,9 +600,6 @@ class AuthRepository {
   Future<String?> uploadImageToCloudinary(File file) async {
     try {
       log("reached image cloundinary");
-      CloudinaryContext.cloudinary = Cloudinary.fromCloudName(
-        cloudName: "djr22nlx9",
-      );
       final dio = Dio();
       const url = 'https://api.cloudinary.com/v1_1/djr22nlx9/upload';
 

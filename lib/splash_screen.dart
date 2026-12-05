@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 
 /// A modern, tier-1 splash screen for Worship Chat with coordinated entrance animations,
@@ -210,7 +210,7 @@ class _SplashScreenState extends State<SplashScreen>
                                     'assets/app icons/app_icon.jpg',
                                     fit: BoxFit.cover,
                                     filterQuality: FilterQuality.high,
-                                    errorBuilder: (_, __, ___) => Container(
+                                    errorBuilder: (_, _, _) => Container(
                                       decoration: const BoxDecoration(
                                         gradient: LinearGradient(
                                           colors: [tabColor, accentOrange],

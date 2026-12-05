@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
@@ -372,7 +372,7 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                                               const Color(0xFF221E36),
                                           backgroundImage: bgImage,
                                           onBackgroundImageError:
-                                              bgImage != null ? (_, __) {} : null,
+                                              bgImage != null ? (_, _) {} : null,
                                           child: bgImage == null
                                               ? Text(
                                                   selectedQueendomGroup!
@@ -762,7 +762,7 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                   imagePath,
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.high,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorBuilder: (_, _, _) => Container(
                     color: Colors.grey[850],
                     child: Icon(Icons.person, color: crownColor),
                   ),
@@ -1053,14 +1053,14 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                                     width: 38,
                                     height: 38,
                                     fit: BoxFit.cover,
-                                    placeholder: (_, __) => Center(
+                                    placeholder: (_, _) => Center(
                                       child: Icon(
                                         isBirthday ? Icons.cake : Icons.celebration,
                                         color: Colors.white,
                                         size: 19,
                                       ),
                                     ),
-                                    errorWidget: (_, __, ___) => Center(
+                                    errorWidget: (_, _, _) => Center(
                                       child: Icon(
                                         isBirthday ? Icons.cake : Icons.celebration,
                                         color: Colors.white,

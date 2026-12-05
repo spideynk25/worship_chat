@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:developer';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
@@ -16,7 +16,7 @@ import 'package:worship_chat/features/group/controller/group_gallery_controller.
 import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/user_model.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// Extract clean media URL from fileMessageData (which may be plain URL or JSON wrapper).
 String _extractCleanMediaUrl(String? raw) {
@@ -672,7 +672,7 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
                       fit: BoxFit.cover,
                       memCacheWidth: 128,
                       memCacheHeight: 128,
-                      errorWidget: (_, __, ___) => Container(
+                      errorWidget: (_, _, _) => Container(
                         width: 42,
                         height: 42,
                         color: tabColor.withValues(alpha: 0.2),
@@ -787,7 +787,7 @@ class _ForwardMessageSheetState extends ConsumerState<ForwardMessageSheet>
                 fit: BoxFit.cover,
                 memCacheWidth: 128,
                 memCacheHeight: 128,
-                errorWidget: (_, __, ___) => Container(
+                errorWidget: (_, _, _) => Container(
                   width: 38,
                   height: 38,
                   color: tabColor.withValues(alpha: 0.2),

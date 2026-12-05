@@ -5,10 +5,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
@@ -772,7 +772,7 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
                     fit: BoxFit.cover,
                     memCacheWidth: 240,
                     memCacheHeight: 240,
-                    placeholder: (_, __) => Container(
+                    placeholder: (_, _) => Container(
                       color: const Color(0xFF1F1F2E),
                       child: Center(
                         child: Icon(
@@ -782,7 +782,7 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
                         ),
                       ),
                     ),
-                    errorWidget: (_, __, ___) => _buildFallbackAvatar(group),
+                    errorWidget: (_, _, _) => _buildFallbackAvatar(group),
                   )
                 : _buildFallbackAvatar(group),
           ),
@@ -1133,7 +1133,7 @@ class _ManageShortcutsSheetState extends State<_ManageShortcutsSheet> {
                       vertical: 6,
                     ),
                     itemCount: filteredGroups.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final group = filteredGroups[index];
                       final isSelected = _selectedIds.contains(group.groupId);
@@ -1171,7 +1171,7 @@ class _ManageShortcutsSheetState extends State<_ManageShortcutsSheet> {
                                         fit: BoxFit.cover,
                                         memCacheWidth: 144,
                                         memCacheHeight: 144,
-                                        errorWidget: (_, __, ___) =>
+                                        errorWidget: (_, _, _) =>
                                             _buildGroupPlaceholder(),
                                       )
                                     : _buildGroupPlaceholder(),

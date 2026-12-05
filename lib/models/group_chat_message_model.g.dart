@@ -8,7 +8,7 @@ part of 'group_chat_message_model.dart';
 
 class GroupChatMessageModelAdapter extends TypeAdapter<GroupChatMessageModel> {
   @override
-  final int typeId = 2;
+  final typeId = 2;
 
   @override
   GroupChatMessageModel read(BinaryReader reader) {
@@ -17,30 +17,18 @@ class GroupChatMessageModelAdapter extends TypeAdapter<GroupChatMessageModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return GroupChatMessageModel(
-      senderId: fields[0] as String? ?? '',
-      receiverIds: (fields[1] as List?)?.cast<String>() ?? <String>[],
-      text: fields[3] as String? ?? '',
-      messageType: fields[4] as String? ?? 'text',
-      timeSent: fields[5] as DateTime? ?? DateTime.now(),
-      messageId: fields[6] as String? ?? '',
-      isSeen: fields[7] as bool? ?? false,
+      senderId: fields[0] as String,
+      receiverIds: (fields[1] as List).cast<String>(),
+      text: fields[3] as String,
+      messageType: fields[4] as String,
+      timeSent: fields[5] as DateTime,
+      messageId: fields[6] as String,
       fileMessageData: fields[8] as String?,
-      repliedMessage: fields[9] as String? ?? '',
-      repliedTo: fields[10] as String? ?? '',
-      repliedMessageType: fields[11] as String? ?? 'text',
-      groupId: fields[2] as String? ?? '',
-      isDelivered: fields[12] as bool? ?? false,
-      reactions: (fields[13] is Map)
-          ? Map<String, String>.from(
-              (fields[13] as Map).map(
-                (k, v) => MapEntry(k.toString(), v.toString()),
-              ),
-            )
-          : const {},
-      isEdited: fields[14] as bool? ?? false,
-      isDeleted: fields[15] as bool? ?? false,
-      deletedFor: (fields[16] as List?)?.cast<String>() ?? const <String>[],
-      isPinned: fields[17] as bool? ?? false,
+      repliedMessage: fields[9] as String,
+      repliedTo: fields[10] as String,
+      repliedMessageType: fields[11] as String,
+      groupId: fields[2] as String,
+      reactions: (fields[13] as Map?)?.cast<String, String>(),
       pinnedAt: fields[18] as DateTime?,
       pinnedBy: fields[19] as String?,
     );
@@ -49,7 +37,7 @@ class GroupChatMessageModelAdapter extends TypeAdapter<GroupChatMessageModel> {
   @override
   void write(BinaryWriter writer, GroupChatMessageModel obj) {
     writer
-      ..writeByte(20)
+      ..writeByte(14)
       ..writeByte(0)
       ..write(obj.senderId)
       ..writeByte(1)
@@ -64,8 +52,6 @@ class GroupChatMessageModelAdapter extends TypeAdapter<GroupChatMessageModel> {
       ..write(obj.timeSent)
       ..writeByte(6)
       ..write(obj.messageId)
-      ..writeByte(7)
-      ..write(obj.isSeen)
       ..writeByte(8)
       ..write(obj.fileMessageData)
       ..writeByte(9)
@@ -74,18 +60,8 @@ class GroupChatMessageModelAdapter extends TypeAdapter<GroupChatMessageModel> {
       ..write(obj.repliedTo)
       ..writeByte(11)
       ..write(obj.repliedMessageType)
-      ..writeByte(12)
-      ..write(obj.isDelivered)
       ..writeByte(13)
       ..write(obj.reactions)
-      ..writeByte(14)
-      ..write(obj.isEdited)
-      ..writeByte(15)
-      ..write(obj.isDeleted)
-      ..writeByte(16)
-      ..write(obj.deletedFor)
-      ..writeByte(17)
-      ..write(obj.isPinned)
       ..writeByte(18)
       ..write(obj.pinnedAt)
       ..writeByte(19)

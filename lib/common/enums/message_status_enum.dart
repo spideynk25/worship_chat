@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// WhatsApp-style 4-stage message delivery lifecycle status:
 /// 1. [sending] - Clock icon (In-flight / Uploading media)

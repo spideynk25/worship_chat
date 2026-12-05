@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:developer';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/models/group.dart';
@@ -262,7 +262,7 @@ class _DynamicTextWidgetState extends State<DynamicTextWidget> {
           alignment: Alignment.topLeft,
           children: <Widget>[
             ...previousChildren,
-            if (currentChild != null) currentChild,
+            ?currentChild,
           ],
         );
       },

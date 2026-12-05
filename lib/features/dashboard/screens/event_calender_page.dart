@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
@@ -376,7 +376,7 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                                               const Color(0xFF221E36),
                                           backgroundImage: bgImage,
                                           onBackgroundImageError:
-                                              bgImage != null ? (_, __) {} : null,
+                                              bgImage != null ? (_, _) {} : null,
                                           child: bgImage == null
                                               ? Text(
                                                   selectedQueendomGroup!
@@ -823,7 +823,7 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                                               const Color(0xFF221E36),
                                           backgroundImage: bgImage,
                                           onBackgroundImageError:
-                                              bgImage != null ? (_, __) {} : null,
+                                              bgImage != null ? (_, _) {} : null,
                                           child: bgImage == null
                                               ? Text(
                                                   (connectedGroupName != null &&
@@ -1347,7 +1347,7 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                                       child: CachedNetworkImage(
                                         imageUrl: groupPic,
                                         fit: BoxFit.cover,
-                                        errorWidget: (_, __, ___) => Container(
+                                        errorWidget: (_, _, _) => Container(
                                           color: isBday
                                               ? const Color(0xFFFF2D78)
                                               : tabColor,
@@ -1908,12 +1908,12 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                                     width: 44,
                                     height: 44,
                                     fit: BoxFit.cover,
-                                    placeholder: (_, __) =>
+                                    placeholder: (_, _) =>
                                         _buildEventAvatarPlaceholder(
                                       isBirthday: isBirthday,
                                       isRecurring: event.isRecurring,
                                     ),
-                                    errorWidget: (_, __, ___) =>
+                                    errorWidget: (_, _, _) =>
                                         _buildEventAvatarPlaceholder(
                                       isBirthday: isBirthday,
                                       isRecurring: event.isRecurring,

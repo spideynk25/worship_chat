@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:worship_chat/colors.dart';
@@ -1151,7 +1151,7 @@ class _TextRemoverOverlayPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    final allStrokes = [...strokes, if (activeStroke != null) activeStroke!];
+    final allStrokes = [...strokes, ?activeStroke];
     for (final s in allStrokes) {
       if (s.points.isEmpty) continue;
       strokePaint.strokeWidth = s.radius * 2 * scale;

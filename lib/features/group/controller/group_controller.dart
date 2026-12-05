@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/repository/group_repository.dart';
@@ -246,7 +246,7 @@ class GroupController {
       );
 
       // ✅ Use .notifier.state instead of deprecated .state provider
-      ref.read(messageReplyProvider.notifier).state = null;
+      ref.read(messageReplyProvider.notifier).set(null);
     } catch (e) {
       log("error in send text message group_controller: $e");
     }

@@ -27,7 +27,7 @@ class QueendomCustomizationService {
 }
 
 /// StateNotifier managing Queendom Families and Categories (CRUD operations and persistence).
-class QueendomCustomizationNotifier extends StateNotifier<QueendomCustomizationState> {
+class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState> {
   static const String allFamiliesPrefKey = 'queendom_all_families_key';
   static const String allCategoriesPrefKey = 'queendom_all_categories_key';
 
@@ -35,8 +35,10 @@ class QueendomCustomizationNotifier extends StateNotifier<QueendomCustomizationS
   static const String legacyCustomFamiliesPrefKey = 'queendom_custom_families_key';
   static const String legacyCustomCategoriesPrefKey = 'queendom_custom_categories_key';
 
-  QueendomCustomizationNotifier() : super(const QueendomCustomizationState()) {
+  @override
+  QueendomCustomizationState build() {
     _loadFromPrefs();
+    return const QueendomCustomizationState();
   }
 
   static const Map<String, String> _legacyShortTitlesByPosition = {
@@ -129,6 +131,7 @@ class QueendomCustomizationNotifier extends StateNotifier<QueendomCustomizationS
         loadedCategories = List.from(QueendomCategory.defaultCategories);
       }
 
+      if (!ref.mounted) return;
       state = state.copyWith(
         families: loadedFamilies,
         categories: loadedCategories,
@@ -398,6 +401,6 @@ class QueendomCustomizationNotifier extends StateNotifier<QueendomCustomizationS
 }
 
 final queendomCustomizationProvider =
-    StateNotifierProvider<QueendomCustomizationNotifier, QueendomCustomizationState>((ref) {
-  return QueendomCustomizationNotifier();
-});
+    NotifierProvider<QueendomCustomizationNotifier, QueendomCustomizationState>(
+      QueendomCustomizationNotifier.new,
+    );

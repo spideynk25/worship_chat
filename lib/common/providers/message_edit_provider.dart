@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 
 class MessageEdit {
   final String messageId;
@@ -18,5 +19,8 @@ class MessageEdit {
   });
 }
 
-final messageEditProvider = StateProvider<MessageEdit?>((ref) => null);
+final messageEditProvider =
+    NotifierProvider<MutableStateNotifier<MessageEdit?>, MessageEdit?>(
+      () => MutableStateNotifier<MessageEdit?>(() => null),
+    );
 

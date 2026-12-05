@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
@@ -311,7 +311,7 @@ class _MultiGalleryShuffledScreenState
                 CachedNetworkImage(
                   imageUrl: item.imageUrl,
                   fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => Container(
+                  errorWidget: (_, _, _) => Container(
                     color: Colors.white10,
                     child: const Icon(Icons.broken_image,
                         color: Colors.white38),

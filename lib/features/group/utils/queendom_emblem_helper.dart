@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 export 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 
@@ -230,7 +230,7 @@ class QueendomEmblemHelper {
         width: size,
         height: size,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
       ),
     );
 
@@ -343,7 +343,7 @@ class QueendomEmblemHelper {
                   width: emblemSize,
                   height: emblemSize,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
               ),
             ),
@@ -361,7 +361,7 @@ class QueendomEmblemHelper {
                   width: emblemSize,
                   height: emblemSize,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
               ),
             ),
@@ -385,7 +385,7 @@ class QueendomEmblemHelper {
               width: effectiveFamilySize,
               height: effectiveFamilySize,
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
         ),
@@ -456,7 +456,7 @@ class QueendomEmblemWidget extends StatelessWidget {
       width: size,
       height: size,
       fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => fallback ?? const SizedBox.shrink(),
+      errorBuilder: (_, _, _) => fallback ?? const SizedBox.shrink(),
     );
   }
 }
@@ -553,7 +553,7 @@ class QueendomFamilyEmblemHelper {
         width: size,
         height: size,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
       ),
     );
 
@@ -604,7 +604,7 @@ class QueendomFamilyEmblemWidget extends StatelessWidget {
       width: size,
       height: size,
       fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => fallback ?? const SizedBox.shrink(),
+      errorBuilder: (_, _, _) => fallback ?? const SizedBox.shrink(),
     );
   }
 }

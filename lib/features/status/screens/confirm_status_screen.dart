@@ -1,7 +1,7 @@
 import 'dart:developer';
 import 'dart:io';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
@@ -479,7 +479,7 @@ class _ConfirmStatusScreenState extends ConsumerState<ConfirmStatusScreen> {
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 20),
       itemCount: _files.length + 1,
-      separatorBuilder: (_, __) => const SizedBox(width: 8),
+      separatorBuilder: (_, _) => const SizedBox(width: 8),
       itemBuilder: (context, i) {
         if (i == _files.length) {
           // Add more photos tile
@@ -559,7 +559,7 @@ class _ConfirmStatusScreenState extends ConsumerState<ConfirmStatusScreen> {
             // Play/pause icon
             ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: _videoController!,
-              builder: (_, value, __) => AnimatedOpacity(
+              builder: (_, value, _) => AnimatedOpacity(
                 opacity: value.isPlaying ? 0.0 : 1.0,
                 duration: const Duration(milliseconds: 200),
                 child: Container(
@@ -583,7 +583,7 @@ class _ConfirmStatusScreenState extends ConsumerState<ConfirmStatusScreen> {
               right: 10,
               child: ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: _videoController!,
-                builder: (_, value, __) => Container(
+                builder: (_, value, _) => Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,

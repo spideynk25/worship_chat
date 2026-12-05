@@ -5,10 +5,14 @@ import 'package:worship_chat/features/dashboard/repositories/todo_repository.dar
 import 'package:worship_chat/models/subtasks.dart';
 import 'package:worship_chat/models/todo.dart';
 
-class TodoController extends StateNotifier<AsyncValue<void>> {
-  final TodoRepository _repository;
+class TodoController extends Notifier<AsyncValue<void>> {
+  late final TodoRepository _repository;
 
-  TodoController(this._repository) : super(const AsyncValue.data(null));
+  @override
+  AsyncValue<void> build() {
+    _repository = ref.watch(todoRepositoryProvider);
+    return const AsyncValue.data(null);
+  }
 
   String? get _currentUserId => FirebaseAuth.instance.currentUser?.uid;
 
@@ -107,7 +111,5 @@ class TodoController extends StateNotifier<AsyncValue<void>> {
   }
 }
 
-final todoControllerProvider = StateNotifierProvider<TodoController, AsyncValue<void>>((ref) {
-  final repository = ref.watch(todoRepositoryProvider);
-  return TodoController(repository);
-});
+final todoControllerProvider =
+    NotifierProvider<TodoController, AsyncValue<void>>(TodoController.new);

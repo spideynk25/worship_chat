@@ -905,9 +905,9 @@ class LocationService {
       'liveUntil': liveUntil,
       'updatedAt': now,
       'sharerId': currentUserId,
-      if (validHeading != null) 'heading': validHeading,
-      if (validSpeed != null) 'speed': validSpeed,
-      if (validAccuracy != null) 'accuracy': validAccuracy,
+      'heading': ?validHeading,
+      'speed': ?validSpeed,
+      'accuracy': ?validAccuracy,
     });
 
     try {

@@ -1,9 +1,10 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
+import 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 
 void main() {
   test('inspect back of all crowns', () async {
@@ -21,8 +22,6 @@ void main() {
     ];
 
     const size = Size(260, 240);
-    final cx = size.width / 2.0;
-    final cy = size.height / 2.0;
 
     for (final name in crownNames) {
       final file = File('assets/emojis/$name.png');
@@ -34,19 +33,12 @@ void main() {
       final image = frame.image;
 
       final rearAsset = CrownImageCache.getRearPath('assets/emojis/$name.png');
-      final profileAsset = CrownImageCache.getProfilePath('assets/emojis/$name.png');
       ui.Image? rearImage;
-      ui.Image? profileImage;
 
       if (rearAsset != null && File(rearAsset).existsSync()) {
         final rBytes = File(rearAsset).readAsBytesSync();
         final rCodec = await ui.instantiateImageCodec(rBytes);
         rearImage = (await rCodec.getNextFrame()).image;
-      }
-      if (profileAsset != null && File(profileAsset).existsSync()) {
-        final pBytes = File(profileAsset).readAsBytesSync();
-        final pCodec = await ui.instantiateImageCodec(pBytes);
-        profileImage = (await pCodec.getNextFrame()).image;
       }
 
       final recorder = ui.PictureRecorder();

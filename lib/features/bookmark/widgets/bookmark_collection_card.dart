@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
@@ -236,8 +236,8 @@ class BookmarkCollectionCard extends StatelessWidget {
       imageUrl: getOriginalHighQualityImageUrl(url),
       fit: BoxFit.cover,
       memCacheWidth: 360,
-      placeholder: (_, __) => Container(color: Colors.black26),
-      errorWidget: (_, __, ___) => Container(
+      placeholder: (_, _) => Container(color: Colors.black26),
+      errorWidget: (_, _, _) => Container(
         color: Colors.black38,
         child: const Icon(Icons.broken_image_rounded, color: Colors.white24, size: 20),
       ),

@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/camera_screen.dart';
 import 'package:worship_chat/features/chat/widgets/camera_permission_handler.dart';
@@ -56,7 +57,7 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
   bool _hasText = false;
   bool _isSendPressed = false;
   late final GroupController _groupController;
-  late final StateController<MessageEdit?> _messageEditController;
+  late final MutableStateNotifier<MessageEdit?> _messageEditController;
 
   @override
   void initState() {
@@ -80,14 +81,14 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
       _groupController.setGroupTypingStatus(widget.groupId, false);
     }
     if (_messageEditController.mounted) {
-      final currentEdit = _messageEditController.state;
+      final currentEdit = _messageEditController.current;
       if (currentEdit != null &&
           currentEdit.chatType == 'group' &&
           currentEdit.groupId == widget.groupId) {
         Future<void>.microtask(() {
           if (!_messageEditController.mounted) return;
-          if (identical(_messageEditController.state, currentEdit)) {
-            _messageEditController.state = null;
+          if (identical(_messageEditController.current, currentEdit)) {
+            _messageEditController.set(null);
           }
         });
       }
@@ -547,7 +548,7 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _mediaFiles.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
                 itemBuilder: (context, idx) {
                   final file = _mediaFiles[idx];
                   return Stack(
@@ -771,8 +772,8 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
         return CachedNetworkImage(
           imageUrl: imageFile as String,
           fit: BoxFit.cover,
-          placeholder: (_, __) => Container(color: const Color(0xFF222034)),
-          errorWidget: (_, __, ___) =>
+          placeholder: (_, _) => Container(color: const Color(0xFF222034)),
+          errorWidget: (_, _, _) =>
               const Icon(Icons.gif_rounded, color: greyColor),
         );
       }
@@ -804,7 +805,7 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
               newText: updatedText,
             );
           }
-          ref.read(messageEditProvider.notifier).state = null;
+          ref.read(messageEditProvider.notifier).set(null);
           _messageController.clear();
           _focusNode.unfocus();
           return;
@@ -900,7 +901,7 @@ class _BottomChatFieldState extends ConsumerState<GroupBottomChatFieldWidget> {
             MessageEditPreview(
               text: messageEdit.text,
               onCancel: () {
-                ref.read(messageEditProvider.notifier).state = null;
+                ref.read(messageEditProvider.notifier).set(null);
                 _messageController.clear();
                 _focusNode.unfocus();
               },

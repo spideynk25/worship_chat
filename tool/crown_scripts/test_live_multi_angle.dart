@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
 
@@ -37,14 +37,6 @@ void main() {
         final rb = rearFile.readAsBytesSync();
         final rc = await ui.instantiateImageCodec(rb);
         rearImg = (await rc.getNextFrame()).image;
-      }
-
-      ui.Image? profileImg;
-      final profFile = File('assets/emojis/${name}_profile.png');
-      if (profFile.existsSync()) {
-        final pb = profFile.readAsBytesSync();
-        final pc = await ui.instantiateImageCodec(pb);
-        profileImg = (await pc.getNextFrame()).image;
       }
 
       for (final a in angles) {

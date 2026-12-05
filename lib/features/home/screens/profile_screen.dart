@@ -2,17 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:extended_image/extended_image.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/app_media_picker_sheet.dart';
+import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
@@ -129,13 +129,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<File?> _cropImage(File imageFile) async {
     try {
-      final croppedFile = await Navigator.push(
+      return await cropImageToSquare(
         context,
-        MaterialPageRoute(
-          builder: (context) => CropImageScreen(imageFile: imageFile),
-        ),
+        imageFile,
+        title: 'Crop Profile Photo',
       );
-      return croppedFile as File?;
     } catch (e) {
       debugPrint('Crop error: $e');
       return null;
@@ -1077,172 +1075,5 @@ class _AvatarFullScreenViewer extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class CropImageScreen extends StatefulWidget {
-  final File imageFile;
-
-  const CropImageScreen({super.key, required this.imageFile});
-
-  @override
-  State<CropImageScreen> createState() => _CropImageScreenState();
-}
-
-class _CropImageScreenState extends State<CropImageScreen> {
-  final GlobalKey<ExtendedImageEditorState> _editorKey =
-      GlobalKey<ExtendedImageEditorState>();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppSnackBar.info(
-        context,
-        'Tap and drag inside the crop box to move it',
-        duration: const Duration(seconds: 4),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F0E17),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF161426),
-        elevation: 0,
-        title: const Text(
-          'Crop Profile Photo',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
-            size: 20,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.check_rounded, color: tabColor),
-            tooltip: 'Apply crop',
-            onPressed: () async {
-              final navigator = Navigator.of(context);
-              final cropRect = _editorKey.currentState?.getCropRect();
-              if (cropRect != null) {
-                final croppedImage = await _cropImageToFile(
-                  widget.imageFile,
-                  cropRect,
-                );
-                if (!mounted) return;
-                if (croppedImage != null) {
-                  navigator.pop(croppedImage);
-                }
-              }
-            },
-          ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          ExtendedImage.file(
-            widget.imageFile,
-            fit: BoxFit.contain,
-            mode: ExtendedImageMode.editor,
-            extendedImageEditorKey: _editorKey,
-            initEditorConfigHandler: (state) {
-              return EditorConfig(
-                maxScale: 1.5, // Reduced to minimize image zooming
-                cropRectPadding: const EdgeInsets.all(30.0),
-                cropAspectRatio: 1.0, // Square aspect ratio
-                cornerColor: tabColor,
-                cornerSize: const Size(40.0, 40.0), // Larger corners
-                hitTestSize: 50.0, // Larger hit area for dragging
-                lineColor: Colors.white.withValues(
-                  alpha: 0.8,
-                ), // Clearer crop box outline
-                editorMaskColorHandler: (context, pointerDown) =>
-                    Colors.black.withValues(alpha: pointerDown ? 0.6 : 0.4),
-              );
-            },
-            initGestureConfigHandler: (state) {
-              return GestureConfig(
-                minScale: 1.0,
-                maxScale: 1.5, // Limit zoom to reduce image panning
-                speed: 1.0,
-                inertialSpeed: 100.0,
-                inPageView: false,
-                cacheGesture:
-                    false, // Disable gesture caching to prioritize crop box
-              );
-            },
-          ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF161426).withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: tabColor.withValues(alpha: 0.35),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: const Text(
-                      'Tap and drag the crop box to position it',
-                      style: TextStyle(color: Colors.white, fontSize: 13),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<File?> _cropImageToFile(File imageFile, Rect cropRect) async {
-    try {
-      final bytes = await imageFile.readAsBytes();
-      final image = img.decodeImage(bytes);
-      if (image == null) return null;
-
-      final cropped = img.copyCrop(
-        image,
-        x: cropRect.left.toInt(),
-        y: cropRect.top.toInt(),
-        width: cropRect.width.toInt(),
-        height: cropRect.height.toInt(),
-      );
-
-      final tempDir = await getTemporaryDirectory();
-      final croppedFile = File(
-        '${tempDir.path}/cropped_${imageFile.path.split('/').last}',
-      );
-      await croppedFile.writeAsBytes(img.encodeJpg(cropped));
-      return croppedFile;
-    } catch (e) {
-      debugPrint('Crop processing error: $e');
-      return null;
-    }
   }
 }

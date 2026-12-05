@@ -23,6 +23,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  material_ui: any
 flutter:
   plugin:
     platforms:

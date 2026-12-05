@@ -1,8 +1,8 @@
 import 'dart:developer';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -122,7 +122,7 @@ class ChatController {
           type: type,
           groupId: groupId,
         );
-        ref.read(messageReplyProvider.notifier).state = null;
+        ref.read(messageReplyProvider.notifier).set(null);
       } else {
         log("User data is null");
         if (context.mounted) {

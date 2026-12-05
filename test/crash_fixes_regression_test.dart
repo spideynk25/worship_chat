@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -135,12 +135,12 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    container.read(messageEditProvider.notifier).state = MessageEdit(
+    container.read(messageEditProvider.notifier).set(MessageEdit(
       messageId: 'm1',
       text: 'Original',
       chatType: 'one_to_one',
       receiverUserId: 'receiver_1',
-    );
+    ));
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -190,12 +190,12 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    container.read(messageEditProvider.notifier).state = MessageEdit(
+    container.read(messageEditProvider.notifier).set(MessageEdit(
       messageId: 'm2',
       text: 'Original group msg',
       chatType: 'group',
       groupId: 'group_1',
-    );
+    ));
 
     await tester.pumpWidget(
       UncontrolledProviderScope(

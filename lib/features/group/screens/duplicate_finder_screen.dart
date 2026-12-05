@@ -1,6 +1,6 @@
 import 'dart:developer';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -697,7 +697,7 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                             width: 72,
                             height: 72,
                             fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(
+                            placeholder: (_, _) => Container(
                               width: 72,
                               height: 72,
                               color: Colors.black26,
@@ -850,7 +850,7 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                 width: 52,
                 height: 52,
                 fit: BoxFit.cover,
-                placeholder: (_, __) => Container(
+                placeholder: (_, _) => Container(
                   width: 52,
                   height: 52,
                   color: Colors.black26,

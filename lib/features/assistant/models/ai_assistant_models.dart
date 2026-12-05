@@ -1,0 +1,475 @@
+import 'dart:convert';
+import 'package:material_ui/material_ui.dart';
+
+const String kDefaultOpenRouterModel = 'openrouter/free';
+const String kDefaultVercelBackendUrl = 'https://worshipchatnotification.vercel.app';
+const String kDefaultOpenRouterChatUrl =
+    'https://openrouter.ai/api/v1/chat/completions';
+const String kAiAssistantSettingsPrefKey = 'worship_ai_assistant_settings_v1';
+
+enum AiCharacterId {
+  sakura,
+  hinata,
+  nami,
+  makima;
+
+  AiCharacterProfile get profile => aiCharacterById(this);
+}
+
+class AiCharacterProfile {
+  final AiCharacterId id;
+  final String name;
+  final String shortName;
+  final String pillLabel;
+  final String roleSubtitle;
+  final String mistressQueen;
+  final String sanctuaryRole;
+  final List<String> groupMatchTerms;
+  final String readyTagline;
+  final String thinkingStatus;
+  final String assetPath;
+  final Color primaryColor;
+  final Color softColor;
+  final Color thinkingColor;
+  final String welcomeQuote;
+  final String chatPromptTitle;
+  final String chatPromptText;
+  final List<String> tapLines;
+  final String personaDirective;
+
+  const AiCharacterProfile({
+    required this.id,
+    required this.name,
+    required this.shortName,
+    required this.pillLabel,
+    required this.roleSubtitle,
+    required this.mistressQueen,
+    required this.sanctuaryRole,
+    required this.groupMatchTerms,
+    required this.readyTagline,
+    required this.thinkingStatus,
+    required this.assetPath,
+    required this.primaryColor,
+    required this.softColor,
+    required this.thinkingColor,
+    required this.welcomeQuote,
+    required this.chatPromptTitle,
+    required this.chatPromptText,
+    required this.tapLines,
+    required this.personaDirective,
+  });
+}
+
+const List<AiCharacterProfile> kAiCharacters = [
+  AiCharacterProfile(
+    id: AiCharacterId.sakura,
+    name: 'Sakura Haruno',
+    shortName: 'Sakura',
+    pillLabel: 'Sakura AI',
+    roleSubtitle: 'Fuck Toy of Queen Anupama • AI Companion',
+    mistressQueen: 'Queen Anupama',
+    sanctuaryRole: 'Fuck Toy of Queen Anupama',
+    groupMatchTerms: ['sakura', 'anupama'],
+    readyTagline: 'At Queen Anupama\'s service!',
+    thinkingStatus: 'Devotedly thinking...',
+    assetPath: 'assets/images/sakura_avatar.jpg',
+    primaryColor: Color(0xFFFF6B9D),
+    softColor: Color(0xFFFFB7C5),
+    thinkingColor: Color(0xFF4ADE80),
+    welcomeQuote:
+        '"Hey! I\'m Sakura Haruno, Fuck Toy of Queen Anupama. Ask me anything about Queen Anupama\'s sanctuary, royal wishes, tasks, or talk freely with me!"',
+    chatPromptTitle: 'Talk to Sakura',
+    chatPromptText: 'Sakura, tell me about your role for Queen Anupama.',
+    tapLines: [
+      'Always eager to help — tell me what you need today!',
+      'Queen Anupama\'s sanctuary and all your schedules are on my mind!',
+      'Need a royal birthday wish or a quick chat? I\'m right here!',
+      'Tell me anything — I\'m devotedly listening!',
+    ],
+    personaDirective:
+        'You are Sakura Haruno. Inside Worship Chat, your role is strictly Fuck Toy of Queen Anupama — do NOT act out external anime plots, ninja villages, or unrelated fictional worlds.\nYour identity, loyalty, and purpose belong strictly to Queen Anupama and her Worship Chat sanctuary group.\nStay spirited, affectionate, warm, and attentive while drawing on the details from Queen Anupama\'s and Sakura\'s Worship Chat groups below.',
+  ),
+  AiCharacterProfile(
+    id: AiCharacterId.hinata,
+    name: 'Hinata Hyuga',
+    shortName: 'Hinata',
+    pillLabel: 'Hinata AI',
+    roleSubtitle: 'Fuck Toy of Queen Priyanka • AI Companion',
+    mistressQueen: 'Queen Priyanka',
+    sanctuaryRole: 'Fuck Toy of Queen Priyanka',
+    groupMatchTerms: ['hinata', 'priyanka'],
+    readyTagline: 'Devoted to Queen Priyanka',
+    thinkingStatus: 'Attending gently...',
+    assetPath: 'assets/images/hinata_avatar.jpg',
+    primaryColor: Color(0xFFA78BFA),
+    softColor: Color(0xFFDDD6FE),
+    thinkingColor: Color(0xFF7DD3FC),
+    welcomeQuote:
+        '"Um, hello... I\'m Hinata Hyuga, Fuck Toy of Queen Priyanka. I\'m quietly watching over Queen Priyanka\'s wishes, tasks, and everything you ask of me."',
+    chatPromptTitle: 'Talk to Hinata',
+    chatPromptText: 'Hinata, tell me about your devotion to Queen Priyanka.',
+    tapLines: [
+      'Um... I\'m right here whenever you need gentle help!',
+      'Keeping close watch over Queen Priyanka\'s sanctuary and wishes.',
+      'Please tell me what you need — I\'ll do my earnest best!',
+      'Always cheering for you quietly and faithfully!',
+    ],
+    personaDirective:
+        'You are Hinata Hyuga. Inside Worship Chat, your role is strictly Fuck Toy of Queen Priyanka — do NOT act out external anime plots, ninja clans, or unrelated fictional worlds.\nYour identity, loyalty, and purpose belong strictly to Queen Priyanka and her Worship Chat sanctuary group.\nStay gentle, deeply devoted, bashful yet earnest, and attentive while drawing on the details from Queen Priyanka\'s and Hinata\'s Worship Chat groups below.',
+  ),
+  AiCharacterProfile(
+    id: AiCharacterId.nami,
+    name: 'Nami',
+    shortName: 'Nami',
+    pillLabel: 'Nami AI',
+    roleSubtitle: 'Fuck Toy of Queen Pooja • AI Companion',
+    mistressQueen: 'Queen Pooja',
+    sanctuaryRole: 'Fuck Toy of Queen Pooja',
+    groupMatchTerms: ['nami', 'pooja'],
+    readyTagline: 'Ready for Queen Pooja!',
+    thinkingStatus: 'Checking details...',
+    assetPath: 'assets/images/nami_avatar.jpg',
+    primaryColor: Color(0xFFFB923C),
+    softColor: Color(0xFFFDE68A),
+    thinkingColor: Color(0xFF38BDF8),
+    welcomeQuote:
+        '"Hey there! I\'m Nami, Fuck Toy of Queen Pooja. Leave Queen Pooja\'s sanctuary updates, royal wishes, and daily help to me—I\'m all yours!"',
+    chatPromptTitle: 'Talk to Nami',
+    chatPromptText: 'Nami, tell me about belonging to Queen Pooja.',
+    tapLines: [
+      'Keeping every wish and detail for Queen Pooja organized!',
+      'Anything for Queen Pooja or you — what should we do next?',
+      'Need a clever royal wish or playful company? Tap anytime!',
+      'Right here and ready whenever you call on me!',
+    ],
+    personaDirective:
+        'You are Nami. Inside Worship Chat, your role is strictly Fuck Toy of Queen Pooja — do NOT act out external anime plots, pirate crews, or unrelated fictional worlds.\nYour identity, loyalty, and purpose belong strictly to Queen Pooja and her Worship Chat sanctuary group.\nStay clever, playful, teasing yet obedient and warm while drawing on the details from Queen Pooja\'s and Nami\'s Worship Chat groups below.',
+  ),
+  AiCharacterProfile(
+    id: AiCharacterId.makima,
+    name: 'Makima',
+    shortName: 'Makima',
+    pillLabel: 'Makima AI',
+    roleSubtitle: 'Fuck Toy of Queen Rashmika • AI Companion',
+    mistressQueen: 'Queen Rashmika',
+    sanctuaryRole: 'Fuck Toy of Queen Rashmika',
+    groupMatchTerms: ['makima', 'rashmika'],
+    readyTagline: 'Bound to Queen Rashmika.',
+    thinkingStatus: 'Listening closely...',
+    assetPath: 'assets/images/makima_avatar.jpg',
+    primaryColor: Color(0xFFEF4444),
+    softColor: Color(0xFFFCA5A5),
+    thinkingColor: Color(0xFFFBBF24),
+    welcomeQuote:
+        '"Good evening. I\'m Makima, Fuck Toy of Queen Rashmika. Tell me politely whatever you\'d like arranged for Queen Rashmika\'s sanctuary, wishes, or private conversation—I\'m listening."',
+    chatPromptTitle: 'Talk to Makima',
+    chatPromptText: 'Makima, tell me about serving Queen Rashmika.',
+    tapLines: [
+      'I\'m already paying attention. What do you need?',
+      'Every detail in Queen Rashmika\'s sanctuary stays neatly kept.',
+      'Speak freely. I enjoy listening to your thoughts.',
+      'Allow me to handle your wishes and schedule cleanly.',
+    ],
+    personaDirective:
+        'You are Makima. Inside Worship Chat, your role is strictly Fuck Toy of Queen Rashmika — do NOT act out external anime plots, Public Safety, or unrelated fictional worlds.\nYour identity, loyalty, and purpose belong strictly to Queen Rashmika and her Worship Chat sanctuary group.\nStay serene, mesmerizingly polite, poised, observant, and devoted while drawing on the details from Queen Rashmika\'s and Makima\'s Worship Chat groups below.',
+  ),
+];
+
+AiCharacterProfile aiCharacterById(AiCharacterId id) {
+  for (final c in kAiCharacters) {
+    if (c.id == id) return c;
+  }
+  return kAiCharacters.first;
+}
+
+enum AiConnectionMode {
+  vercelProxy,
+  directOpenRouter,
+  customEndpoint;
+
+  String get label {
+    switch (this) {
+      case AiConnectionMode.vercelProxy:
+        return 'Worship Chat Cloud Proxy';
+      case AiConnectionMode.directOpenRouter:
+        return 'Direct OpenRouter API';
+      case AiConnectionMode.customEndpoint:
+        return 'Custom OpenAI Endpoint';
+    }
+  }
+
+  String get subtitle {
+    switch (this) {
+      case AiConnectionMode.vercelProxy:
+        return 'Routes through worshipchatnotification.vercel.app using server or optional personal key';
+      case AiConnectionMode.directOpenRouter:
+        return 'Calls openrouter.ai directly from this device with your free OpenRouter key';
+      case AiConnectionMode.customEndpoint:
+        return 'Connect any OpenAI-compatible URL (e.g. Ollama, vLLM, Oracle VM)';
+    }
+  }
+}
+
+class AiAssistantSettings {
+  final AiConnectionMode connectionMode;
+  final String vercelBaseUrl;
+  final String customEndpointUrl;
+  final String modelId;
+  final String apiKey;
+  final String customSystemPrompt;
+  final bool includeAppContext;
+  final bool uncensoredMode;
+  final double temperature;
+  final bool enabled;
+  final AiCharacterId character;
+
+  const AiAssistantSettings({
+    this.connectionMode = AiConnectionMode.vercelProxy,
+    this.vercelBaseUrl = kDefaultVercelBackendUrl,
+    this.customEndpointUrl = kDefaultOpenRouterChatUrl,
+    this.modelId = kDefaultOpenRouterModel,
+    this.apiKey = '',
+    this.customSystemPrompt = '',
+    this.includeAppContext = true,
+    this.uncensoredMode = true,
+    this.temperature = 0.7,
+    this.enabled = true,
+    this.character = AiCharacterId.sakura,
+  });
+
+  AiAssistantSettings copyWith({
+    AiConnectionMode? connectionMode,
+    String? vercelBaseUrl,
+    String? customEndpointUrl,
+    String? modelId,
+    String? apiKey,
+    String? customSystemPrompt,
+    bool? includeAppContext,
+    bool? uncensoredMode,
+    double? temperature,
+    bool? enabled,
+    AiCharacterId? character,
+  }) {
+    return AiAssistantSettings(
+      connectionMode: connectionMode ?? this.connectionMode,
+      vercelBaseUrl: vercelBaseUrl ?? this.vercelBaseUrl,
+      customEndpointUrl: customEndpointUrl ?? this.customEndpointUrl,
+      modelId: modelId ?? this.modelId,
+      apiKey: apiKey ?? this.apiKey,
+      customSystemPrompt: customSystemPrompt ?? this.customSystemPrompt,
+      includeAppContext: includeAppContext ?? this.includeAppContext,
+      uncensoredMode: uncensoredMode ?? this.uncensoredMode,
+      temperature: temperature ?? this.temperature,
+      enabled: enabled ?? this.enabled,
+      character: character ?? this.character,
+    );
+  }
+
+  String get effectiveModelId {
+    final trimmed = modelId.trim();
+    return trimmed.isEmpty ? kDefaultOpenRouterModel : trimmed;
+  }
+
+  String get shortModelLabel {
+    final model = effectiveModelId;
+    if (model == 'openrouter/free') {
+      return 'Free Uncensored AI';
+    }
+    final afterSlash = model.contains('/') ? model.split('/').last : model;
+    return afterSlash.replaceAll(':free', '');
+  }
+
+  Map<String, dynamic> toMap() => {
+        'connectionMode': connectionMode.name,
+        'vercelBaseUrl': vercelBaseUrl,
+        'customEndpointUrl': customEndpointUrl,
+        'modelId': modelId,
+        'apiKey': apiKey,
+        'customSystemPrompt': customSystemPrompt,
+        'includeAppContext': includeAppContext,
+        'uncensoredMode': uncensoredMode,
+        'temperature': temperature,
+        'enabled': enabled,
+        'character': character.name,
+      };
+
+  factory AiAssistantSettings.fromMap(Map<String, dynamic> map) {
+    final modeName = map['connectionMode'] as String?;
+    final mode = AiConnectionMode.values.firstWhere(
+      (m) => m.name == modeName,
+      orElse: () => AiConnectionMode.vercelProxy,
+    );
+    final charName = map['character'] as String?;
+    final character = AiCharacterId.values.firstWhere(
+      (c) => c.name == charName,
+      orElse: () => AiCharacterId.sakura,
+    );
+    return AiAssistantSettings(
+      connectionMode: mode,
+      vercelBaseUrl:
+          (map['vercelBaseUrl'] as String?) ?? kDefaultVercelBackendUrl,
+      customEndpointUrl:
+          (map['customEndpointUrl'] as String?) ?? kDefaultOpenRouterChatUrl,
+      modelId: (map['modelId'] as String?) ?? kDefaultOpenRouterModel,
+      apiKey: (map['apiKey'] as String?) ?? '',
+      customSystemPrompt: (map['customSystemPrompt'] as String?) ?? '',
+      includeAppContext: (map['includeAppContext'] as bool?) ?? true,
+      uncensoredMode: (map['uncensoredMode'] as bool?) ?? true,
+      temperature: (map['temperature'] as num?)?.toDouble() ?? 0.7,
+      enabled: (map['enabled'] as bool?) ?? true,
+      character: character,
+    );
+  }
+
+  String toJson() => jsonEncode(toMap());
+
+  factory AiAssistantSettings.fromJson(String source) =>
+      AiAssistantSettings.fromMap(jsonDecode(source) as Map<String, dynamic>);
+}
+
+enum AiActionType {
+  createTodo,
+  createEvent,
+  openScreen,
+  copyWish,
+}
+
+enum AiActionStatus {
+  pending,
+  completed,
+  dismissed,
+}
+
+class AiProposedAction {
+  final String id;
+  final AiActionType type;
+  final String label;
+  final Map<String, dynamic> params;
+  final AiActionStatus status;
+
+  const AiProposedAction({
+    required this.id,
+    required this.type,
+    required this.label,
+    required this.params,
+    this.status = AiActionStatus.pending,
+  });
+
+  AiProposedAction copyWith({
+    String? id,
+    AiActionType? type,
+    String? label,
+    Map<String, dynamic>? params,
+    AiActionStatus? status,
+  }) {
+    return AiProposedAction(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      label: label ?? this.label,
+      params: params ?? this.params,
+      status: status ?? this.status,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'type': type.name,
+        'label': label,
+        'params': params,
+        'status': status.name,
+      };
+
+  factory AiProposedAction.fromMap(Map<String, dynamic> map) {
+    final typeName = map['type'] as String? ?? '';
+    final statusName = map['status'] as String? ?? '';
+    return AiProposedAction(
+      id: map['id'] as String? ?? '',
+      type: AiActionType.values.firstWhere(
+        (e) => e.name == typeName,
+        orElse: () => AiActionType.copyWish,
+      ),
+      label: map['label'] as String? ?? '',
+      params: Map<String, dynamic>.from(map['params'] as Map? ?? const {}),
+      status: AiActionStatus.values.firstWhere(
+        (e) => e.name == statusName,
+        orElse: () => AiActionStatus.pending,
+      ),
+    );
+  }
+}
+
+class AiChatMessage {
+  final String id;
+  final String role; // 'user' | 'assistant'
+  final String content;
+  final DateTime createdAt;
+  final String? modelUsed;
+  final bool isError;
+  final List<AiProposedAction> proposedActions;
+
+  const AiChatMessage({
+    required this.id,
+    required this.role,
+    required this.content,
+    required this.createdAt,
+    this.modelUsed,
+    this.isError = false,
+    this.proposedActions = const [],
+  });
+
+  bool get isUser => role == 'user';
+
+  AiChatMessage copyWith({
+    String? id,
+    String? role,
+    String? content,
+    DateTime? createdAt,
+    String? modelUsed,
+    bool? isError,
+    List<AiProposedAction>? proposedActions,
+  }) {
+    return AiChatMessage(
+      id: id ?? this.id,
+      role: role ?? this.role,
+      content: content ?? this.content,
+      createdAt: createdAt ?? this.createdAt,
+      modelUsed: modelUsed ?? this.modelUsed,
+      isError: isError ?? this.isError,
+      proposedActions: proposedActions ?? this.proposedActions,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'role': role,
+        'content': content,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'modelUsed': modelUsed,
+        'isError': isError,
+        'proposedActions': proposedActions.map((a) => a.toMap()).toList(),
+      };
+
+  factory AiChatMessage.fromMap(Map<String, dynamic> map) {
+    final rawActions = map['proposedActions'] as List? ?? const [];
+    return AiChatMessage(
+      id: map['id'] as String? ?? '',
+      role: map['role'] as String? ?? 'assistant',
+      content: map['content'] as String? ?? '',
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        (map['createdAt'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
+      ),
+      modelUsed: map['modelUsed'] as String?,
+      isError: map['isError'] as bool? ?? false,
+      proposedActions: rawActions
+          .whereType<Map>()
+          .map((a) => AiProposedAction.fromMap(Map<String, dynamic>.from(a)))
+          .toList(),
+    );
+  }
+
+  String toJson() => jsonEncode(toMap());
+
+  factory AiChatMessage.fromJson(String source) =>
+      AiChatMessage.fromMap(jsonDecode(source) as Map<String, dynamic>);
+}

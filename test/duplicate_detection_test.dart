@@ -1,8 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:image/image.dart' as img;
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
 import 'package:worship_chat/features/group/widgets/duplicate_comparison_sheet.dart';
@@ -290,6 +289,7 @@ void main() {
       await tester.tap(find.text('Delete Duplicate'));
       await tester.pump();
       expect(deletePressed, isTrue);
+      expect(keepBothPressed, isFalse);
     });
   });
 }

@@ -1,16 +1,13 @@
 import 'dart:developer';
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:extended_image/extended_image.dart';
-import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/app_media_picker_sheet.dart';
+import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
@@ -213,20 +210,17 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
           : widget.group.name,
       onLocalFileSelected: (picked) async {
         if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => _ImageCropScreen(
-              file: picked,
-              onCropped: (croppedFile) {
-                setState(() {
-                  image = croppedFile;
-                  selectedImageUrl = null;
-                  imageChanged = true;
-                });
-              },
-            ),
-          ),
+        final croppedFile = await cropImageToSquare(
+          context,
+          picked,
+          title: 'Crop Image',
         );
+        if (!mounted || croppedFile == null) return;
+        setState(() {
+          image = croppedFile;
+          selectedImageUrl = null;
+          imageChanged = true;
+        });
       },
       onRemoteUrlSelected: (url) async {
         if (!mounted) return;
@@ -1110,7 +1104,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 8),
                       itemCount: filtered.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, i) {
                         final ev = filtered[i];
                         final isSelected = selectedBirthdayEvent?.id == ev.id;
@@ -1175,138 +1169,6 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
           },
         );
       },
-    );
-  }
-}
-
-// Reuse the same crop helpers from create_group_screen.dart
-Uint8List? _cropImageIsolate(Map<String, dynamic> params) {
-  try {
-    final Uint8List rawData = params['rawData'] as Uint8List;
-    final double left = (params['left'] as num).toDouble();
-    final double top = (params['top'] as num).toDouble();
-    final double width = (params['width'] as num).toDouble();
-    final double height = (params['height'] as num).toDouble();
-    final double rotate = (params['rotate'] as num?)?.toDouble() ?? 0.0;
-    final bool flipY = params['flipY'] as bool? ?? false;
-
-    img.Image? image = img.decodeImage(rawData);
-    if (image == null) return null;
-
-    double degrees;
-    if (rotate.abs() <= 2 * math.pi) {
-      degrees = rotate * 180 / math.pi;
-    } else {
-      degrees = rotate;
-    }
-    if (degrees % 360 != 0) {
-      image = img.copyRotate(image, angle: degrees);
-    }
-
-    if (flipY) {
-      image = img.flipHorizontal(image);
-    }
-
-    final int x = left.round().clamp(0, image.width - 1);
-    final int y = top.round().clamp(0, image.height - 1);
-    final int w = width.round().clamp(1, image.width - x);
-    final int h = height.round().clamp(1, image.height - y);
-
-    final img.Image cropped = img.copyCrop(
-      image,
-      x: x,
-      y: y,
-      width: w,
-      height: h,
-    );
-
-    final List<int> jpg = img.encodeJpg(cropped, quality: 90);
-    return Uint8List.fromList(jpg);
-  } catch (e) {
-    return null;
-  }
-}
-
-class _ImageCropScreen extends StatefulWidget {
-  final File file;
-  final Function(File) onCropped;
-
-  const _ImageCropScreen({
-    required this.file,
-    required this.onCropped,
-  });
-
-  @override
-  State<_ImageCropScreen> createState() => _ImageCropScreenState();
-}
-
-class _ImageCropScreenState extends State<_ImageCropScreen> {
-  final GlobalKey<ExtendedImageEditorState> editorKey = GlobalKey();
-
-  Future<void> _cropImage() async {
-    final state = editorKey.currentState;
-    if (state == null) return;
-
-    final Uint8List rawData = state.rawImageData;
-    final Rect? cropRect = state.getCropRect();
-    final EditActionDetails? action = state.editAction;
-
-    if (cropRect == null || action == null) {
-      return;
-    }
-
-    final Uint8List? croppedData = await compute(_cropImageIsolate, {
-      'rawData': rawData,
-      'left': cropRect.left,
-      'top': cropRect.top,
-      'width': cropRect.width,
-      'height': cropRect.height,
-      'rotate': action.rotateAngle,
-      'flipY': action.flipY,
-    });
-
-    if (croppedData == null) return;
-
-    final tempDir = Directory.systemTemp;
-    final target = File(
-      '${tempDir.path}/cropped_${DateTime.now().millisecondsSinceEpoch}.jpg',
-    );
-    await target.writeAsBytes(croppedData);
-
-    widget.onCropped(target);
-    if (mounted) Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Crop Image'),
-        actions: [
-          IconButton(icon: const Icon(Icons.done), onPressed: _cropImage),
-        ],
-      ),
-      body: Center(
-        child: ExtendedImage.file(
-          widget.file,
-          fit: BoxFit.contain,
-          mode: ExtendedImageMode.editor,
-          cacheRawData: true,
-          extendedImageEditorKey: editorKey,
-          initEditorConfigHandler: (state) {
-            return EditorConfig(
-              maxScale: 8.0,
-              cropRectPadding: const EdgeInsets.all(20),
-              hitTestSize: 20,
-              cornerColor: Colors.blueAccent,
-              lineColor: Colors.white,
-              lineHeight: 2,
-              cornerSize: const Size(30, 3),
-              cropAspectRatio: 1,
-            );
-          },
-        ),
-      ),
     );
   }
 }

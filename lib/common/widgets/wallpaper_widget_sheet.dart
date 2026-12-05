@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
@@ -188,7 +188,7 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                               ? CachedNetworkImage(
                                   imageUrl: cleanUrl,
                                   fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) =>
+                                  errorWidget: (_, _, _) =>
                                       Container(color: const Color(0xFF242038)),
                                 )
                               : Container(color: const Color(0xFF242038))),

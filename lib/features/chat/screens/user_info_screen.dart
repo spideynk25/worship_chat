@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
@@ -715,7 +714,7 @@ class _MediaThumbnail extends StatelessWidget {
             CachedNetworkImage(
               imageUrl: url,
               fit: BoxFit.cover,
-              placeholder: (_, __) => Container(
+              placeholder: (_, _) => Container(
                 color: Colors.grey[850],
                 child: const Center(
                   child: SizedBox(
@@ -728,7 +727,7 @@ class _MediaThumbnail extends StatelessWidget {
                   ),
                 ),
               ),
-              errorWidget: (_, __, ___) => const Center(
+              errorWidget: (_, _, _) => const Center(
                 child: Icon(Icons.broken_image, color: Colors.grey),
               ),
             ),
@@ -849,10 +848,10 @@ class _MediaPageViewerState extends State<_MediaPageViewer> {
                     ? CachedNetworkImage(
                         imageUrl: url,
                         fit: BoxFit.contain,
-                        placeholder: (_, __) => const Center(
+                        placeholder: (_, _) => const Center(
                           child: CircularProgressIndicator(color: tabColor),
                         ),
-                        errorWidget: (_, __, ___) => const Icon(
+                        errorWidget: (_, _, _) => const Icon(
                           Icons.broken_image,
                           color: Colors.grey,
                           size: 64,
@@ -927,7 +926,7 @@ class _LinksTab extends StatelessWidget {
         return ListView.separated(
           padding: const EdgeInsets.all(12),
           itemCount: links.length,
-          separatorBuilder: (_, __) => Container(
+          separatorBuilder: (_, _) => Container(
             height: 0.5,
             color: Colors.white.withValues(alpha: 0.06),
           ),
@@ -1076,10 +1075,10 @@ class _FullScreenImage extends StatelessWidget {
             child: CachedNetworkImage(
               imageUrl: imageUrl,
               fit: BoxFit.contain,
-              placeholder: (_, __) => const Center(
+              placeholder: (_, _) => const Center(
                 child: CircularProgressIndicator(color: tabColor),
               ),
-              errorWidget: (_, __, ___) =>
+              errorWidget: (_, _, _) =>
                   const Icon(Icons.broken_image, color: Colors.grey, size: 64),
             ),
           ),

@@ -1,7 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -9,8 +8,6 @@ void main() {
     final bytes = File('assets/emojis/aura_elixiria_rear.png').readAsBytesSync();
     final codec = await ui.instantiateImageCodec(bytes);
     final image = (await codec.getNextFrame()).image;
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final raw = byteData!.buffer.asUint8List();
 
     print('Rear image: ${image.width}x${image.height}');
 

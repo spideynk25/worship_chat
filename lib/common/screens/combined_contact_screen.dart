@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -20,7 +20,7 @@ import 'package:worship_chat/features/status/controller/status_controller.dart';
 import 'package:worship_chat/features/status/repository/status_repository.dart';
 import 'package:worship_chat/features/status/screens/view_status_screen.dart';
 import 'package:worship_chat/features/status/screens/confirm_status_screen.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/models/chat_contact.dart';
 import 'package:worship_chat/models/user_model.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -146,7 +146,7 @@ class _CombinedContactsScreenState
 
     // Cache-first: prioritize stream data, or fallback instantly to memory/Hive cache
     final List<Map<String, dynamic>> statuses =
-        statusAsync.valueOrNull ?? StatusRepository.getCachedStatuses();
+        statusAsync.value ?? StatusRepository.getCachedStatuses();
     final bool isInitialLoading = statusAsync.isLoading && statuses.isEmpty;
 
     // Group by uid
@@ -489,7 +489,7 @@ class _CombinedContactsScreenState
                   imageUrl: sanitizeMediaUrl(url) ?? url,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(
+                  placeholder: (_, _) => Container(
                     height: 300,
                     color: Colors.white10,
                     child: const Center(
@@ -499,7 +499,7 @@ class _CombinedContactsScreenState
                       ),
                     ),
                   ),
-                  errorWidget: (_, __, ___) => Container(
+                  errorWidget: (_, _, _) => Container(
                     height: 200,
                     color: Colors.white10,
                     child: const Icon(
@@ -686,8 +686,8 @@ class _MyStatusCard extends StatelessWidget {
                               fit: BoxFit.cover,
                               memCacheWidth: 160,
                               memCacheHeight: 160,
-                              placeholder: (_, __) => _placeholder(),
-                              errorWidget: (_, __, ___) => _placeholder(),
+                              placeholder: (_, _) => _placeholder(),
+                              errorWidget: (_, _, _) => _placeholder(),
                             )
                           : _placeholder(),
                     ),
@@ -853,12 +853,12 @@ class _ContactStoryCard extends StatelessWidget {
                           width: 61,
                           height: 61,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
+                          placeholder: (_, _) => Container(
                             width: 61,
                             height: 61,
                             color: tabColor.withValues(alpha: 0.08),
                           ),
-                          errorWidget: (_, __, ___) => Container(
+                          errorWidget: (_, _, _) => Container(
                             width: 61,
                             height: 61,
                             color: tabColor.withValues(alpha: 0.1),

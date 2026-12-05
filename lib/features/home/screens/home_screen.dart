@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/screens/combined_contact_screen.dart';
@@ -19,6 +19,10 @@ import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -852,6 +856,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ? pendingUpdate?.updateInfo
                     : null;
 
+            final aiSettings = ref.read(aiAssistantSettingsProvider);
+            final aiProfile = aiCharacterById(aiSettings.character);
+
             return [
               if (updateInfo != null) ...[
                 _buildMenuActionItem(
@@ -891,6 +898,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
                 _buildMenuDivider(),
               ],
+            if (aiSettings.enabled)
+              _buildMenuActionItem(
+                icon: Icons.auto_awesome_rounded,
+                color: aiProfile.primaryColor,
+                title: aiProfile.name,
+                trailing: SakuraMiniAvatar(
+                  size: 20,
+                  character: aiProfile.id,
+                ),
+                onTap: () => Future.microtask(() {
+                  if (mounted) {
+                    Navigator.pushNamed(
+                      this.context,
+                      AiAssistantScreen.routeName,
+                    );
+                  }
+                }),
+              ),
             _buildMenuActionItem(
               icon: Icons.person_rounded,
               color: const Color(0xFF8B5CF6),
@@ -970,7 +995,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 if (mounted) {
                   Navigator.push(
                     this.context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    MaterialPageRoute(
+                      settings:
+                          const RouteSettings(name: SettingsScreen.routeName),
+                      builder: (_) => const SettingsScreen(),
+                    ),
                   );
                 }
               }),
@@ -984,6 +1013,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: () => Future.microtask(() async {
                 if (AppCapabilities.current.notificationsEnabled) {
                   try {
+                    // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+                    // ignore: deprecated_member_use
                     await FirebaseMessaging.instance.deleteToken();
                   } catch (_) {}
                 }
@@ -1211,7 +1242,7 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
     }
 
     final currentUserUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    final statuses = ref.watch(statusStreamProvider).valueOrNull ?? const [];
+    final statuses = ref.watch(statusStreamProvider).value ?? const [];
 
     return StreamBuilder<List<ChatContact>>(
       stream: _chatContactsStream ?? Stream.value(const []),
@@ -1567,7 +1598,7 @@ class _HomeScreenSideNavRail extends StatelessWidget {
             Expanded(
               child: ListView.separated(
                 itemCount: navItems.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 itemBuilder: (context, index) {
                   final item = navItems[index];

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 
 class MessageReply {
   final String message;
@@ -16,4 +17,7 @@ class MessageReply {
   });
 }
 
-final messageReplyProvider = StateProvider<MessageReply?>((ref) => null);
+final messageReplyProvider =
+    NotifierProvider<MutableStateNotifier<MessageReply?>, MessageReply?>(
+      () => MutableStateNotifier<MessageReply?>(() => null),
+    );

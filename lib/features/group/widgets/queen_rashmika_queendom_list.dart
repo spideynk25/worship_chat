@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
@@ -903,7 +903,7 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                         radius: 24,
                         backgroundColor: Colors.grey[850],
                         onBackgroundImageError:
-                            bgImage != null ? (_, __) {} : null,
+                            bgImage != null ? (_, _) {} : null,
                         child: bgImage == null
                             ? const Icon(Icons.person,
                                 color: Colors.white, size: 24)
@@ -1246,7 +1246,7 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                           radius: 17,
                           backgroundImage: bgImage,
                           onBackgroundImageError:
-                              bgImage != null ? (_, __) {} : null,
+                              bgImage != null ? (_, _) {} : null,
                           backgroundColor: Colors.grey[850],
                           child: bgImage == null
                               ? const Icon(Icons.person,

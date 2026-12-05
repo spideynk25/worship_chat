@@ -6,7 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -15,11 +15,12 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/notification_media_helper.dart';
 import 'package:worship_chat/common/utils/wish_helper.dart';
+import 'package:worship_chat/features/assistant/services/ai_notification_helper.dart';
 import 'package:worship_chat/features/chat/screens/one_to_one_chat_screen.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/features/status/screens/view_status_screen.dart';
 import 'package:worship_chat/features/status/repository/status_repository.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/features/chat/repositories/chat_repository.dart';
 import 'package:worship_chat/features/group/repository/group_repository.dart';
 import 'package:worship_chat/models/chat_contact.dart';
@@ -387,7 +388,7 @@ class FirebaseNotificationService {
       );
 
       await _staticLocalNotifications.initialize(
-        initSettings,
+        settings: initSettings,
         onDidReceiveNotificationResponse: onForegroundResponse ??
             (response) {
               log('Foreground notification tapped: ${response.payload}');
@@ -435,11 +436,7 @@ class FirebaseNotificationService {
 
     final cleanVersion =
         versionName.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
-    final title = forceUpdate
-        ? '⚡ Required Update: Worship Chat v$cleanVersion'
-        : '✨ Worship Chat v$cleanVersion Available';
-
-    String body = 'Tap to download and install Build $versionCode.';
+    String? condensedNotes;
     if (releaseNotes != null && releaseNotes.trim().isNotEmpty) {
       final condensed = releaseNotes
           .split('\n')
@@ -448,11 +445,23 @@ class FirebaseNotificationService {
           .take(2)
           .join(' • ');
       if (condensed.isNotEmpty) {
-        body = condensed.length > 140
+        condensedNotes = condensed.length > 140
             ? '${condensed.substring(0, 137)}...'
             : condensed;
       }
     }
+
+    final aiContext =
+        await AiNotificationHelper.resolveActiveContext(reloadPrefs: true);
+    final copy = AiNotificationHelper.formatAppUpdate(
+      context: aiContext,
+      versionName: versionName,
+      versionCode: versionCode,
+      releaseNotes: condensedNotes,
+      forceUpdate: forceUpdate,
+    );
+    final title = copy.title;
+    final body = copy.body;
 
     final androidDetails = AndroidNotificationDetails(
       _appUpdatesChannel.id,
@@ -464,16 +473,23 @@ class FirebaseNotificationService {
       enableVibration: true,
       enableLights: true,
       ledColor: const Color(0xFF00E676),
-      color: const Color(0xFFD4AF37),
+      color: aiContext.accentColor ?? const Color(0xFFD4AF37),
       icon: '@mipmap/launcher_icon',
+      largeIcon: aiContext.largeIconBitmap,
+      subText: aiContext.enabled ? '${aiContext.profile.name} • App Update' : null,
       tag: 'app_update',
-      styleInformation: BigTextStyleInformation(body, contentTitle: title),
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+        summaryText: copy.summaryText,
+      ),
     );
 
-    const darwinDetails = DarwinNotificationDetails(
+    final darwinDetails = DarwinNotificationDetails(
       presentSound: true,
       presentBadge: true,
       presentAlert: true,
+      attachments: aiContext.darwinAttachments,
     );
 
     final details = NotificationDetails(
@@ -497,9 +513,9 @@ class FirebaseNotificationService {
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidPlugin != null) {
           await androidPlugin.show(
-            appUpdateNotificationId,
-            title,
-            body,
+            id: appUpdateNotificationId,
+            title: title,
+            body: body,
             notificationDetails: androidDetails,
             payload: payload,
           );
@@ -508,10 +524,10 @@ class FirebaseNotificationService {
         }
       }
       await _staticLocalNotifications.show(
-        appUpdateNotificationId,
-        title,
-        body,
-        details,
+        id: appUpdateNotificationId,
+        title: title,
+        body: body,
+        notificationDetails: details,
         payload: payload,
       );
       log('✨ Posted app update notification for v$cleanVersion+$versionCode');
@@ -530,12 +546,15 @@ class FirebaseNotificationService {
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidPlugin != null) {
-          await androidPlugin.cancel(appUpdateNotificationId, tag: 'app_update');
-          await androidPlugin.cancel(appUpdateNotificationId);
+          await androidPlugin.cancel(
+            id: appUpdateNotificationId,
+            tag: 'app_update',
+          );
+          await androidPlugin.cancel(id: appUpdateNotificationId);
           return;
         }
       }
-      await _staticLocalNotifications.cancel(appUpdateNotificationId);
+      await _staticLocalNotifications.cancel(id: appUpdateNotificationId);
     } catch (e) {
       log('⚠️ Error canceling app update notification: $e');
     }
@@ -552,7 +571,15 @@ class FirebaseNotificationService {
     if (!AppCapabilities.current.notificationsEnabled) return;
     await ensureStaticInitialized();
 
-    const androidDetails = AndroidNotificationDetails(
+    final aiContext =
+        await AiNotificationHelper.resolveActiveContext(reloadPrefs: true);
+    final copy = AiNotificationHelper.formatWishReminder(
+      context: aiContext,
+      rawTitle: title,
+      rawBody: body,
+    );
+
+    final androidDetails = AndroidNotificationDetails(
       'royal_wishes_celebration_channel',
       'Royal Wishes & Celebrations',
       channelDescription:
@@ -562,32 +589,39 @@ class FirebaseNotificationService {
       playSound: true,
       enableVibration: true,
       enableLights: true,
-      ledColor: Color(0xFFFFD700),
-      color: Color(0xFFD4AF37),
+      ledColor: const Color(0xFFFFD700),
+      color: aiContext.accentColor ?? const Color(0xFFD4AF37),
       icon: '@mipmap/launcher_icon',
-      styleInformation: BigTextStyleInformation(''),
+      largeIcon: aiContext.largeIconBitmap,
+      subText: aiContext.enabled ? '${aiContext.profile.name} • Wish Alert' : null,
+      styleInformation: BigTextStyleInformation(
+        copy.body,
+        contentTitle: copy.title,
+        summaryText: copy.summaryText,
+      ),
     );
 
-    const darwinDetails = DarwinNotificationDetails(
+    final darwinDetails = DarwinNotificationDetails(
       presentSound: true,
       presentBadge: true,
       presentAlert: true,
+      attachments: aiContext.darwinAttachments,
     );
 
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: androidDetails,
       iOS: darwinDetails,
     );
 
     try {
       await _staticLocalNotifications.show(
-        id,
-        title,
-        body,
-        details,
+        id: id,
+        title: copy.title,
+        body: copy.body,
+        notificationDetails: details,
         payload: payload,
       );
-      log('👑 Wish reminder notification posted (id: $id, title: $title)');
+      log('👑 Wish reminder notification posted (id: $id, title: ${copy.title})');
     } catch (e) {
       log('❌ Error posting wish reminder notification: $e');
     }
@@ -601,7 +635,13 @@ class FirebaseNotificationService {
     if (_hiveInitialized) return;
     try {
       try {
-        await Hive.initFlutter('worship_chat');
+        await Hive.initFlutter(
+          'worship_chat',
+          HiveStorageBackendPreference.native,
+          null,
+          null,
+          true,
+        );
       } catch (_) {}
       if (!Hive.isAdapterRegistered(0)) {
         Hive.registerAdapter(UserModelAdapter());
@@ -1006,8 +1046,8 @@ class FirebaseNotificationService {
       final notifId = cleanChatId.hashCode.abs() % 2147483647;
 
       // 1. Cancel directly by deterministic ID with tag and without tag
-      await plugin.cancel(notifId, tag: cleanChatId);
-      await plugin.cancel(notifId);
+      await plugin.cancel(id: notifId, tag: cleanChatId);
+      await plugin.cancel(id: notifId);
 
       // 2. Query all currently active notifications in the Android notification shade
       // and dismiss strictly matching notifications for this specific chat.
@@ -1031,9 +1071,9 @@ class FirebaseNotificationService {
         if (match && notif.id != null) {
           log('🧹 Dismissed notification for chat $cleanChatId (id: ${notif.id}, tag: ${notif.tag})');
           if (notif.tag != null) {
-            await plugin.cancel(notif.id!, tag: notif.tag);
+            await plugin.cancel(id: notif.id!, tag: notif.tag);
           }
-          await plugin.cancel(notif.id!);
+          await plugin.cancel(id: notif.id!);
         }
       }
     } catch (e) {
@@ -1236,6 +1276,8 @@ class FirebaseNotificationService {
 
       final senderName = (message.data['name'] ?? '').toString().trim();
       final isGroup = (groupId != null && groupId.isNotEmpty);
+      final hasSenderOrGroup =
+          (senderUid != null && senderUid.isNotEmpty) || isGroup;
 
       final isWish = (message.data['isWish'] == 'true') ||
           WishHelper.isWish(text: safeBody) ||
@@ -1298,7 +1340,7 @@ class FirebaseNotificationService {
           'timestamp': DateTime.now().millisecondsSinceEpoch,
           'senderName': senderName.isNotEmpty ? senderName : safeTitle,
           'senderKey': senderUid ?? chatId,
-          if (resolvedSenderPicUrl != null) 'senderPic': resolvedSenderPicUrl,
+          'senderPic': ?resolvedSenderPicUrl,
         });
       }
       List<Map<String, dynamic>> trimmedMessages = existingMessages;
@@ -1309,7 +1351,9 @@ class FirebaseNotificationService {
 
       final notifId = chatId.hashCode.abs() % 2147483647;
 
-      final currentUserId = FirebaseAuth.instance.currentUser?.uid ??
+      final currentUserId = (Firebase.apps.isNotEmpty
+              ? FirebaseAuth.instance.currentUser?.uid
+              : null) ??
           prefs.getString('cached_current_user_id') ??
           'me';
       final currentUserName =
@@ -1324,6 +1368,21 @@ class FirebaseNotificationService {
         mediaPreviewUrl: mediaPreviewUrl,
         isGif: isGif,
       );
+
+      final isCommonAlert =
+          !hasSenderOrGroup && assets.primaryAvatarFile == null;
+      final aiContext = isCommonAlert
+          ? await AiNotificationHelper.resolveActiveContext(reloadPrefs: true)
+          : null;
+      final aiGenericCopy = (aiContext != null && aiContext.enabled)
+          ? AiNotificationHelper.formatGenericNotification(
+              context: aiContext,
+              rawTitle: safeTitle,
+              rawBody: safeBody,
+            )
+          : null;
+      final effectiveTitle = aiGenericCopy?.title ?? safeTitle;
+      final effectiveBody = aiGenericCopy?.body ?? safeBody;
 
       final Map<String, BitmapFilePathAndroidIcon> avatarIconByUrl = {};
       if (resolvedSenderPicUrl != null && assets.senderAvatarFile != null) {
@@ -1407,15 +1466,15 @@ class FirebaseNotificationService {
       final AndroidBitmap<Object>? largeIconBitmap =
           assets.primaryAvatarFile != null
               ? FilePathAndroidBitmap(assets.primaryAvatarFile!.path)
-              : null;
+              : aiContext?.largeIconBitmap;
 
       final BigPictureStyleInformation? bigPictureStyle =
           (!isWish && assets.mediaPreviewFile != null)
               ? BigPictureStyleInformation(
                   FilePathAndroidBitmap(assets.mediaPreviewFile!.path),
                   largeIcon: largeIconBitmap,
-                  contentTitle: safeTitle,
-                  summaryText: safeBody,
+                  contentTitle: effectiveTitle,
+                  summaryText: effectiveBody,
                   hideExpandedLargeIcon: false,
                 )
               : null;
@@ -1430,16 +1489,19 @@ class FirebaseNotificationService {
           ? _wishNotificationChannel.description
           : _highImportanceChannel.description;
 
-      final stylizedWishBody = WishHelper.toRoyalScript(safeBody);
+      final stylizedWishBody = WishHelper.toRoyalScript(effectiveBody);
+      final resolvedBody = isWish ? stylizedWishBody : effectiveBody;
 
-      final wishBigTextStyle = BigTextStyleInformation(
-        stylizedWishBody,
-        contentTitle: safeTitle,
+      final commonBigTextStyle = BigTextStyleInformation(
+        resolvedBody,
+        contentTitle: effectiveTitle,
+        summaryText: aiGenericCopy?.summaryText,
       );
 
       final StyleInformation resolvedStyle = isWish
-          ? wishBigTextStyle
-          : (bigPictureStyle ?? messagingStyle);
+          ? commonBigTextStyle
+          : (bigPictureStyle ??
+              (aiGenericCopy != null ? commonBigTextStyle : messagingStyle));
 
       final standardActions = <AndroidNotificationAction>[
         const AndroidNotificationAction(
@@ -1462,7 +1524,7 @@ class FirebaseNotificationService {
         ),
       ];
 
-      final actions = standardActions;
+      final actions = hasSenderOrGroup ? standardActions : const <AndroidNotificationAction>[];
 
       final vibrationPattern = isWish
           ? Int64List.fromList([0, 160, 100, 240, 100, 380])
@@ -1481,9 +1543,12 @@ class FirebaseNotificationService {
         ledColor: isWish ? const Color(0xFFFFD700) : null,
         ledOnMs: isWish ? 500 : null,
         ledOffMs: isWish ? 500 : null,
-        color: isWish ? const Color(0xFFD4AF37) : null, // Metallic Royal Gold
+        color: isWish
+            ? const Color(0xFFD4AF37)
+            : aiContext?.accentColor, // Metallic Royal Gold or AI accent
         icon: '@mipmap/launcher_icon',
         largeIcon: largeIconBitmap,
+        subText: aiGenericCopy?.summaryText,
         tag: chatId,
         styleInformation: resolvedStyle,
         visibility: NotificationVisibility.public,
@@ -1497,7 +1562,9 @@ class FirebaseNotificationService {
         if (!isWish && assets.mediaPreviewFile != null)
           DarwinNotificationAttachment(assets.mediaPreviewFile!.path)
         else if (assets.primaryAvatarFile != null)
-          DarwinNotificationAttachment(assets.primaryAvatarFile!.path),
+          DarwinNotificationAttachment(assets.primaryAvatarFile!.path)
+        else if (aiContext != null)
+          ...aiContext.darwinAttachments,
       ];
 
       final darwinDetails = DarwinNotificationDetails(
@@ -1525,10 +1592,10 @@ class FirebaseNotificationService {
 
       try {
         await _staticLocalNotifications.show(
-          notifId,
-          safeTitle,
-          isWish ? stylizedWishBody : safeBody,
-          details,
+          id: notifId,
+          title: effectiveTitle,
+          body: resolvedBody,
+          notificationDetails: details,
           payload: payloadJson,
         );
         final activeStyleName = isWish
@@ -1548,13 +1615,15 @@ class FirebaseNotificationService {
           vibrationPattern: vibrationPattern,
           enableLights: isWish,
           ledColor: isWish ? const Color(0xFFFFD700) : null,
-          color: isWish ? const Color(0xFFD4AF37) : null,
+          color: isWish ? const Color(0xFFD4AF37) : aiContext?.accentColor,
           icon: '@mipmap/launcher_icon',
           largeIcon: largeIconBitmap,
+          subText: aiGenericCopy?.summaryText,
           tag: chatId,
           styleInformation: BigTextStyleInformation(
-            isWish ? WishHelper.toRoyalScript(safeBody) : safeBody,
-            contentTitle: safeTitle,
+            resolvedBody,
+            contentTitle: effectiveTitle,
+            summaryText: aiGenericCopy?.summaryText,
           ),
           visibility: NotificationVisibility.public,
           category: isWish
@@ -1563,10 +1632,10 @@ class FirebaseNotificationService {
           actions: actions,
         );
         await _staticLocalNotifications.show(
-          notifId,
-          safeTitle,
-          isWish ? WishHelper.toRoyalScript(safeBody) : safeBody,
-          NotificationDetails(
+          id: notifId,
+          title: effectiveTitle,
+          body: resolvedBody,
+          notificationDetails: NotificationDetails(
             android: fallbackAndroidDetails,
             iOS: DarwinNotificationDetails(
               presentSound: true,
@@ -1578,7 +1647,7 @@ class FirebaseNotificationService {
                         assets.primaryAvatarFile!.path,
                       ),
                     ]
-                  : const [],
+                  : (aiContext?.darwinAttachments ?? const []),
             ),
           ),
           payload: payloadJson,
@@ -2208,6 +2277,8 @@ class FirebaseNotificationService {
         // Update contacts in Firestore
         String myToken = '';
         try {
+          // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+          // ignore: deprecated_member_use
           myToken = await FirebaseMessaging.instance.getToken() ?? '';
         } catch (_) {}
         final receiverContact = ChatContact(
@@ -2558,8 +2629,8 @@ class FirebaseNotificationService {
     try {
       nav.push(
         PageRouteBuilder(
-          pageBuilder: (_, __, ___) => chatScreen,
-          transitionsBuilder: (_, animation, __, child) => FadeTransition(
+          pageBuilder: (_, _, _) => chatScreen,
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
           ),
@@ -2599,8 +2670,8 @@ class FirebaseNotificationService {
     try {
       nav.push(
         PageRouteBuilder(
-          pageBuilder: (_, __, ___) => groupScreen,
-          transitionsBuilder: (_, animation, __, child) => FadeTransition(
+          pageBuilder: (_, _, _) => groupScreen,
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
           ),
@@ -2654,7 +2725,7 @@ Future<void> sendNotification(
         'body': safeBody,
         'token': cleanToken,
         if (tag != null && tag.isNotEmpty) 'tag': tag,
-        if (data != null) 'data': data,
+        'data': ?data,
       },
     );
 
@@ -2710,7 +2781,7 @@ Future<void> sendMultipleNotification(
         'body': safeBody,
         'tokens': uniqueTokens,
         if (tag != null && tag.isNotEmpty) 'tag': tag,
-        if (data != null) 'data': data,
+        'data': ?data,
       },
     );
 

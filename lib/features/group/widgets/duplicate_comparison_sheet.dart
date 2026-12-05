@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
@@ -361,7 +361,7 @@ class DuplicateComparisonSheet extends StatelessWidget {
                 child: CachedNetworkImage(
                   imageUrl: image.imageUrl,
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(
+                  placeholder: (_, _) => Container(
                     color: Colors.black26,
                     child: const Center(
                       child: CircularProgressIndicator(
@@ -370,7 +370,7 @@ class DuplicateComparisonSheet extends StatelessWidget {
                       ),
                     ),
                   ),
-                  errorWidget: (_, __, ___) => const Center(
+                  errorWidget: (_, _, _) => const Center(
                     child: Icon(Icons.broken_image, color: Colors.white30),
                   ),
                 ),

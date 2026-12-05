@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/features/assistant/services/ai_notification_helper.dart';
 
 class _TaskState {
   final int id;
@@ -70,6 +71,69 @@ class BackgroundTaskService {
     }
   }
 
+  ({
+    String title,
+    String body,
+    AndroidNotificationDetails androidDetails,
+    DarwinNotificationDetails darwinDetails,
+  }) _buildProgressNotification({
+    required AiNotificationContext aiContext,
+    required String rawTitle,
+    required String rawMessage,
+    int? progress,
+    int? maxProgress,
+    bool ongoing = true,
+    bool autoCancel = false,
+    bool forForegroundService = false,
+  }) {
+    final hasProgress =
+        progress != null && maxProgress != null && maxProgress > 0;
+    final copy = AiNotificationHelper.formatProgress(
+      context: aiContext,
+      rawTitle: rawTitle,
+      rawMessage: rawMessage,
+      progress: progress,
+      maxProgress: maxProgress,
+    );
+
+    final androidDetails = AndroidNotificationDetails(
+      backgroundTransfersChannel.id,
+      backgroundTransfersChannel.name,
+      channelDescription: backgroundTransfersChannel.description,
+      importance: Importance.low,
+      priority: Priority.low,
+      icon: '@mipmap/launcher_icon',
+      largeIcon: aiContext.largeIconBitmap,
+      color: aiContext.accentColor,
+      subText: aiContext.enabled ? '${aiContext.profile.name} • Progress' : null,
+      showProgress:
+          forForegroundService ? hasProgress : (hasProgress || ongoing),
+      maxProgress: maxProgress ?? 100,
+      progress: progress ?? 0,
+      indeterminate:
+          forForegroundService ? !hasProgress : (ongoing && !hasProgress),
+      ongoing: ongoing,
+      autoCancel: autoCancel,
+      onlyAlertOnce: true,
+      playSound: false,
+      enableVibration: false,
+    );
+
+    final darwinDetails = DarwinNotificationDetails(
+      presentAlert: false,
+      presentBadge: false,
+      presentSound: false,
+      attachments: aiContext.darwinAttachments,
+    );
+
+    return (
+      title: copy.title,
+      body: copy.body,
+      androidDetails: androidDetails,
+      darwinDetails: darwinDetails,
+    );
+  }
+
   /// Starts or updates the Android Foreground Service for data sync.
   Future<void> _startForegroundService(_TaskState task) async {
     if (!AppCapabilities.current.notificationsEnabled) return;
@@ -81,31 +145,23 @@ class BackgroundTaskService {
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidPlugin != null) {
-          final hasProgress = task.progress != null &&
-              task.maxProgress != null &&
-              task.maxProgress! > 0;
-          final androidDetails = AndroidNotificationDetails(
-            backgroundTransfersChannel.id,
-            backgroundTransfersChannel.name,
-            channelDescription: backgroundTransfersChannel.description,
-            importance: Importance.low,
-            priority: Priority.low,
-            showProgress: hasProgress,
-            maxProgress: task.maxProgress ?? 100,
-            progress: task.progress ?? 0,
-            indeterminate: !hasProgress,
+          final aiContext = await AiNotificationHelper.resolveActiveContext();
+          final built = _buildProgressNotification(
+            aiContext: aiContext,
+            rawTitle: task.title,
+            rawMessage: task.message,
+            progress: task.progress,
+            maxProgress: task.maxProgress,
             ongoing: true,
             autoCancel: false,
-            onlyAlertOnce: true,
-            playSound: false,
-            enableVibration: false,
+            forForegroundService: true,
           );
 
           await androidPlugin.startForegroundService(
-            task.id,
-            task.title,
-            task.message,
-            notificationDetails: androidDetails,
+            id: task.id,
+            title: built.title,
+            body: built.body,
+            notificationDetails: built.androidDetails,
             foregroundServiceTypes: {
               AndroidServiceForegroundType.foregroundServiceTypeDataSync,
             },
@@ -256,7 +312,7 @@ class BackgroundTaskService {
   Future<void> cancelNotification(int taskId) async {
     try {
       if (AppCapabilities.current.notificationsEnabled) {
-        await FirebaseNotificationService.localNotifications.cancel(taskId);
+        await FirebaseNotificationService.localNotifications.cancel(id: taskId);
       }
     } catch (_) {}
   }
@@ -320,39 +376,25 @@ class BackgroundTaskService {
     if (!AppCapabilities.current.notificationsEnabled) return;
     try {
       await FirebaseNotificationService.ensureStaticInitialized();
-
-      final hasProgress = progress != null && maxProgress != null && maxProgress > 0;
-
-      final androidDetails = AndroidNotificationDetails(
-        backgroundTransfersChannel.id,
-        backgroundTransfersChannel.name,
-        channelDescription: backgroundTransfersChannel.description,
-        importance: Importance.low,
-        priority: Priority.low,
-        showProgress: hasProgress || ongoing,
-        maxProgress: maxProgress ?? 100,
-        progress: progress ?? 0,
-        indeterminate: ongoing && !hasProgress,
+      final aiContext = await AiNotificationHelper.resolveActiveContext();
+      final built = _buildProgressNotification(
+        aiContext: aiContext,
+        rawTitle: title,
+        rawMessage: body,
+        progress: progress,
+        maxProgress: maxProgress,
         ongoing: ongoing,
         autoCancel: autoCancel,
-        onlyAlertOnce: true,
-        playSound: false,
-        enableVibration: false,
-      );
-
-      const darwinDetails = DarwinNotificationDetails(
-        presentAlert: false,
-        presentBadge: false,
-        presentSound: false,
+        forForegroundService: false,
       );
 
       await FirebaseNotificationService.localNotifications.show(
-        id,
-        title,
-        body,
-        NotificationDetails(
-          android: androidDetails,
-          iOS: darwinDetails,
+        id: id,
+        title: built.title,
+        body: built.body,
+        notificationDetails: NotificationDetails(
+          android: built.androidDetails,
+          iOS: built.darwinDetails,
         ),
       );
     } catch (e) {

@@ -3,10 +3,10 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/features/auth/repository/auth_repository.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -160,17 +160,7 @@ class _DocumentSnapshot implements DocumentSnapshot<Map<String, dynamic>> {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Ref implements Ref {
-  final invalidatedProviders = <Object>[];
-  @override
-  dynamic noSuchMethod(Invocation invocation) {
-    if (invocation.memberName == #invalidate) {
-      invalidatedProviders.add(invocation.positionalArguments.single as Object);
-      return null;
-    }
-    return super.noSuchMethod(invocation);
-  }
-}
+// Riverpod 3 Ref is sealed, so provide a real Ref via ProviderContainer when needed.
 
 class _IdentityRepository extends AuthRepository {
   _IdentityRepository() : super(auth: _Auth(), firestore: _Firestore());
@@ -283,13 +273,16 @@ void main() {
   ) async {
     final firestore = _Firestore();
     final repository = AuthRepository(auth: _Auth(), firestore: firestore);
+    final refContainer = ProviderContainer();
+    addTearDown(refContainer.dispose);
+    final ref = refContainer.read(Provider<Ref>((r) => r));
     final context = await mountContext(tester);
 
     await tester.runAsync(
       () => repository.saveUserDataToFirebase(
         name: 'Updated gallery name',
         profilePic: null,
-        ref: _Ref(),
+        ref: ref,
         context: context,
       ),
     );
@@ -320,13 +313,16 @@ void main() {
         ),
       ),
     );
+    final refContainer = ProviderContainer();
+    addTearDown(refContainer.dispose);
+    final ref = refContainer.read(Provider<Ref>((r) => r));
     final context = await mountContext(tester);
 
     await tester.runAsync(
       () => repository.saveUserDataToFirebase(
         name: 'Updated while metadata is unavailable',
         profilePic: null,
-        ref: _Ref(),
+        ref: ref,
         context: context,
       ),
     );
@@ -354,8 +350,12 @@ void main() {
           authStateChangesProvider.overrideWith((ref) => authStates.stream),
         ],
       );
-      addTearDown(container.dispose);
+      // Register stream close before container dispose (addTearDown runs LIFO),
+      // and keep an active subscription so Riverpod 3 does not auto-pause the stream.
       addTearDown(authStates.close);
+      addTearDown(container.dispose);
+      final subscription = container.listen(userDataAuthProvider, (_, _) {});
+      addTearDown(subscription.close);
 
       // Preserve the original eager read, before the auth stream's first event.
       expect(

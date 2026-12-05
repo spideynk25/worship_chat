@@ -64,12 +64,11 @@ class SharedPayload {
 }
 
 final sharedFilesProvider =
-    StateNotifierProvider<SharedFilesNotifier, List<File>>((ref) {
-      return SharedFilesNotifier();
-    });
+    NotifierProvider<SharedFilesNotifier, List<File>>(SharedFilesNotifier.new);
 
-class SharedFilesNotifier extends StateNotifier<List<File>> {
-  SharedFilesNotifier() : super([]);
+class SharedFilesNotifier extends Notifier<List<File>> {
+  @override
+  List<File> build() => [];
 
   void setFiles(List<File> files) => state = files;
 
@@ -81,12 +80,13 @@ class SharedFilesNotifier extends StateNotifier<List<File>> {
 }
 
 final sharedPayloadProvider =
-    StateNotifierProvider<SharedPayloadNotifier, SharedPayload?>((ref) {
-      return SharedPayloadNotifier();
-    });
+    NotifierProvider<SharedPayloadNotifier, SharedPayload?>(
+      SharedPayloadNotifier.new,
+    );
 
-class SharedPayloadNotifier extends StateNotifier<SharedPayload?> {
-  SharedPayloadNotifier() : super(null);
+class SharedPayloadNotifier extends Notifier<SharedPayload?> {
+  @override
+  SharedPayload? build() => null;
 
   void setPayload(SharedPayload payload) => state = payload;
 

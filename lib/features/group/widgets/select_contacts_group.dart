@@ -1,12 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/providers/mutable_state_notifier.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/models/chat_contact.dart';
 
-final selectedGroupContacts = StateProvider<List<ChatContact>>((ref) => []);
+final selectedGroupContacts =
+    NotifierProvider<MutableStateNotifier<List<ChatContact>>, List<ChatContact>>(
+      () => MutableStateNotifier<List<ChatContact>>(() => []),
+    );
 
 class SelectContactsGroup extends ConsumerStatefulWidget {
   final List<String>? initialMemberUids;
@@ -93,7 +97,7 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
   }
 
   void _clearAll() {
-    ref.read(selectedGroupContacts.notifier).state = [];
+    ref.read(selectedGroupContacts.notifier).set([]);
   }
 
   void _maybeAutoPreselect(List<ChatContact> contacts) {
@@ -110,7 +114,7 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
         if (mounted) {
           final current = ref.read(selectedGroupContacts);
           if (current.isEmpty) {
-            ref.read(selectedGroupContacts.notifier).state = deityContacts;
+            ref.read(selectedGroupContacts.notifier).set(deityContacts);
           }
         }
       });

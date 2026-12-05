@@ -1,9 +1,14 @@
-import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
+import 'package:worship_chat/features/assistant/widgets/sakura_digital_avatar.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -119,6 +124,13 @@ class SettingsScreen extends StatelessWidget {
                     },
                   ),
                 ]),
+
+                const SizedBox(height: 24),
+
+                // ── Section 2.5: Personal AI Assistant ───────────────────────
+                _buildSectionTitle('PERSONAL AI ASSISTANT'),
+                const SizedBox(height: 10),
+                const _SakuraAiSettingsCard(),
 
                 const SizedBox(height: 24),
 
@@ -442,7 +454,7 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailing != null) trailing,
+            ?trailing,
             if (showArrow && trailing == null)
               const Icon(
                 Icons.arrow_forward_ios_rounded,
@@ -532,6 +544,239 @@ class _CheckForUpdatesRowState extends State<_CheckForUpdatesRow> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _SakuraAiSettingsCard extends StatelessWidget {
+  const _SakuraAiSettingsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    var hasScope = false;
+    try {
+      ProviderScope.containerOf(context, listen: false);
+      hasScope = true;
+    } catch (_) {
+      hasScope = false;
+    }
+
+    if (hasScope) {
+      return Consumer(
+        builder: (context, ref, _) {
+          final settings = ref.watch(aiAssistantSettingsProvider);
+          final notifier = ref.read(aiAssistantSettingsProvider.notifier);
+          return _buildCard(
+            context: context,
+            enabled: settings.enabled,
+            character: settings.character,
+            onToggle: notifier.setEnabled,
+            onSelectCharacter: notifier.setCharacter,
+          );
+        },
+      );
+    }
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: sakuraAiEnabledNotifier,
+      builder: (context, enabled, _) => ValueListenableBuilder<AiCharacterId>(
+        valueListenable: sakuraAiCharacterNotifier,
+        builder: (context, character, _) => _buildCard(
+          context: context,
+          enabled: enabled,
+          character: character,
+          onToggle: (next) => sakuraAiEnabledNotifier.value = next,
+          onSelectCharacter: (next) => sakuraAiCharacterNotifier.value = next,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCard({
+    required BuildContext context,
+    required bool enabled,
+    required AiCharacterId character,
+    required ValueChanged<bool> onToggle,
+    required ValueChanged<AiCharacterId> onSelectCharacter,
+  }) {
+    final profile = aiCharacterById(character);
+    return SettingsScreen.buildCard([
+      SettingsScreen.buildRow(
+        icon: Icons.auto_awesome_rounded,
+        iconColor: profile.primaryColor,
+        title: '${profile.name} AI',
+        subtitle: enabled
+            ? 'Floating avatar active across screens (${profile.sanctuaryRole})'
+            : 'Off — floating avatar & AI shortcuts are hidden',
+        showArrow: false,
+        onTap: () => onToggle(!enabled),
+        trailing: Switch.adaptive(
+          key: const Key('sakura_ai_toggle_switch'),
+          value: enabled,
+          activeThumbColor: Colors.white,
+          activeTrackColor: profile.primaryColor,
+          inactiveThumbColor: Colors.white70,
+          inactiveTrackColor: Colors.white.withValues(alpha: 0.14),
+          onChanged: onToggle,
+        ),
+      ),
+      if (enabled) ...[
+        Divider(
+          height: 1,
+          thickness: 0.6,
+          indent: 68,
+          endIndent: 16,
+          color: Colors.white.withValues(alpha: 0.07),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'CHOOSE AI CHARACTER',
+                style: TextStyle(
+                  color: Colors.grey[400],
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.85,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (int row = 0; row < kAiCharacters.length; row += 2) ...[
+                if (row > 0) const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildCharacterOption(
+                        profile: kAiCharacters[row],
+                        selected: kAiCharacters[row].id == character,
+                        onTap: () => onSelectCharacter(kAiCharacters[row].id),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: row + 1 < kAiCharacters.length
+                          ? _buildCharacterOption(
+                              profile: kAiCharacters[row + 1],
+                              selected: kAiCharacters[row + 1].id == character,
+                              onTap: () => onSelectCharacter(
+                                kAiCharacters[row + 1].id,
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        Divider(
+          height: 1,
+          thickness: 0.6,
+          indent: 68,
+          endIndent: 16,
+          color: Colors.white.withValues(alpha: 0.07),
+        ),
+        SettingsScreen.buildRow(
+          icon: Icons.forum_rounded,
+          iconColor: profile.softColor,
+          title: 'Open Full Chat with ${profile.shortName}',
+          subtitle: 'Craft wishes, get briefings, manage tasks & events',
+          trailing: SakuraMiniAvatar(size: 24, character: profile.id),
+          onTap: () => Navigator.pushNamed(context, AiAssistantScreen.routeName),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _buildCharacterOption({
+    required AiCharacterProfile profile,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: Key('ai_character_option_${profile.id.name}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? profile.primaryColor.withValues(alpha: 0.16)
+              : const Color(0xFF1E1B33),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? profile.primaryColor.withValues(alpha: 0.85)
+                : Colors.white.withValues(alpha: 0.09),
+            width: selected ? 1.4 : 0.9,
+          ),
+        ),
+        child: Row(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                SakuraMiniAvatar(size: 36, character: profile.id),
+                if (selected)
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      width: 15,
+                      height: 15,
+                      decoration: BoxDecoration(
+                        color: profile.primaryColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFF161426),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        size: 10,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    profile.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    profile.mistressQueen,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? profile.softColor : Colors.grey[400],
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
