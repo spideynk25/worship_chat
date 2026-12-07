@@ -121,8 +121,19 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     }
   }
 
-  AiCompanionAvatarMood _resolveMood(bool isSending) {
-    if (isSending) return AiCompanionAvatarMood.thinking;
+  AiCompanionAvatarMood _resolveMood(
+    bool isSending, {
+    List<AiChatMessage> messages = const [],
+  }) {
+    if (isSending) {
+      if (messages.isNotEmpty) {
+        final lastContent = messages.last.content.toLowerCase();
+        if (lastContent.contains('wish') || lastContent.contains('birthday')) {
+          return AiCompanionAvatarMood.wishing;
+        }
+      }
+      return AiCompanionAvatarMood.thinking;
+    }
     if (_isExcited) return AiCompanionAvatarMood.excited;
     return AiCompanionAvatarMood.idle;
   }
@@ -134,7 +145,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     );
     final profile = aiCharacterById(characterId);
     final state = ref.watch(aiAssistantProvider);
-    final mood = _resolveMood(state.isSending);
+    final mood = _resolveMood(state.isSending, messages: state.messages);
     final safeReactionIndex = _reactionIndex % profile.tapLines.length;
 
     ref.listen<int>(
@@ -274,14 +285,6 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 isSending: state.isSending,
                 reactionIndex: safeReactionIndex,
               ),
-            AiCompanionSwitcherRow(
-              activeCharacter: characterId,
-              keyPrefix: 'ai_screen_companion',
-              borderColor: profile.primaryColor.withValues(alpha: 0.16),
-              onSelect: (id) => ref
-                  .read(aiAssistantSettingsProvider.notifier)
-                  .setCharacter(id),
-            ),
             Expanded(
               child: state.messages.isEmpty
                   ? _buildEmptyState(

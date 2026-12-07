@@ -7,6 +7,14 @@ const String kDefaultOpenRouterChatUrl =
     'https://openrouter.ai/api/v1/chat/completions';
 const String kAiAssistantSettingsPrefKey = 'worship_ai_assistant_settings_v1';
 
+enum AiCompanionAvatarMood {
+  idle,
+  thinking,
+  excited,
+  wishing,
+  concerned,
+}
+
 enum AiCharacterId {
   sakura,
   hinata,

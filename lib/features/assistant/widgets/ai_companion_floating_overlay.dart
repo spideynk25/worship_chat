@@ -52,6 +52,20 @@ class AiCompanionOverlayController {
     }
   }
 
+  bool _mountedOverlayActive = false;
+
+  /// Whether the floating companion avatar + progress bubble is currently
+  /// rendered above the active route.
+  bool get isOverlayCurrentlyVisible =>
+      _mountedOverlayActive &&
+      !bootGateActive.value &&
+      !hideForRoute.value &&
+      !aiScreenOpen.value;
+
+  void setOverlayActive(bool active) {
+    _mountedOverlayActive = active;
+  }
+
   void setBootGateActive(bool active) {
     if (bootGateActive.value == active) return;
     _updateSafe(() {
@@ -80,6 +94,7 @@ class AiCompanionOverlayController {
 
   void resetForTests() {
     _aiScreenDepth = 0;
+    _mountedOverlayActive = false;
     bootGateActive.value = false;
     hideForRoute.value = false;
     aiScreenOpen.value = false;
@@ -247,6 +262,23 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
   Timer? _previewTimer;
   Timer? _taskLingerTimer;
   int? _lastScheduledCompletedTaskId;
+  final ValueNotifier<AiCompanionAvatarMood> _taskMoodNotifier =
+      ValueNotifier<AiCompanionAvatarMood>(AiCompanionAvatarMood.idle);
+
+  AiCompanionAvatarMood _computeTaskMood(AiLiveTaskState? task) {
+    if (task != null && task.isError) {
+      return AiCompanionAvatarMood.concerned;
+    }
+    if (task != null && !task.isCompleted) {
+      return task.kind == AiLiveTaskKind.wish
+          ? AiCompanionAvatarMood.wishing
+          : AiCompanionAvatarMood.thinking;
+    }
+    if (task?.isCompleted == true) {
+      return AiCompanionAvatarMood.excited;
+    }
+    return AiCompanionAvatarMood.idle;
+  }
 
   @override
   void initState() {
@@ -258,11 +290,18 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
         .addListener(_collapseIfHidden);
     AiLiveTaskController.instance.activeTaskNotifier
         .addListener(_onLiveTaskChanged);
+    _taskMoodNotifier.value = _computeTaskMood(
+      AiLiveTaskController.instance.activeTaskNotifier.value,
+    );
     _loadSavedPosition();
   }
 
   void _onLiveTaskChanged() {
     final task = AiLiveTaskController.instance.activeTaskNotifier.value;
+    final nextMood = _computeTaskMood(task);
+    if (_taskMoodNotifier.value != nextMood) {
+      _taskMoodNotifier.value = nextMood;
+    }
     if (task == null || !task.isCompleted) {
       _taskLingerTimer?.cancel();
       _taskLingerTimer = null;
@@ -318,6 +357,7 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AiCompanionOverlayController.instance.setOverlayActive(false);
     AiCompanionOverlayController.instance.hideForRoute
         .removeListener(_collapseIfHidden);
     AiCompanionOverlayController.instance.aiScreenOpen
@@ -326,6 +366,7 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
         .removeListener(_onLiveTaskChanged);
     _previewTimer?.cancel();
     _taskLingerTimer?.cancel();
+    _taskMoodNotifier.dispose();
     super.dispose();
   }
 
@@ -365,10 +406,31 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = AiCompanionOverlayController.instance;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: Consumer(
+            builder: (context, ref, _) => _buildOverlayContent(context, ref, ctrl),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOverlayContent(
+    BuildContext context,
+    WidgetRef ref,
+    AiCompanionOverlayController ctrl,
+  ) {
     final settings = ref.watch(aiAssistantSettingsProvider);
     final aiEnabled = settings.enabled;
     final profile = aiCharacterById(settings.character);
-    final aiState = ref.watch(aiAssistantProvider);
+    final isSending = ref.watch(
+      aiAssistantProvider.select((s) => s.isSending),
+    );
 
     ref.listen<bool>(
       aiAssistantSettingsProvider.select((s) => s.enabled),
@@ -417,46 +479,95 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
       }
     });
 
-    final ctrl = AiCompanionOverlayController.instance;
     final liveCtrl = AiLiveTaskController.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([
         ctrl.bootGateActive,
         ctrl.hideForRoute,
         ctrl.aiScreenOpen,
-        liveCtrl.activeTaskNotifier,
-        liveCtrl.bottomSnackBarVisibleNotifier,
       ]),
       builder: (context, _) {
         final visible = aiEnabled &&
             !ctrl.bootGateActive.value &&
             !ctrl.hideForRoute.value &&
             !ctrl.aiScreenOpen.value;
+        ctrl.setOverlayActive(visible);
         if (!visible) {
-          return widget.child;
+          return const SizedBox.shrink();
         }
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            if (!_isExpanded)
-              ..._buildFloatingDockItems(
-                context,
-                aiState.isSending,
-                profile,
-                liveTask: liveCtrl.activeTaskNotifier.value,
-                avoidBottomSnackBar: liveCtrl.bottomSnackBarVisibleNotifier.value,
-              ),
-            if (_isExpanded)
-              Positioned.fill(
-                child: _AiCompanionPanelOverlayHost(
-                  navigatorKey: widget.navigatorKey,
-                  onMinimize: _minimizeQuickPanel,
-                  onExpandFullScreen: _openFullScreenChat,
+        if (_isExpanded) {
+          return _AiCompanionPanelOverlayHost(
+            navigatorKey: widget.navigatorKey,
+            onMinimize: _minimizeQuickPanel,
+            onExpandFullScreen: _openFullScreenChat,
+          );
+        }
+
+        final media = MediaQuery.of(context);
+        final screen = media.size;
+        final padding = media.padding;
+        final keyboardBottom = media.viewInsets.bottom;
+
+        final minX = math.max(_edgeMargin, padding.left + _edgeMargin);
+        final maxX = math.max(
+          minX,
+          screen.width - padding.right - _avatarSize - _edgeMargin,
+        );
+        final spanX = math.max(1.0, maxX - minX);
+
+        final minY = padding.top + 8.0;
+        final maxY = math.max(
+          minY,
+          screen.height - padding.bottom - keyboardBottom - _avatarSize - 8.0,
+        );
+        final spanY = math.max(1.0, maxY - minY);
+        final isDragging = _dragOffset != null;
+        final double currentX = isDragging
+            ? _dragOffset!.dx.clamp(minX, maxX)
+            : (minX + _xFraction * spanX).clamp(minX, maxX);
+
+        return ListenableBuilder(
+          listenable: liveCtrl.bottomSnackBarVisibleNotifier,
+          builder: (context, _) {
+            final avoidBottomSnackBar =
+                liveCtrl.bottomSnackBarVisibleNotifier.value;
+            final snackClearance = avoidBottomSnackBar ? 104.0 : 0.0;
+            final effectiveMaxY = math.max(minY, maxY - snackClearance);
+            final double currentY = isDragging
+                ? _dragOffset!.dy.clamp(minY, maxY)
+                : (minY + _yFraction * spanY).clamp(minY, effectiveMaxY);
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (!isDragging)
+                  _buildBubbleOverlaySlot(
+                    screen: screen,
+                    padding: padding,
+                    keyboardBottom: keyboardBottom,
+                    snackClearance: snackClearance,
+                    currentX: currentX,
+                    currentY: currentY,
+                    profile: profile,
+                    liveCtrl: liveCtrl,
+                  ),
+                _buildAvatarOverlaySlot(
+                  currentX: currentX,
+                  currentY: currentY,
+                  minX: minX,
+                  maxX: maxX,
+                  spanX: spanX,
+                  minY: minY,
+                  maxY: maxY,
+                  spanY: spanY,
+                  isDragging: isDragging,
+                  isSending: isSending,
+                  profile: profile,
                 ),
-              ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
@@ -481,52 +592,20 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
     _saveFloatingPosition(nextXFraction, nextYFraction);
   }
 
-  List<Widget> _buildFloatingDockItems(
-    BuildContext context,
-    bool isSending,
-    AiCharacterProfile profile, {
-    AiLiveTaskState? liveTask,
-    bool avoidBottomSnackBar = false,
+  Widget _buildAvatarOverlaySlot({
+    required double currentX,
+    required double currentY,
+    required double minX,
+    required double maxX,
+    required double spanX,
+    required double minY,
+    required double maxY,
+    required double spanY,
+    required bool isDragging,
+    required bool isSending,
+    required AiCharacterProfile profile,
   }) {
-    final media = MediaQuery.of(context);
-    final screen = media.size;
-    final padding = media.padding;
-    final keyboardBottom = media.viewInsets.bottom;
-
-    final minX = math.max(_edgeMargin, padding.left + _edgeMargin);
-    final maxX = math.max(
-      minX,
-      screen.width - padding.right - _avatarSize - _edgeMargin,
-    );
-    final spanX = math.max(1.0, maxX - minX);
-
-    final minY = padding.top + 8.0;
-    final maxY = math.max(
-      minY,
-      screen.height - padding.bottom - keyboardBottom - _avatarSize - 8.0,
-    );
-    final snackClearance = avoidBottomSnackBar ? 104.0 : 0.0;
-    final effectiveMaxY = math.max(minY, maxY - snackClearance);
-    final spanY = math.max(1.0, maxY - minY);
-
-    final isDragging = _dragOffset != null;
-    final double currentX;
-    final double currentY;
-    if (isDragging) {
-      currentX = _dragOffset!.dx.clamp(minX, maxX);
-      currentY = _dragOffset!.dy.clamp(minY, maxY);
-    } else {
-      currentX = (minX + _xFraction * spanX).clamp(minX, maxX);
-      currentY = (minY + _yFraction * spanY).clamp(minY, effectiveMaxY);
-    }
-
-    final mood = (isSending || (liveTask != null && !liveTask.isCompleted && !liveTask.isError))
-        ? AiCompanionAvatarMood.thinking
-        : _hasUnreadReply || (liveTask?.isCompleted == true && !liveTask!.isError)
-            ? AiCompanionAvatarMood.excited
-            : AiCompanionAvatarMood.idle;
-
-    final avatarButton = GestureDetector(
+    final dragHandler = GestureDetector(
       key: const Key('ai_floating_avatar_button'),
       behavior: HitTestBehavior.opaque,
       onTap: _openQuickPanel,
@@ -565,187 +644,220 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
       child: Semantics(
         button: true,
         label: 'Ask ${profile.name} AI',
-        child: Container(
-          width: _avatarSize,
-          height: _avatarSize,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: (isSending
-                        ? profile.thinkingColor
-                        : profile.primaryColor)
-                    .withValues(alpha: 0.42),
-                blurRadius: 16,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
+        child: ValueListenableBuilder<AiCompanionAvatarMood>(
+          valueListenable: _taskMoodNotifier,
+          builder: (context, taskMood, _) {
+            final mood = isSending
+                ? AiCompanionAvatarMood.thinking
+                : taskMood != AiCompanionAvatarMood.idle
+                    ? taskMood
+                    : _hasUnreadReply
+                        ? AiCompanionAvatarMood.excited
+                        : AiCompanionAvatarMood.idle;
+
+            return Container(
+              width: _avatarSize,
+              height: _avatarSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: (switch (mood) {
+                      AiCompanionAvatarMood.thinking => profile.thinkingColor,
+                      AiCompanionAvatarMood.wishing => const Color(0xFFFF6B9D),
+                      AiCompanionAvatarMood.concerned => const Color(0xFFFF7043),
+                      AiCompanionAvatarMood.excited => const Color(0xFFFFD700),
+                      AiCompanionAvatarMood.idle => profile.primaryColor,
+                    })
+                        .withValues(alpha: 0.42),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                    offset: const Offset(0, 4),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
               ),
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.45),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AiCompanionAvatar(
-                size: _avatarSize,
-                mood: mood,
-                character: profile.id,
-                showPetals: !isDragging,
-                enableAnimation: !isDragging,
-              ),
-              if (isSending || _hasUnreadReply)
-                Positioned(
-                  right: 1,
-                  top: 1,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: isSending
-                          ? profile.thinkingColor
-                          : profile.primaryColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFF0F0E17),
-                        width: 2,
-                      ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  RepaintBoundary(
+                    child: AiCompanionAvatar(
+                      size: _avatarSize,
+                      mood: mood,
+                      character: profile.id,
+                      showPetals: !isDragging,
+                      enableAnimation: !isDragging,
                     ),
                   ),
-                ),
-            ],
-          ),
+                  if (isSending || _hasUnreadReply)
+                    Positioned(
+                      right: 1,
+                      top: 1,
+                      child: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: isSending
+                              ? profile.thinkingColor
+                              : profile.primaryColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFF0F0E17),
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
 
-    final items = <Widget>[];
-    final hasPreview =
-        _previewReply != null && _previewReply!.trim().isNotEmpty;
-    if (!isDragging && (liveTask != null || hasPreview)) {
-      final avatarRect = Rect.fromLTWH(
-        currentX,
-        currentY,
-        _avatarSize,
-        _avatarSize,
-      );
-      final placement = computeFloatingBubblePlacement(
-        screen: screen,
-        safePadding: padding,
-        keyboardBottom: keyboardBottom,
-        avatarRect: avatarRect,
-        snackBarReserveBottom: snackClearance,
-      );
+    return AnimatedPositioned(
+      duration: isDragging
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      left: currentX,
+      top: currentY,
+      child: Material(
+        type: MaterialType.transparency,
+        child: dragHandler,
+      ),
+    );
+  }
 
-      final isLiveTask = liveTask != null;
-      final effectiveAccent = isLiveTask
-          ? (liveTask.isError
-              ? const Color(0xFFFF5252)
-              : liveTask.isCompleted
-                  ? const Color(0xFF00E676)
-                  : switch (liveTask.kind) {
-                      AiLiveTaskKind.wish => const Color(0xFFFF4081),
-                      AiLiveTaskKind.galleryUpload => const Color(0xFF38BDF8),
-                      AiLiveTaskKind.galleryDownload => const Color(0xFF4ADE80),
-                      AiLiveTaskKind.appUpdate => const Color(0xFF818CF8),
-                      AiLiveTaskKind.duplicateScan => const Color(0xFFF59E0B),
-                      AiLiveTaskKind.mediaSend ||
-                      AiLiveTaskKind.generic =>
-                        profile.primaryColor,
-                    })
-          : profile.softColor;
+  Widget _buildBubbleOverlaySlot({
+    required Size screen,
+    required EdgeInsets padding,
+    required double keyboardBottom,
+    required double snackClearance,
+    required double currentX,
+    required double currentY,
+    required AiCharacterProfile profile,
+    required AiLiveTaskController liveCtrl,
+  }) {
+    final avatarRect = Rect.fromLTWH(
+      currentX,
+      currentY,
+      _avatarSize,
+      _avatarSize,
+    );
+    final placement = computeFloatingBubblePlacement(
+      screen: screen,
+      safePadding: padding,
+      keyboardBottom: keyboardBottom,
+      avatarRect: avatarRect,
+      snackBarReserveBottom: snackClearance,
+    );
 
-      final speakerCue = isLiveTask
-          ? (liveTask.isError
-              ? '🖤 ${profile.shortName} says • Hit a snag'
-              : liveTask.isCompleted
-                  ? '🖤 ${profile.shortName} says • All set!'
-                  : switch (liveTask.kind) {
-                      AiLiveTaskKind.wish =>
-                        '🖤 ${profile.shortName} says • Wishing...',
-                      AiLiveTaskKind.galleryUpload =>
-                        '🖤 ${profile.shortName} says • Uploading...',
-                      AiLiveTaskKind.galleryDownload =>
-                        '🖤 ${profile.shortName} says • Saving...',
-                      AiLiveTaskKind.appUpdate =>
-                        '🖤 ${profile.shortName} says • Updating...',
-                      AiLiveTaskKind.duplicateScan =>
-                        '🖤 ${profile.shortName} says • Scanning...',
-                      AiLiveTaskKind.mediaSend =>
-                        '🖤 ${profile.shortName} says • Sending...',
-                      AiLiveTaskKind.generic =>
-                        '🖤 ${profile.shortName} says • Working...',
-                    })
-          : '🖤 ${profile.shortName} says';
+    return ValueListenableBuilder<AiLiveTaskState?>(
+      valueListenable: liveCtrl.activeTaskNotifier,
+      builder: (context, liveTask, _) {
+        final hasPreview =
+            _previewReply != null && _previewReply!.trim().isNotEmpty;
+        if (liveTask == null && !hasPreview) {
+          return const SizedBox.shrink();
+        }
 
-      items.add(
-        Positioned(
+        final isLiveTask = liveTask != null;
+        final effectiveAccent = isLiveTask
+            ? (liveTask.isError
+                ? const Color(0xFFFF5252)
+                : liveTask.isCompleted
+                    ? const Color(0xFF00E676)
+                    : switch (liveTask.kind) {
+                        AiLiveTaskKind.wish => const Color(0xFFFF4081),
+                        AiLiveTaskKind.galleryUpload => const Color(0xFF38BDF8),
+                        AiLiveTaskKind.galleryDownload => const Color(0xFF4ADE80),
+                        AiLiveTaskKind.appUpdate => const Color(0xFF818CF8),
+                        AiLiveTaskKind.duplicateScan => const Color(0xFFF59E0B),
+                        AiLiveTaskKind.mediaSend ||
+                        AiLiveTaskKind.generic =>
+                          profile.primaryColor,
+                      })
+            : profile.softColor;
+
+        final speakerCue = isLiveTask
+            ? (liveTask.isError
+                ? '🖤 ${profile.shortName} says • Hit a snag'
+                : liveTask.isCompleted
+                    ? '🖤 ${profile.shortName} says • All set!'
+                    : switch (liveTask.kind) {
+                        AiLiveTaskKind.wish =>
+                          '🖤 ${profile.shortName} says • Wishing...',
+                        AiLiveTaskKind.galleryUpload =>
+                          '🖤 ${profile.shortName} says • Uploading...',
+                        AiLiveTaskKind.galleryDownload =>
+                          '🖤 ${profile.shortName} says • Saving...',
+                        AiLiveTaskKind.appUpdate =>
+                          '🖤 ${profile.shortName} says • Updating...',
+                        AiLiveTaskKind.duplicateScan =>
+                          '🖤 ${profile.shortName} says • Scanning...',
+                        AiLiveTaskKind.mediaSend =>
+                          '🖤 ${profile.shortName} says • Sending...',
+                        AiLiveTaskKind.generic =>
+                          '🖤 ${profile.shortName} says • Working...',
+                      })
+            : '🖤 ${profile.shortName} says';
+
+        return Positioned(
           key: const Key('ai_floating_chat_bubble'),
           left: placement.left,
           right: placement.right,
           top: placement.top,
           bottom: placement.bottom,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: placement.maxWidth,
-              maxHeight: placement.maxHeight,
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: AiSpeechBubbleCard(
-                  cardKey: Key(
-                    isLiveTask
-                        ? 'ai_floating_progress_bubble_${liveTask.taskId}'
-                        : 'ai_floating_preview_bubble',
-                  ),
-                  profile: profile,
-                  accentColor: effectiveAccent,
-                  speakerLine: speakerCue,
-                  message: isLiveTask ? liveTask.message : _previewReply!,
-                  liveTask: liveTask,
-                  tailDirection: placement.tailDirection,
-                  tailFraction: placement.tailFraction,
-                  showRolePill: placement.maxWidth >= 210,
-                  onTapBubble: isLiveTask ? null : _openQuickPanel,
-                  onDismiss: () {
-                    if (isLiveTask) {
-                      AiLiveTaskController.instance.dismiss(liveTask.taskId);
-                    } else {
-                      _previewTimer?.cancel();
-                      if (mounted) {
-                        setState(() => _previewReply = null);
+          child: RepaintBoundary(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: isLiveTask ? placement.maxWidth : 0.0,
+                maxWidth: placement.maxWidth,
+                maxHeight: placement.maxHeight,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: AiSpeechBubbleCard(
+                    cardKey: Key(
+                      isLiveTask
+                          ? 'ai_floating_progress_bubble_${liveTask.taskId}'
+                          : 'ai_floating_preview_bubble',
+                    ),
+                    profile: profile,
+                    accentColor: effectiveAccent,
+                    speakerLine: speakerCue,
+                    message: isLiveTask ? liveTask.message : _previewReply!,
+                    liveTask: liveTask,
+                    tailDirection: placement.tailDirection,
+                    tailFraction: placement.tailFraction,
+                    showRolePill: placement.maxWidth >= 210,
+                    onTapBubble: isLiveTask ? null : _openQuickPanel,
+                    onDismiss: () {
+                      if (isLiveTask) {
+                        AiLiveTaskController.instance.dismiss(liveTask.taskId);
+                      } else {
+                        _previewTimer?.cancel();
+                        if (mounted) {
+                          setState(() => _previewReply = null);
+                        }
                       }
-                    }
-                  },
+                    },
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-    }
-
-    items.add(
-      AnimatedPositioned(
-        duration: isDragging
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        left: currentX,
-        top: currentY,
-        child: Material(
-          type: MaterialType.transparency,
-          child: avatarButton,
-        ),
-      ),
+        );
+      },
     );
-
-    return items;
   }
 }
 
@@ -1082,24 +1194,6 @@ class _AiCompanionExpandedAssistSheetState
                               isSending: state.isSending,
                               screenHint: screenHint,
                             ),
-                            if (panelHeight >= 310)
-                              AiCompanionSwitcherRow(
-                                activeCharacter: characterId,
-                                keyPrefix: 'ai_overlay_companion',
-                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                                backgroundColor: const Color(0xFF141122),
-                                borderColor: Colors.white.withValues(alpha: 0.06),
-                                avatarSize: 18,
-                                fontSize: 10.5,
-                                borderRadius: 10,
-                                itemPadding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 5,
-                                ),
-                                onSelect: (id) => ref
-                                    .read(aiAssistantSettingsProvider.notifier)
-                                    .setCharacter(id),
-                              ),
                             _buildContextChipsRow(prompts, profile),
                             Expanded(
                               child: state.messages.isEmpty

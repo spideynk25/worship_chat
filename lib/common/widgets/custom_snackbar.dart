@@ -479,6 +479,15 @@ class _SnackBarContentState extends State<_SnackBarContent> {
                     AiLiveTaskKind.generic => Icons.sync_rounded,
                   };
     final actionTint = isAlertType ? effectiveAccent : profile.softColor;
+    final avatarMood = isAlertType
+        ? AiCompanionAvatarMood.concerned
+        : task != null && !task.isCompleted
+            ? (task.kind == AiLiveTaskKind.wish
+                ? AiCompanionAvatarMood.wishing
+                : AiCompanionAvatarMood.thinking)
+            : (task?.isCompleted == true || widget.type == SnackBarType.success)
+                ? AiCompanionAvatarMood.excited
+                : AiCompanionAvatarMood.idle;
 
     return Row(
       key: Key('app_snackbar_ai_card_${profile.id.name}'),
@@ -491,6 +500,7 @@ class _SnackBarContentState extends State<_SnackBarContent> {
             accentColor: effectiveAccent,
             badgeIcon: badgeIcon,
             size: 40,
+            mood: avatarMood,
           ),
         ),
         const SizedBox(width: 4),

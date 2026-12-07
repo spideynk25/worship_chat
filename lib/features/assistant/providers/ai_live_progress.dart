@@ -114,6 +114,43 @@ class AiLiveTaskState {
       isError: isError ?? this.isError,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AiLiveTaskState &&
+          taskId == other.taskId &&
+          kind == other.kind &&
+          title == other.title &&
+          message == other.message &&
+          progress == other.progress &&
+          maxProgress == other.maxProgress &&
+          currentItemLabel == other.currentItemLabel &&
+          targetLabel == other.targetLabel &&
+          previewFile?.path == other.previewFile?.path &&
+          previewUrl == other.previewUrl &&
+          bytesSent == other.bytesSent &&
+          totalBytes == other.totalBytes &&
+          isCompleted == other.isCompleted &&
+          isError == other.isError;
+
+  @override
+  int get hashCode => Object.hash(
+        taskId,
+        kind,
+        title,
+        message,
+        progress,
+        maxProgress,
+        currentItemLabel,
+        targetLabel,
+        previewFile?.path,
+        previewUrl,
+        bytesSent,
+        totalBytes,
+        isCompleted,
+        isError,
+      );
 }
 
 /// Infers a [AiLiveTaskKind] cleanly from any task title when callers don't
@@ -304,9 +341,12 @@ class AiLiveTaskController {
   }
 
   void _setTaskSafe(AiLiveTaskState? next) {
+    if (activeTaskNotifier.value == next) return;
     if (_safeSchedulerPhase() == SchedulerPhase.persistentCallbacks) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        activeTaskNotifier.value = next;
+        if (activeTaskNotifier.value != next) {
+          activeTaskNotifier.value = next;
+        }
       });
     } else {
       activeTaskNotifier.value = next;

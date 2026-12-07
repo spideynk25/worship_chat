@@ -99,7 +99,10 @@ void main() {
         expect(updateCopy.title, contains(profile.shortName));
         expect(updateCopy.title, contains('2.4.0'));
         expect(updateCopy.body, contains('Performance boost'));
-        expect(updateCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
+        expect(
+          updateCopy.summaryText,
+          '${profile.name} • ${profile.sanctuaryRole}',
+        );
 
         final forceCopy = AiNotificationHelper.formatAppUpdate(
           context: ctx,
@@ -121,7 +124,10 @@ void main() {
         expect(wishCopy.title, contains(profile.shortName));
         expect(wishCopy.title, contains('(90%)'));
         expect(wishCopy.body, contains('Samantha'));
-        expect(wishCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
+        expect(
+          wishCopy.summaryText,
+          '${profile.name} • ${profile.sanctuaryRole}',
+        );
 
         final progressCopy = AiNotificationHelper.formatProgress(
           context: ctx,
@@ -135,7 +141,10 @@ void main() {
         expect(progressCopy.title, contains('Uploading to Gallery'));
         expect(progressCopy.title, contains('50%'));
         expect(progressCopy.body, contains('Uploading 2 of 4 photos...'));
-        expect(progressCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
+        expect(
+          progressCopy.summaryText,
+          '${profile.name} • ${profile.sanctuaryRole}',
+        );
 
         final genericCopy = AiNotificationHelper.formatGenericNotification(
           context: ctx,
@@ -145,7 +154,10 @@ void main() {
         expect(genericCopy.title, startsWith('🖤 '));
         expect(genericCopy.title, contains(profile.shortName));
         expect(genericCopy.body, contains('All servers online.'));
-        expect(genericCopy.summaryText, '${profile.name} • ${profile.sanctuaryRole}');
+        expect(
+          genericCopy.summaryText,
+          '${profile.name} • ${profile.sanctuaryRole}',
+        );
 
         for (final rendered in [
           updateCopy.title,
@@ -304,7 +316,10 @@ void main() {
         expect(args['body'].toString(), contains('Queen Pooja'));
         expect(platform['largeIcon'], isNotNull);
         expect(File(platform['largeIcon'].toString()).existsSync(), isTrue);
-        expect(platform['subText'], 'Hinata Hyuga • Fuck Toy of Queen Priyanka');
+        expect(
+          platform['subText'],
+          'Hinata Hyuga • Fuck Toy of Queen Priyanka',
+        );
       },
     );
 

@@ -2,21 +2,19 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_live_portrait.dart';
+
+export 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
+    show AiCompanionAvatarMood;
 
 const String kDefaultCompanionAvatarAsset = 'assets/images/sakura_avatar.jpg';
 const Color kCompanionPrimaryPink = Color(0xFFFF6B9D);
 const Color kCompanionSoftPink = Color(0xFFFFB7C5);
 const Color kCompanionMintGreen = Color(0xFF4ADE80);
 
-enum AiCompanionAvatarMood {
-  idle,
-  thinking,
-  excited,
-}
-
-/// Animated digital avatar portrait for the selected Queen's Fuck Toy AI companion
-/// (Sakura Haruno, Hinata Hyuga, Nami, or Makima) with companion-themed
-/// ambient aura particles and thinking rings.
+/// Animated digital avatar portrait for the selected Queen's companion
+/// (Sakura Haruno, Hinata Hyuga, Nami, or Makima) with live breathing, blinking,
+/// calibrated facial expressions, companion-themed aura particles, and thinking rings.
 class AiCompanionAvatar extends StatefulWidget {
   final double size;
   final AiCompanionAvatarMood mood;
@@ -40,8 +38,10 @@ class AiCompanionAvatar extends StatefulWidget {
 }
 
 class _AiCompanionAvatarState extends State<AiCompanionAvatar>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
+  late final AnimationController _reactionController;
+  late final Listenable _mergedAnimation;
 
   @override
   void initState() {
@@ -50,6 +50,11 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
       vsync: this,
       duration: _durationForMood(widget.mood),
     );
+    _reactionController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+    );
+    _mergedAnimation = Listenable.merge([_controller, _reactionController]);
     if (widget.enableAnimation) {
       _controller.repeat();
     }
@@ -60,15 +65,22 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mood != widget.mood) {
       _controller.duration = _durationForMood(widget.mood);
-      if (widget.enableAnimation && _controller.isAnimating) {
-        _controller.repeat();
+      if (widget.enableAnimation) {
+        if (_controller.isAnimating) {
+          _controller.repeat();
+        }
+        _reactionController.forward(from: 0.0);
       }
+    }
+    if (oldWidget.character != widget.character && widget.enableAnimation) {
+      _reactionController.forward(from: 0.0);
     }
     if (oldWidget.enableAnimation != widget.enableAnimation) {
       if (widget.enableAnimation) {
         _controller.repeat();
       } else {
         _controller.stop();
+        _reactionController.stop();
       }
     }
   }
@@ -78,15 +90,20 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
       case AiCompanionAvatarMood.thinking:
         return const Duration(milliseconds: 2200);
       case AiCompanionAvatarMood.excited:
-        return const Duration(milliseconds: 2800);
+        return const Duration(milliseconds: 2400);
+      case AiCompanionAvatarMood.wishing:
+        return const Duration(milliseconds: 3000);
+      case AiCompanionAvatarMood.concerned:
+        return const Duration(milliseconds: 2000);
       case AiCompanionAvatarMood.idle:
-        return const Duration(milliseconds: 5200);
+        return const Duration(milliseconds: 3400);
     }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _reactionController.dispose();
     super.dispose();
   }
 
@@ -99,6 +116,10 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
         return profile.thinkingColor;
       case AiCompanionAvatarMood.excited:
         return const Color(0xFFFFD700);
+      case AiCompanionAvatarMood.wishing:
+        return const Color(0xFFFF6B9D);
+      case AiCompanionAvatarMood.concerned:
+        return const Color(0xFFFF7043);
       case AiCompanionAvatarMood.idle:
         return profile.primaryColor;
     }
@@ -112,88 +133,87 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     final accent = _ringColorForMood(widget.mood, profile);
 
     final avatarBody = AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
+      animation: _mergedAnimation,
+      builder: (context, _) {
         final t = _controller.value;
-        final breath = math.sin(t * math.pi * 2);
-        final floatDy = widget.size >= 60 ? breath * 2.2 : 0.0;
-        final haloAlpha =
-            widget.mood == AiCompanionAvatarMood.thinking ? 0.42 : 0.24;
+        final reaction = _reactionController.isAnimating ? _reactionController.value : 0.0;
+        final breath = widget.enableAnimation ? math.sin(t * math.pi * 2) : 0.0;
+        final floatDy = widget.enableAnimation
+            ? breath * (size * 0.026).clamp(0.8, 3.0)
+            : 0.0;
+        final haloAlpha = widget.mood == AiCompanionAvatarMood.thinking ||
+                widget.mood == AiCompanionAvatarMood.wishing
+            ? 0.42
+            : 0.26;
+        final borderWidth = size >= 90
+            ? 3.0
+            : size >= 50
+                ? 2.3
+                : 1.7;
 
         return RepaintBoundary(
           child: SizedBox(
             width: outerSize,
-          height: outerSize,
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              if (widget.showPetals ||
-                  widget.mood == AiCompanionAvatarMood.thinking)
-                CustomPaint(
-                  size: Size.square(outerSize),
-                  painter: _AiCompanionAuraPainter(
-                    progress: t,
-                    characterId: profile.id,
-                    accent: accent,
-                    softColor: profile.softColor,
-                    isThinking: widget.mood == AiCompanionAvatarMood.thinking,
-                    drawPetals: widget.showPetals,
-                  ),
-                ),
-              Transform.translate(
-                offset: Offset(0, floatDy),
-                child: Container(
-                  width: size,
-                  height: size,
-                  padding: EdgeInsets.all(size >= 60 ? 3.0 : 2.0),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        accent,
-                        profile.softColor,
-                        profile.primaryColor,
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+            height: outerSize,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                if (widget.showPetals ||
+                    widget.mood == AiCompanionAvatarMood.thinking ||
+                    widget.mood == AiCompanionAvatarMood.wishing ||
+                    widget.mood == AiCompanionAvatarMood.concerned)
+                  CustomPaint(
+                    size: Size.square(outerSize),
+                    painter: _AiCompanionAuraPainter(
+                      progress: t,
+                      characterId: profile.id,
+                      accent: accent,
+                      softColor: profile.softColor,
+                      isThinking: widget.mood == AiCompanionAvatarMood.thinking ||
+                          widget.mood == AiCompanionAvatarMood.concerned,
+                      drawPetals: widget.showPetals ||
+                          widget.mood == AiCompanionAvatarMood.wishing,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accent.withValues(
-                          alpha: (haloAlpha + breath * 0.08).clamp(0.1, 0.7),
-                        ),
-                        blurRadius: size * 0.22,
-                        spreadRadius: 1,
-                      ),
-                    ],
                   ),
-                  child: ClipOval(
-                    child: child,
+                Transform.translate(
+                  offset: Offset(0, floatDy),
+                  child: Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(
+                            alpha: (haloAlpha + breath * 0.08).clamp(0.1, 0.7),
+                          ),
+                          blurRadius: size * 0.24,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: AiCompanionLivePortrait(
+                      profile: profile,
+                      size: size,
+                      mood: widget.mood,
+                      ringAccent: accent,
+                      progress: t,
+                      reactionProgress: reaction,
+                      showParticles: widget.showPetals ||
+                          widget.mood == AiCompanionAvatarMood.wishing ||
+                          widget.mood == AiCompanionAvatarMood.excited ||
+                          size >= 48,
+                      animate: widget.enableAnimation,
+                      borderWidth: borderWidth,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         );
       },
-      child: Image.asset(
-        profile.assetPath,
-        key: ValueKey(profile.assetPath),
-        fit: BoxFit.cover,
-        alignment: Alignment.topCenter,
-        cacheWidth: (size * 3).round().clamp(96, 512),
-        errorBuilder: (_, _, _) => Container(
-          color: const Color(0xFF281934),
-          alignment: Alignment.center,
-          child: Icon(
-            Icons.auto_awesome_rounded,
-            color: profile.softColor,
-            size: size * 0.45,
-          ),
-        ),
-      ),
     );
 
     if (widget.onTap == null) {
@@ -201,7 +221,12 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
+      onTap: () {
+        if (widget.enableAnimation) {
+          _reactionController.forward(from: 0.0);
+        }
+        widget.onTap?.call();
+      },
       child: avatarBody,
     );
   }
@@ -301,20 +326,27 @@ class _AiCompanionAuraPainter extends CustomPainter {
       oldDelegate.drawPetals != drawPetals;
 }
 
-/// Compact static circular avatar used inside menu rows, cards, and dashboard pills.
+/// Compact framed circular avatar used inside menu rows, cards, and dashboard pills.
 class AiCompanionMiniAvatar extends StatelessWidget {
   final double size;
   final AiCharacterId character;
+  final AiCompanionAvatarMood mood;
 
   const AiCompanionMiniAvatar({
     super.key,
     this.size = 24,
     this.character = AiCharacterId.sakura,
+    this.mood = AiCompanionAvatarMood.idle,
   });
 
   @override
   Widget build(BuildContext context) {
     final profile = aiCharacterById(character);
+    final spec = faceSpecForCharacter(character);
+    final matrix = Matrix4.identity()
+      ..translateByDouble(0.0, spec.cameraShiftY * size, 0.0, 1.0)
+      ..scaleByDouble(spec.cameraZoom, spec.cameraZoom, 1.0, 1.0);
+
     return Container(
       width: size,
       height: size,
@@ -326,18 +358,23 @@ class AiCompanionMiniAvatar extends StatelessWidget {
         ),
       ),
       child: ClipOval(
-        child: Image.asset(
-          profile.assetPath,
-          key: ValueKey('mini_${profile.assetPath}'),
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          errorBuilder: (_, _, _) => Container(
-            color: const Color(0xFF281934),
+        child: Transform(
+          alignment: const Alignment(0.0, 0.36),
+          transform: matrix,
+          child: Image.asset(
+            profile.assetPath,
+            key: ValueKey('mini_${profile.assetPath}'),
+            fit: BoxFit.cover,
             alignment: Alignment.center,
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              color: profile.softColor,
-              size: size * 0.58,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => Container(
+              color: const Color(0xFF281934),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                color: profile.softColor,
+                size: size * 0.58,
+              ),
             ),
           ),
         ),

@@ -47,6 +47,7 @@ class BackgroundTaskService {
 
   static const _deviceChannel = MethodChannel('worship_chat/device');
   final Map<int, _TaskState> _activeTasks = {};
+  final Map<int, int> _lastSystemNotifyMs = {};
   int _activeTaskCount = 0;
   int _nextNotificationId = 9100;
   int? _foregroundServiceTaskId;
@@ -57,6 +58,7 @@ class BackgroundTaskService {
   @visibleForTesting
   void resetForTests() {
     _activeTasks.clear();
+    _lastSystemNotifyMs.clear();
     _activeTaskCount = 0;
     _foregroundServiceTaskId = null;
     AiLiveTaskController.instance.clearAll();
@@ -234,6 +236,8 @@ class BackgroundTaskService {
     if (taskState != null) {
       if (title != null) taskState.title = title;
       if (message != null) taskState.message = message;
+      if (progress != null) taskState.progress = progress;
+      if (maxProgress != null) taskState.maxProgress = maxProgress;
       if (currentItemLabel != null) taskState.currentItemLabel = currentItemLabel;
       if (targetLabel != null) taskState.targetLabel = targetLabel;
       if (previewFile != null) taskState.previewFile = previewFile;
@@ -348,6 +352,15 @@ class BackgroundTaskService {
       maxProgress: maxProgress,
     );
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastMs = _lastSystemNotifyMs[taskId] ?? 0;
+    final isFinal =
+        progress != null && maxProgress != null && progress >= maxProgress;
+    if (!isFinal && (nowMs - lastMs) < 420) {
+      return;
+    }
+    _lastSystemNotifyMs[taskId] = nowMs;
+
     if (taskId == _foregroundServiceTaskId) {
       await _startForegroundService(
         taskState ??
@@ -381,6 +394,7 @@ class BackgroundTaskService {
     bool success = true,
   }) async {
     _activeTasks.remove(taskId);
+    _lastSystemNotifyMs.remove(taskId);
     _activeTaskCount = (_activeTaskCount - 1).clamp(0, 9999);
 
     AiLiveTaskController.instance.complete(

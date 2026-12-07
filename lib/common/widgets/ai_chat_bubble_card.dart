@@ -6,6 +6,7 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_live_portrait.dart';
 
 /// Shared gradient surface & glowing border palette derived from the active AI
 /// companion and contextual accent color.
@@ -102,11 +103,14 @@ enum AiBubbleTailDirection {
 }
 
 /// Circular AI companion portrait badge placed beside chat-bubble snackbars & dialogs.
-class AiBubbleProfileAvatar extends StatelessWidget {
+/// Expressive framed AI companion portrait badge with finite entrance life motion,
+/// mood-specific facial expression, and contextual action badge dot.
+class AiBubbleProfileAvatar extends StatefulWidget {
   final AiCharacterProfile profile;
   final Color accentColor;
   final IconData badgeIcon;
   final double size;
+  final AiCompanionAvatarMood mood;
   final Key? avatarKey;
   final Key? imageKey;
 
@@ -116,55 +120,106 @@ class AiBubbleProfileAvatar extends StatelessWidget {
     required this.accentColor,
     required this.badgeIcon,
     this.size = 42,
+    this.mood = AiCompanionAvatarMood.idle,
     this.avatarKey,
     this.imageKey,
   });
 
   @override
+  State<AiBubbleProfileAvatar> createState() => _AiBubbleProfileAvatarState();
+}
+
+class _AiBubbleProfileAvatarState extends State<AiBubbleProfileAvatar>
+    with SingleTickerProviderStateMixin {
+  // Finite animation controller ensures live entrance blink/head-sway plays
+  // smoothly in real UI while settling promptly in widget tests (`pumpAndSettle`).
+  late final AnimationController _entranceController;
+
+  @override
+  void initState() {
+    super.initState();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiBubbleProfileAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mood != widget.mood ||
+        oldWidget.profile.id != widget.profile.id) {
+      _entranceController.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _entranceController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final profile = widget.profile;
+    final size = widget.size;
     final avatarInnerSize = size - 2;
+    final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
     return SizedBox(
-      key: avatarKey ?? Key('app_snackbar_ai_avatar_${profile.id.name}'),
+      key: widget.avatarKey ?? Key('app_snackbar_ai_avatar_${profile.id.name}'),
       width: size,
       height: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            width: avatarInnerSize,
-            height: avatarInnerSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: profile.primaryColor.withValues(alpha: 0.92),
-                width: 1.7,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: profile.primaryColor.withValues(alpha: 0.36),
-                  blurRadius: 12,
-                  spreadRadius: 0.6,
+          AnimatedBuilder(
+            animation: _entranceController,
+            builder: (context, _) {
+              final raw = _entranceController.value;
+              final isAnimating = !disableAnimations && _entranceController.isAnimating;
+              // Map entrance curve across the 0.28 blink window so opening a
+              // dialog/snackbar gives a crisp expressive greeting blink & head nod.
+              final mappedProgress = isAnimating ? (raw * 0.44) : 0.04;
+              final reaction = isAnimating ? raw : 0.0;
+
+              return Container(
+                width: avatarInnerSize,
+                height: avatarInnerSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: profile.primaryColor.withValues(alpha: 0.36),
+                      blurRadius: 12,
+                      spreadRadius: 0.6,
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: ClipOval(
-              child: Image.asset(
-                profile.assetPath,
-                key: imageKey ?? ValueKey('snackbar_${profile.assetPath}'),
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
-                cacheWidth: (size * 3).round().clamp(96, 256),
-                errorBuilder: (_, _, _) => Container(
-                  color: const Color(0xFF281934),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    badgeIcon,
-                    color: accentColor,
-                    size: size * 0.45,
+                child: AiCompanionLivePortrait(
+                  profile: profile,
+                  size: avatarInnerSize,
+                  mood: widget.mood,
+                  ringAccent: widget.accentColor,
+                  progress: mappedProgress,
+                  reactionProgress: reaction,
+                  showParticles: false,
+                  animate: isAnimating,
+                  borderWidth: 1.75,
+                  imageKey:
+                      widget.imageKey ?? ValueKey('snackbar_${profile.assetPath}'),
+                  fallbackBuilder: (_, _, _) => Container(
+                    color: const Color(0xFF281934),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      widget.badgeIcon,
+                      color: widget.accentColor,
+                      size: size * 0.45,
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
           Positioned(
             right: -1,
@@ -176,13 +231,13 @@ class AiBubbleProfileAvatar extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: const Color(0xFF141122),
                 border: Border.all(
-                  color: accentColor,
+                  color: widget.accentColor,
                   width: 1.25,
                 ),
               ),
               child: Icon(
-                badgeIcon,
-                color: accentColor,
+                widget.badgeIcon,
+                color: widget.accentColor,
                 size: 10,
               ),
             ),
@@ -388,6 +443,8 @@ class AiSpeechBubbleCard extends StatelessWidget {
               const SizedBox(width: 6),
               Container(
                 key: Key('ai_bubble_percent_${task.taskId}'),
+                constraints: const BoxConstraints(minWidth: 38),
+                alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: accentColor.withValues(alpha: 0.2),
@@ -403,6 +460,7 @@ class AiSpeechBubbleCard extends StatelessWidget {
                     color: accentColor,
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -595,10 +653,14 @@ class _LiveProgressBody extends StatelessWidget {
         task.targetLabel!.trim(),
     ];
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topLeft,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -632,6 +694,7 @@ class _LiveProgressBody extends StatelessWidget {
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                       height: 1.25,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -641,49 +704,58 @@ class _LiveProgressBody extends StatelessWidget {
         ),
         if (detailChips.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Wrap(
-            spacing: 5,
-            runSpacing: 3,
-            children: detailChips
-                .take(3)
-                .map(
-                  (chip) => ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 165),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        chip,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.82),
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w600,
+          SizedBox(
+            height: 21,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  for (var i = 0; i < detailChips.length && i < 3; i++) ...[
+                    if (i > 0) const SizedBox(width: 5),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 165),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          detailChips[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                )
-                .toList(),
+                  ],
+                ],
+              ),
+            ),
           ),
         ],
         const SizedBox(height: 7),
-        _AnimatedProgressBarTrack(
-          fraction: task.fraction,
-          colors: task.isError
-              ? const [Color(0xFFFF5252), Color(0xFFFF8A80)]
-              : task.isCompleted
-                  ? const [Color(0xFF00E676), Color(0xFF69F0AE)]
-                  : gradientColors,
+        RepaintBoundary(
+          child: _AnimatedProgressBarTrack(
+            fraction: task.fraction,
+            colors: task.isError
+                ? const [Color(0xFFFF5252), Color(0xFFFF8A80)]
+                : task.isCompleted
+                    ? const [Color(0xFF00E676), Color(0xFF69F0AE)]
+                    : gradientColors,
+          ),
         ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -719,12 +791,14 @@ class _TaskMediaThumbnail extends StatelessWidget {
         file,
         fit: BoxFit.cover,
         cacheWidth: 96,
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) => _fallbackGlyph(fallbackIcon),
       );
     } else if (netProvider != null) {
       inner = Image(
-        image: netProvider,
+        image: ResizeImage.resizeIfNeeded(114, 114, netProvider),
         fit: BoxFit.cover,
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) => _fallbackGlyph(fallbackIcon),
       );
     } else {

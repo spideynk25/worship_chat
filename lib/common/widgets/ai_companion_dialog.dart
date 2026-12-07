@@ -123,6 +123,7 @@ class AiAlertDialog extends AlertDialog {
       badgeIcon: badgeIcon ?? mood.defaultBadgeIcon,
       companionCue: companionCue,
       toneResolver: (character) => _dialogVoices[character]!.cueFor(mood.tone),
+      mood: _avatarMoodForTone(mood.tone),
       backgroundColor: backgroundColor,
       body: SingleChildScrollView(
         child: Column(
@@ -304,6 +305,16 @@ class AiAlertDialog extends AlertDialog {
     }
     return false;
   }
+
+  static AiCompanionAvatarMood _avatarMoodForTone(_AiDialogTone tone) =>
+      switch (tone) {
+        _AiDialogTone.destructive ||
+        _AiDialogTone.warning =>
+          AiCompanionAvatarMood.concerned,
+        _AiDialogTone.wish => AiCompanionAvatarMood.wishing,
+        _AiDialogTone.update || _AiDialogTone.edit => AiCompanionAvatarMood.thinking,
+        _AiDialogTone.confirm => AiCompanionAvatarMood.idle,
+      };
 }
 
 /// Shared speech-bubble dialog shell that merges the active AI companion's
@@ -316,6 +327,7 @@ class AiCompanionDialogFrame extends StatelessWidget {
   final IconData badgeIcon;
   final String? companionCue;
   final String Function(AiCharacterId character)? toneResolver;
+  final AiCompanionAvatarMood mood;
   final Color? backgroundColor;
   final Key? cardKey;
 
@@ -328,6 +340,7 @@ class AiCompanionDialogFrame extends StatelessWidget {
     this.badgeIcon = Icons.help_outline_rounded,
     this.companionCue,
     this.toneResolver,
+    this.mood = AiCompanionAvatarMood.idle,
     this.backgroundColor,
     this.cardKey,
   });
@@ -515,6 +528,7 @@ class AiCompanionDialogFrame extends StatelessWidget {
                         accentColor: effectiveAccent,
                         badgeIcon: badgeIcon,
                         size: 50,
+                        mood: mood,
                       ),
                     ),
                   ),

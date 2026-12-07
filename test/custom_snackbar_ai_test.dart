@@ -626,5 +626,119 @@ void main() {
         await tester.pump();
       },
     );
+
+    testWidgets(
+      'wishing progression keeps app child & avatar rebuild-free, deduplicates identical states, and locks bubble width',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 0.85}),
+        });
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        int childBuildCount = 0;
+        final stableChild = Builder(
+          builder: (context) {
+            childBuildCount++;
+            return const Scaffold(
+              body: Center(child: Text('Queendom Host')),
+            );
+          },
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.sakura,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: stableChild,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final baselineChildBuilds = childBuildCount;
+
+        // Deduplication check: identical task states only fire listener once.
+        int notifierTicks = 0;
+        void tickCounter() => notifierTicks++;
+        AiLiveTaskController.instance.activeTaskNotifier.addListener(tickCounter);
+        addTearDown(
+          () => AiLiveTaskController.instance.activeTaskNotifier
+              .removeListener(tickCounter),
+        );
+
+        const initialWish = AiLiveTaskState(
+          taskId: 901,
+          kind: AiLiveTaskKind.wish,
+          title: 'Wishing Queens',
+          message: 'Wishing Anu (1/4)...',
+          progress: 0,
+          maxProgress: 4,
+          currentItemLabel: 'Anu',
+          targetLabel: 'Queens',
+        );
+        AiLiveTaskController.instance.startOrUpdate(initialWish);
+        AiLiveTaskController.instance.startOrUpdate(initialWish);
+        expect(notifierTicks, 1);
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        final firstWidth = tester
+            .getSize(find.byKey(const Key('ai_floating_progress_bubble_901')))
+            .width;
+
+        // Push a long mistress name step
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
+            taskId: 901,
+            kind: AiLiveTaskKind.wish,
+            title: 'Wishing Queens',
+            message: 'Wishing Aura Elixiria Goddess Rashmika Mandanna Sanctuary (2/4)...',
+            progress: 2,
+            maxProgress: 4,
+            currentItemLabel: 'Aura Elixiria Goddess Rashmika Mandanna Sanctuary',
+            targetLabel: 'Queens',
+            previewUrl: 'https://example.com/queen.jpg',
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 160));
+
+        final secondWidth = tester
+            .getSize(find.byKey(const Key('ai_floating_progress_bubble_901')))
+            .width;
+
+        // App child did not rebuild across wish ticks; bubble width stayed locked.
+        expect(childBuildCount, baselineChildBuilds);
+        expect(secondWidth, closeTo(firstWidth, 0.5));
+        expect(tester.takeException(), isNull);
+
+        AiLiveTaskController.instance.complete(
+          901,
+          title: 'Wishing Queens',
+          message: 'Sent royal wishes to Queens',
+          success: true,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

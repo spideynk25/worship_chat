@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
@@ -682,72 +683,86 @@ Future<void> confirmAndWishCategoryGroups({
   // Capture controller and snapshot list before running so background completion
   // never touches a disposed WidgetRef or aborts when navigating away.
   final controller = ref.read(groupControllerProvider);
-  final snapshotGroups = List<GroupModel>.from(groupsToWish);
+  final wishEntries = <({GroupModel group, String wishText, String displayName})>[
+    for (final g in groupsToWish)
+      if (resolveQueendomGroupWish(g).isNotEmpty)
+        (
+          group: g,
+          wishText: resolveQueendomGroupWish(g),
+          displayName: g.nameWithPosition.trim().isNotEmpty
+              ? g.nameWithPosition.trim()
+              : g.name,
+        ),
+  ];
+
+  if (wishEntries.isEmpty) {
+    isWishingNotifier.value = false;
+    return;
+  }
 
   try {
     int? activeTaskId;
+    final firstEntry = wishEntries.first;
+    final total = wishEntries.length;
     final sentCount =
         await BackgroundTaskService.instance.runWithBackgroundTask<int>(
       title: 'Wishing $categoryTitle',
-      initialMessage:
-          'Sending wishes to ${snapshotGroups.length} ${snapshotGroups.length == 1 ? 'mistress' : 'mistresses'}...',
+      initialMessage: 'Wishing ${firstEntry.displayName} (1/$total)...',
       successMessage: 'Sent royal wishes to $categoryTitle',
       kind: AiLiveTaskKind.wish,
       targetLabel: categoryTitle,
-      maxProgress: snapshotGroups.length,
+      currentItemLabel: firstEntry.displayName,
+      previewUrl: firstEntry.group.groupPic,
+      maxProgress: total,
       onTaskStarted: (id) => activeTaskId = id,
       task: (updateProgress) async {
         int sent = 0;
-        final total = snapshotGroups.length;
-        for (final group in snapshotGroups) {
-          final wishText = resolveQueendomGroupWish(group);
-          if (wishText.isEmpty) continue;
-
-          final displayName = group.nameWithPosition.trim().isNotEmpty
-              ? group.nameWithPosition.trim()
-              : group.name;
-          if (activeTaskId != null) {
+        for (var i = 0; i < total; i++) {
+          final entry = wishEntries[i];
+          if (i > 0 && activeTaskId != null) {
+            // Single atomic update: thumbnail + current mistress + message + progress move together.
             BackgroundTaskService.instance.updateLiveContext(
               activeTaskId!,
-              currentItemLabel: displayName,
-              previewUrl: group.groupPic,
+              message: 'Wishing ${entry.displayName} (${i + 1}/$total)...',
+              progress: sent,
+              maxProgress: total,
+              currentItemLabel: entry.displayName,
+              previewUrl: entry.group.groupPic,
             );
           }
-          updateProgress(
-            'Wishing $displayName (${sent + 1}/$total)...',
-            progress: sent,
-            maxProgress: total,
-          );
 
           await controller.sendTextMessage(
             // Intentionally keep caller context for signature compatibility;
             // GroupRepository checks context.mounted so unmounting never aborts.
             // ignore: use_build_context_synchronously
             context,
-            wishText,
-            group.groupId,
+            entry.wishText,
+            entry.group.groupId,
             'wish',
             null,
-            List<String>.from(group.fcmTokens),
-            List<String>.from(group.membersUid),
-            group.nameWithPosition,
+            List<String>.from(entry.group.fcmTokens),
+            List<String>.from(entry.group.membersUid),
+            entry.group.nameWithPosition,
             queendomType,
             clearReply: true,
           );
           sent++;
 
-          updateProgress(
-            'Saved & wished $sent/$total',
-            progress: sent,
-            maxProgress: total,
-          );
-          await Future.delayed(const Duration(milliseconds: 30));
+          if (sent >= total) {
+            updateProgress(
+              'Sent wishes to $sent/$total mistresses',
+              progress: sent,
+              maxProgress: total,
+            );
+          }
+          await Future<void>.delayed(Duration.zero);
         }
         return sent;
       },
     );
 
-    if (context.mounted) {
+    if (context.mounted &&
+        !AiCompanionOverlayController.instance.isOverlayCurrentlyVisible) {
       showSnackBar(
         context: context,
         content:

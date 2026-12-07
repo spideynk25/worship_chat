@@ -92,6 +92,36 @@ String resolveAiSheetCue(
   return spec.info;
 }
 
+/// Infers a matching facial emotion mood for bottom-sheet companion headers.
+AiCompanionAvatarMood resolveAiSheetMood(String? cueHint) {
+  final lower = (cueHint ?? '').toLowerCase();
+  if (lower.contains('wish') || lower.contains('birthday') || lower.contains('devotion')) {
+    return AiCompanionAvatarMood.wishing;
+  }
+  if (lower.contains('delete') ||
+      lower.contains('remove') ||
+      lower.contains('clear') ||
+      lower.contains('warn') ||
+      lower.contains('duplicate')) {
+    return AiCompanionAvatarMood.concerned;
+  }
+  if (lower.contains('celebrat') || lower.contains('done') || lower.contains('save')) {
+    return AiCompanionAvatarMood.excited;
+  }
+  if (lower.contains('photo') ||
+      lower.contains('gallery') ||
+      lower.contains('upload') ||
+      lower.contains('sort') ||
+      lower.contains('edit') ||
+      lower.contains('organis') ||
+      lower.contains('pick') ||
+      lower.contains('crop') ||
+      lower.contains('filter')) {
+    return AiCompanionAvatarMood.thinking;
+  }
+  return AiCompanionAvatarMood.idle;
+}
+
 /// Compact top header merging the active AI companion's avatar, voice cue, and
 /// Queen Fuck Toy role pill onto any modal bottom sheet.
 class AiCompanionBottomSheetHeader extends StatelessWidget {
@@ -99,6 +129,7 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
   final IconData badgeIcon;
   final String? companionCue;
   final String? cueHint;
+  final AiCompanionAvatarMood? mood;
   final bool showDragHandle;
   final Widget? trailing;
 
@@ -108,6 +139,7 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
     this.badgeIcon = Icons.auto_awesome_rounded,
     this.companionCue,
     this.cueHint,
+    this.mood,
     this.showDragHandle = true,
     this.trailing,
   });
@@ -180,6 +212,7 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
                         accentColor: effectiveAccent,
                         badgeIcon: badgeIcon,
                         size: 38,
+                        mood: mood ?? resolveAiSheetMood(cueHint),
                       ),
                       const SizedBox(width: 10),
                       Expanded(

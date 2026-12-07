@@ -17,6 +17,7 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
@@ -302,35 +303,76 @@ void main() {
     );
 
     testWidgets(
-      'AiAssistantScreen switcher gives all 4 companions equal width/height and switches cleanly on 320px width',
+      'AiAssistantScreen and quick chat show only the single active AI companion while Settings changes it',
       (tester) async {
         tester.view.physicalSize = const Size(320, 568);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
         await tester.pumpWidget(
-          const ProviderScope(
-            child: MaterialApp(home: AiAssistantScreen()),
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: AiCompanionFloatingOverlay(
+                child: Scaffold(body: SizedBox.expand()),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Open quick chat from floating button -> only active companion (Sakura) is shown,
+        // without the 4-AI inline switcher bar.
+        await tester.tap(find.byType(AiCompanionAvatar).first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(AiCompanionSwitcherRow), findsNothing);
+        for (final c in kAiCharacters) {
+          expect(find.byKey(Key('ai_overlay_companion_${c.id.name}')), findsNothing);
+        }
+        expect(find.text('Sakura Haruno'), findsOneWidget);
+
+        // Full AI Assistant screen also shows only the active companion.
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: AiAssistantScreen()),
           ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-
-        final sizes = <Size>[];
+        expect(find.byType(AiCompanionSwitcherRow), findsNothing);
         for (final c in kAiCharacters) {
-          final finder = find.byKey(Key('ai_screen_companion_${c.id.name}'));
-          expect(finder, findsOneWidget);
-          sizes.add(tester.getSize(finder));
+          expect(find.byKey(Key('ai_screen_companion_${c.id.name}')), findsNothing);
         }
+        expect(find.text('Sakura Haruno'), findsWidgets);
 
-        for (final size in sizes) {
-          expect(size.width, closeTo(sizes.first.width, 1.0));
-          expect(size.height, closeTo(sizes.first.height, 1.0));
-        }
-
-        await tester.tap(find.byKey(const Key('ai_screen_companion_hinata')));
+        // User changes companion from Settings -> updates chat cleanly.
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: SettingsScreen()),
+          ),
+        );
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        final hinataOption = find.byKey(const Key('ai_character_option_hinata'));
+        await tester.ensureVisible(hinataOption);
+        await tester.tap(hinataOption);
+        await tester.pump();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: AiAssistantScreen()),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Hinata Hyuga'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
