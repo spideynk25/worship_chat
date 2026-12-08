@@ -935,14 +935,14 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: 0,
-          toolbarHeight: 76,
+          toolbarHeight: 92,
           backgroundColor: _accentColor.withAlpha(90),
           elevation: 0,
           scrolledUnderElevation: 0,
           leadingWidth: 0,
           automaticallyImplyLeading: false,
           title: Padding(
-            padding: const EdgeInsets.only(left: 4, right: 4),
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
             child: Row(
               children: [
                 IconButton(
@@ -975,8 +975,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             },
                             child: RoyalAvatarDecoration(
                               avatarRadius: 21,
-                              crownSize: 24,
-                              crownTopOffset: -3.0,
+                              crownSize: 23,
+                              crownTopOffset: -10.0,
                               perchOutside: true,
                               position: group?.position,
                               livingPlace:

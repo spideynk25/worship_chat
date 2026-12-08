@@ -353,7 +353,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
               ),
             ),
 
-            // 4. Family dropdown (visible for multi-family categories & Aura Elixiria)
+            // 4. Family dropdown (visible for multi-family categories, Aura Elixiria, Demi Goddess, & Dark Angel)
             if (_showFamilyDropdown)
               Padding(
                 padding:

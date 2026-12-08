@@ -1,10 +1,16 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/chat/widgets/delete_message_dialog.dart';
 import 'package:worship_chat/features/dashboard/widgets/task_item_actions_helper.dart';
 
@@ -79,11 +85,15 @@ void main() {
   setUp(() {
     aiCompanionEnabledNotifier.value = true;
     aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
+    AiLiveTaskController.instance.resetForTests();
+    AiCompanionOverlayController.instance.resetForTests();
   });
 
   tearDown(() {
     aiCompanionEnabledNotifier.value = true;
     aiCompanionCharacterNotifier.value = AiCharacterId.sakura;
+    AiLiveTaskController.instance.resetForTests();
+    AiCompanionOverlayController.instance.resetForTests();
   });
 
   group('AiAlertDialog & merged AI companion popups', () {
@@ -358,5 +368,104 @@ void main() {
         FlutterError.onError = originalOnError;
       }
     });
+
+    testWidgets(
+      'docks single floating AI avatar onto open dialog without spawning a second avatar image',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 0.88}),
+        });
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        var deletedForEveryone = false;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.makima,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: Builder(
+                    builder: (context) => ElevatedButton(
+                      onPressed: () {
+                        DeleteMessageDialog.show(
+                          context: context,
+                          isMyMessage: true,
+                          onDeleteForMe: () {},
+                          onDeleteForEveryone: () =>
+                              deletedForEveryone = true,
+                        );
+                      },
+                      child: const Text('Trigger Merged Dialog'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+
+        final floatingFinder =
+            find.byKey(const Key('ai_floating_avatar_button'));
+        final initialCenter = tester.getCenter(floatingFinder);
+
+        await tester.tap(find.text('Trigger Merged Dialog'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 260));
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('app_dialog_ai_card_makima')), findsOneWidget);
+        expect(find.byType(AiBubbleProfileAvatar), findsNothing);
+        expect(find.byKey(const Key('app_dialog_ai_avatar_makima')), findsNothing);
+        expect(find.byType(AiCompanionAvatar), findsOneWidget);
+        expect(
+          tester.widget<AiCompanionAvatar>(find.byType(AiCompanionAvatar)).mood,
+          AiCompanionAvatarMood.concerned,
+        );
+
+        final cardTopLeft = tester.getTopLeft(
+          find.byKey(const Key('app_dialog_ai_card_makima')),
+        );
+        final dockedCenter = tester.getCenter(floatingFinder);
+        expect(dockedCenter, isNot(equals(initialCenter)));
+        expect(dockedCenter.dx, closeTo(cardTopLeft.dx + 14.5 + 29.0, 2.5));
+        expect(dockedCenter.dy, closeTo(cardTopLeft.dy - 23.5 + 29.0, 2.5));
+
+        await tester.tap(find.text('Delete for everyone'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(deletedForEveryone, isTrue);
+        expect(
+          AiLiveTaskController.instance.activeDialogAnchorNotifier.value,
+          isNull,
+        );
+        final restoredCenter = tester.getCenter(floatingFinder);
+        expect(restoredCenter.dx, closeTo(initialCenter.dx, 2.5));
+        expect(restoredCenter.dy, closeTo(initialCenter.dy, 2.5));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

@@ -596,7 +596,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                 },
               ),
 
-              // 4. Family dropdown (visible for multi-family categories & Aura Elixiria)
+              // 4. Family dropdown (visible for multi-family categories, Aura Elixiria, Demi Goddess, & Dark Angel)
               if (_showFamilyDropdown) ...[
                 const SizedBox(height: 16),
                 QueendomFamilyDropdownField(

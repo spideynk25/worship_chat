@@ -285,7 +285,9 @@ void main() {
       );
     });
 
-    test('allowsFamilySelection enables Family alongside Priority for Aura Elixiria', () {
+    test(
+        'allowsFamilySelection enables Family alongside Priority for Aura Elixiria, Demi Goddess, and Dark Angel',
+        () {
       expect(GroupTemplateHelper.isAuraElixiriaPosition('Aura Elixiria'), isTrue);
       expect(
         GroupTemplateHelper.isAuraElixiriaPosition('Aura Elixiria Goddess'),
@@ -293,13 +295,38 @@ void main() {
       );
       expect(GroupTemplateHelper.isAuraElixiriaPosition('Goddess'), isFalse);
 
-      // Aura Elixiria remains priority-ordered while still allowing family selection.
-      expect(GroupTemplateHelper.categoryHasOtherFamilies('Aura Elixiria'), isFalse);
-      expect(GroupTemplateHelper.allowsFamilySelection('Aura Elixiria'), isTrue);
+      expect(GroupTemplateHelper.isDemiGoddessPosition('Demi Goddess'), isTrue);
       expect(
-        GroupTemplateHelper.allowsFamilySelection('Aura Elixiria Goddess'),
+        GroupTemplateHelper.isDemiGoddessPosition('Demi Goddesses'),
         isTrue,
       );
+      expect(GroupTemplateHelper.isDemiGoddessPosition('Goddess'), isFalse);
+
+      expect(GroupTemplateHelper.isDarkAngelPosition('Dark Angel'), isTrue);
+      expect(GroupTemplateHelper.isDarkAngelPosition('Dark Angels'), isTrue);
+      expect(GroupTemplateHelper.isDarkAngelPosition('Queen'), isFalse);
+
+      // Priority-ordered categories that still allow optional family selection.
+      for (final pos in const [
+        'Aura Elixiria',
+        'Aura Elixiria Goddess',
+        'Demi Goddess',
+        'Demi Goddesses',
+        'Dark Angel',
+        'Dark Angels',
+      ]) {
+        expect(
+          GroupTemplateHelper.categoryHasOtherFamilies(pos),
+          isFalse,
+          reason: '$pos should remain priority-ordered',
+        );
+        expect(
+          GroupTemplateHelper.allowsFamilySelection(pos),
+          isTrue,
+          reason: '$pos should allow family selection',
+        );
+      }
+
       expect(
         GroupTemplateHelper.allowsFamilySelection('Core Supreme Goddess'),
         isFalse,

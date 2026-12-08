@@ -11,6 +11,7 @@ import 'package:worship_chat/features/assistant/services/ai_action_parser.dart';
 import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
 import 'package:worship_chat/features/assistant/services/ai_assistant_service.dart';
 import 'package:worship_chat/features/assistant/services/ai_context_service.dart';
+import 'package:worship_chat/features/assistant/services/ai_media_service.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/controller/todo_controller.dart';
@@ -31,6 +32,10 @@ final ValueNotifier<AiCharacterId> aiCompanionCharacterNotifier =
 
 final aiAssistantServiceProvider = Provider<AiAssistantService>((ref) {
   return AiAssistantService();
+});
+
+final aiMediaServiceProvider = Provider<AiMediaService>((ref) {
+  return AiMediaService();
 });
 
 final aiAssistantSettingsProvider =
@@ -91,12 +96,14 @@ class AiAssistantState {
   final bool isSending;
   final bool isLoaded;
   final String? lastModelUsed;
+  final String? sendingStatus;
 
   const AiAssistantState({
     this.messages = const [],
     this.isSending = false,
     this.isLoaded = false,
     this.lastModelUsed,
+    this.sendingStatus,
   });
 
   AiAssistantState copyWith({
@@ -104,12 +111,16 @@ class AiAssistantState {
     bool? isSending,
     bool? isLoaded,
     String? lastModelUsed,
+    String? sendingStatus,
+    bool clearSendingStatus = false,
   }) {
     return AiAssistantState(
       messages: messages ?? this.messages,
       isSending: isSending ?? this.isSending,
       isLoaded: isLoaded ?? this.isLoaded,
       lastModelUsed: lastModelUsed ?? this.lastModelUsed,
+      sendingStatus:
+          clearSendingStatus ? null : (sendingStatus ?? this.sendingStatus),
     );
   }
 }
@@ -179,9 +190,50 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
     } catch (_) {}
   }
 
+  Future<void> _publishAssistantMessage({
+    required List<AiChatMessage> updatedMessages,
+    required AiChatMessage assistantMessage,
+    required AiCharacterId activeCharacter,
+    required String? modelUsed,
+  }) async {
+    final finalList = [...updatedMessages, assistantMessage];
+    await _persistHistory(finalList, character: activeCharacter);
+    if (ref.mounted &&
+        ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
+      state = state.copyWith(
+        messages: finalList,
+        isSending: false,
+        lastModelUsed: modelUsed,
+        clearSendingStatus: true,
+      );
+    }
+  }
+
+  Future<AiMediaResolutionResult> _resolveMediaRequests({
+    required List<AiMediaRequest> requests,
+    required AiAppContextSnapshot snapshot,
+    required AiAssistantSettings settings,
+    required AiCharacterId activeCharacter,
+  }) async {
+    if (requests.isEmpty) return const AiMediaResolutionResult();
+    final mediaService = ref.read(aiMediaServiceProvider);
+    return mediaService.resolveRequests(
+      requests: requests,
+      snapshot: snapshot,
+      settings: settings,
+      onStatus: (status) {
+        if (ref.mounted &&
+            ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
+          state = state.copyWith(sendingStatus: status);
+        }
+      },
+    );
+  }
+
   Future<void> sendMessage(
     String text, {
     String? activeScreenHint,
+    List<AiMediaRequest>? explicitMediaRequests,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || state.isSending) return;
@@ -196,7 +248,11 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
     );
 
     final updatedMessages = [...state.messages, userMessage];
-    state = state.copyWith(messages: updatedMessages, isSending: true);
+    state = state.copyWith(
+      messages: updatedMessages,
+      isSending: true,
+      clearSendingStatus: true,
+    );
     await _persistHistory(updatedMessages, character: activeCharacter);
 
     final priorNonError = state.messages
@@ -221,6 +277,39 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
               recentConversationContext: recentContext,
             )
           : AiAppContextSnapshot.empty(activeScreenHint: activeScreenHint);
+
+      if (explicitMediaRequests != null && explicitMediaRequests.isNotEmpty) {
+        final resolved = await _resolveMediaRequests(
+          requests: explicitMediaRequests,
+          snapshot: snapshot,
+          settings: settings,
+          activeCharacter: activeCharacter,
+        );
+        if (!ref.mounted) return;
+        final textReply = resolved.attachments.isNotEmpty
+            ? AiMediaIntentResolver.buildSuccessReplyForAttachments(
+                resolved.attachments,
+                character: activeCharacter,
+              )
+            : (resolved.notes.isNotEmpty
+                ? resolved.notes.join(' ')
+                : 'No matching image found.');
+        await _publishAssistantMessage(
+          updatedMessages: updatedMessages,
+          assistantMessage: AiChatMessage(
+            id: _uuid.v4(),
+            role: 'assistant',
+            content: textReply,
+            createdAt: DateTime.now(),
+            modelUsed: 'media-resolver',
+            attachments: resolved.attachments,
+          ),
+          activeCharacter: activeCharacter,
+          modelUsed: 'media-resolver',
+        );
+        return;
+      }
+
       final systemPrompt = AiContextService.buildSystemPrompt(
         settings: settings,
         snapshot: snapshot,
@@ -243,37 +332,117 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
         messageIdPrefix: assistantId,
       );
 
+      final inferredRequests = parsed.mediaRequests.isNotEmpty
+          ? parsed.mediaRequests
+          : AiMediaIntentResolver.inferFromUserPrompt(
+              trimmed,
+              character: activeCharacter,
+              snapshot: snapshot,
+            );
+
+      final resolvedMedia = await _resolveMediaRequests(
+        requests: inferredRequests,
+        snapshot: snapshot,
+        settings: settings,
+        activeCharacter: activeCharacter,
+      );
+      if (!ref.mounted) return;
+
+      var visibleText = parsed.visibleText;
+      if (resolvedMedia.attachments.isNotEmpty) {
+        if (visibleText.isEmpty ||
+            (parsed.mediaRequests.isEmpty &&
+                AiMediaIntentResolver.looksLikeFalseMediaRefusal(visibleText))) {
+          visibleText = AiMediaIntentResolver.buildSuccessReplyForAttachments(
+            resolvedMedia.attachments,
+            character: activeCharacter,
+          );
+        }
+      } else if (resolvedMedia.notes.isNotEmpty) {
+        final notesText = resolvedMedia.notes.join(' ');
+        if (visibleText.isEmpty ||
+            AiMediaIntentResolver.looksLikeFalseMediaRefusal(visibleText)) {
+          visibleText = notesText;
+        } else {
+          visibleText = '$visibleText\n\n$notesText';
+        }
+      }
+
       final assistantMsg = AiChatMessage(
         id: assistantId,
         role: 'assistant',
-        content: parsed.visibleText,
+        content: visibleText,
         createdAt: DateTime.now(),
         modelUsed: result.model,
         proposedActions: parsed.actions,
+        attachments: resolvedMedia.attachments,
       );
 
-      final finalList = [...updatedMessages, assistantMsg];
-      await _persistHistory(finalList, character: activeCharacter);
-      if (ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
-        state = state.copyWith(
-          messages: finalList,
-          isSending: false,
-          lastModelUsed: result.model,
-        );
-      }
+      await _publishAssistantMessage(
+        updatedMessages: updatedMessages,
+        assistantMessage: assistantMsg,
+        activeCharacter: activeCharacter,
+        modelUsed: result.model,
+      );
     } catch (e) {
       if (!ref.mounted) return;
+
+      snapshot ??= settings.includeAppContext
+          ? AiContextService.collectFromRef(
+              ref,
+              activeScreenHint: activeScreenHint,
+              userQuery: trimmed,
+              recentConversationContext: recentContext,
+            )
+          : AiAppContextSnapshot.empty(activeScreenHint: activeScreenHint);
+
+      // Try media resolution fallback cleanly when LLM endpoint is rate-limited or offline.
+      final fallbackMediaRequests = explicitMediaRequests?.isNotEmpty == true
+          ? explicitMediaRequests!
+          : AiMediaIntentResolver.inferFromUserPrompt(
+              trimmed,
+              character: activeCharacter,
+              snapshot: snapshot,
+            );
+      if (fallbackMediaRequests.isNotEmpty) {
+        try {
+          final resolved = await _resolveMediaRequests(
+            requests: fallbackMediaRequests,
+            snapshot: snapshot,
+            settings: settings,
+            activeCharacter: activeCharacter,
+          );
+          if (!ref.mounted) return;
+          if (resolved.attachments.isNotEmpty || resolved.notes.isNotEmpty) {
+            final fallbackText = resolved.attachments.isNotEmpty
+                ? AiMediaIntentResolver.buildSuccessReplyForAttachments(
+                    resolved.attachments,
+                    character: activeCharacter,
+                  )
+                : resolved.notes.join(' ');
+            const fallbackModel = 'media-resolver';
+            await _publishAssistantMessage(
+              updatedMessages: updatedMessages,
+              assistantMessage: AiChatMessage(
+                id: _uuid.v4(),
+                role: 'assistant',
+                content: fallbackText,
+                createdAt: DateTime.now(),
+                modelUsed: fallbackModel,
+                attachments: resolved.attachments,
+              ),
+              activeCharacter: activeCharacter,
+              modelUsed: fallbackModel,
+            );
+            return;
+          }
+        } catch (_) {}
+      }
 
       String? offlineReply;
       if (settings.includeAppContext &&
           AiAppQuerySolver.canFallbackForError(e)) {
         try {
-          snapshot ??= AiContextService.collectFromRef(
-            ref,
-            activeScreenHint: activeScreenHint,
-            userQuery: trimmed,
-            recentConversationContext: recentContext,
-          );
           final errorCode = e is AiAssistantException ? e.code : 'network_error';
           offlineReply = AiAppQuerySolver.tryBuildOfflineReply(
             snapshot: snapshot,
@@ -300,15 +469,12 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
           modelUsed: fallbackModel,
           proposedActions: parsed.actions,
         );
-        final finalList = [...updatedMessages, offlineMsg];
-        await _persistHistory(finalList, character: activeCharacter);
-        if (ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
-          state = state.copyWith(
-            messages: finalList,
-            isSending: false,
-            lastModelUsed: fallbackModel,
-          );
-        }
+        await _publishAssistantMessage(
+          updatedMessages: updatedMessages,
+          assistantMessage: offlineMsg,
+          activeCharacter: activeCharacter,
+          modelUsed: fallbackModel,
+        );
         return;
       }
 
@@ -322,7 +488,11 @@ class AiAssistantNotifier extends Notifier<AiAssistantState> {
       final finalList = [...updatedMessages, errMsg];
       await _persistHistory(finalList, character: activeCharacter);
       if (ref.read(aiAssistantSettingsProvider).character == activeCharacter) {
-        state = state.copyWith(messages: finalList, isSending: false);
+        state = state.copyWith(
+          messages: finalList,
+          isSending: false,
+          clearSendingStatus: true,
+        );
       }
     }
   }

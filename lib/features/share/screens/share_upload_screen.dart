@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -362,6 +363,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
         });
       }
 
+      AiLiveTaskController.instance.setNextTaskTarget(group.nameWithPosition);
       final count = isVideo
           ? await ref
               .read(groupGalleryControllerProvider)
@@ -875,18 +877,6 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 ),
               ),
 
-              // ── Upload progress indicator ─────────────────────────────────
-              if (_isUploading)
-                LinearProgressIndicator(
-                  value: _payload.files.isNotEmpty
-                      ? (((_currentUploadingGroupIndex > 0 ? (_currentUploadingGroupIndex - 1) : 0) * _payload.files.length + _uploaded) /
-                          ((_selectedGroups.isNotEmpty ? _selectedGroups.length : 1) * _payload.files.length)).clamp(0.0, 1.0)
-                      : null,
-                  backgroundColor: const Color(0xFF1E1A2E),
-                  valueColor: AlwaysStoppedAnimation<Color>(_submitColor),
-                  minHeight: 4,
-                ),
-
               // ── Submit Action Button ──────────────────────────────────────
               AnimatedPadding(
                 duration: const Duration(milliseconds: 150),
@@ -921,17 +911,11 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                         ? Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: _target == _ShareTarget.gallery
-                                      ? const Color(0xFF0E0B16)
-                                      : Colors.white,
-                                ),
+                              const Icon(
+                                Icons.hourglass_top_rounded,
+                                size: 18,
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 10),
                               Flexible(
                                 child: Text(
                                   _submitLabel,

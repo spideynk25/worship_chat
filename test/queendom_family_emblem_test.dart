@@ -20,10 +20,11 @@ void main() {
     'Elora',
     'Zyra',
     'Velisse',
+    'Celestia',
   ];
 
   group('Queendom Family Emblem Asset Files on Disk', () {
-    test('all 13 family crest PNG files exist on disk with valid size', () {
+    test('all 14 family crest PNG files exist on disk with valid size', () {
 
       for (final family in expectedFamilies) {
         final assetPath = QueendomFamilyEmblemHelper.getAsset(family);
@@ -59,6 +60,14 @@ void main() {
         QueendomFamilyEmblemHelper.getAsset('elora'),
         equals('assets/emojis/family_elora.png'),
       );
+      expect(
+        QueendomFamilyEmblemHelper.getAsset('celestia'),
+        equals('assets/emojis/family_celestia.png'),
+      );
+      expect(
+        QueendomFamilyEmblemHelper.getAsset('CELESTIA'),
+        equals('assets/emojis/family_celestia.png'),
+      );
     });
 
     test('returns null for None, empty, or unknown family', () {
@@ -83,6 +92,30 @@ void main() {
       );
 
       expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('renders Image.asset for Celestia custom family', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: QueendomFamilyEmblemWidget(
+              family: 'Celestia',
+              size: 24.0,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(Image), findsOneWidget);
+      final imgWidget = tester.widget<Image>(find.byType(Image));
+      expect(
+        (imgWidget.image as AssetImage).assetName,
+        equals('assets/emojis/family_celestia.png'),
+      );
+      expect(
+        QueendomFamilyEmblemHelper.getAssetFromText('Queen Pooja Celestia'),
+        equals('assets/emojis/family_celestia.png'),
+      );
     });
 
     testWidgets('renders fallback or SizedBox for null/None family', (tester) async {

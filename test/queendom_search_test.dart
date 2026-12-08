@@ -261,32 +261,18 @@ void main() {
       expect(find.text('Priority (Ordering in Category)'), findsOneWidget);
     });
 
-    testWidgets(
-        'EditGroupScreen shows Family dropdown alongside Priority for Aura Elixiria Goddess and saves selected family',
-        (tester) async {
+    Future<void> verifyEditGroupSavesFamilyAlongsidePriority(
+      WidgetTester tester, {
+      required GroupModel group,
+      required String expectedPosition,
+      required int expectedPriority,
+    }) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
       final fakeGroupController = _FakeCreateGroupController();
-      final auraGroup = GroupModel(
-        senderId: 'user1',
-        name: 'Aishwarya',
-        groupId: 'grp_aura_edit_1',
-        lastMessage: '',
-        groupPic: '',
-        membersUid: ['user1'],
-        fcmTokens: [],
-        unseenMessages: const {},
-        queendom: 'Queen Pooja',
-        position: 'Aura Elixiria',
-        family: 'None',
-        priority: 1,
-        order: 1,
-        livingPlace: 'GOLDEN HEAVEN OF AURA ELIXIRIA GODDESS AISHWARYA',
-        wish: 'Have Mercy on us Aura Elixiria Goddess Aishwarya',
-      );
 
       await tester.pumpWidget(
         ProviderScope(
@@ -296,13 +282,13 @@ void main() {
                 .overrideWithValue(_FakeCreateChatController()),
           ],
           child: MaterialApp(
-            home: EditGroupScreen(group: auraGroup, type: 'queenPooja'),
+            home: EditGroupScreen(group: group, type: 'queenPooja'),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Family dropdown AND Priority are both visible for Aura Elixiria in EditGroupScreen
+      // Family dropdown AND Priority are both visible in EditGroupScreen.
       expect(find.byType(QueendomFamilyDropdownField), findsOneWidget);
       expect(find.text('Priority (Ordering in Category)'), findsOneWidget);
 
@@ -327,10 +313,97 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
-      expect(fakeGroupController.updatedGroupId, 'grp_aura_edit_1');
+      expect(fakeGroupController.updatedGroupId, group.groupId);
       expect(fakeGroupController.updatedFamily, 'Celestia');
-      expect(fakeGroupController.updatedPosition, 'Aura Elixiria');
-      expect(fakeGroupController.updatedPriority, 1);
+      expect(fakeGroupController.updatedPosition, expectedPosition);
+      expect(fakeGroupController.updatedPriority, expectedPriority);
+    }
+
+    testWidgets(
+        'EditGroupScreen shows Family dropdown alongside Priority for Aura Elixiria Goddess and saves selected family',
+        (tester) async {
+      final auraGroup = GroupModel(
+        senderId: 'user1',
+        name: 'Aishwarya',
+        groupId: 'grp_aura_edit_1',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: ['user1'],
+        fcmTokens: [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        position: 'Aura Elixiria',
+        family: 'None',
+        priority: 1,
+        order: 1,
+        livingPlace: 'GOLDEN HEAVEN OF AURA ELIXIRIA GODDESS AISHWARYA',
+        wish: 'Have Mercy on us Aura Elixiria Goddess Aishwarya',
+      );
+
+      await verifyEditGroupSavesFamilyAlongsidePriority(
+        tester,
+        group: auraGroup,
+        expectedPosition: 'Aura Elixiria',
+        expectedPriority: 1,
+      );
+    });
+
+    testWidgets(
+        'EditGroupScreen shows Family dropdown alongside Priority for Dark Angel and saves selected family',
+        (tester) async {
+      final darkAngelGroup = GroupModel(
+        senderId: 'user1',
+        name: 'Kajal',
+        groupId: 'grp_dark_angel_edit_1',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: ['user1'],
+        fcmTokens: [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        position: 'Dark Angel',
+        family: 'None',
+        priority: 2,
+        order: 2,
+        livingPlace: 'DARK SHRINE OF DARK ANGEL KAJAL',
+        wish: '🙇‍♀️🙇‍♀️ Dark Angel Kajal be praised 🙇‍♀️🙇‍♀️',
+      );
+
+      await verifyEditGroupSavesFamilyAlongsidePriority(
+        tester,
+        group: darkAngelGroup,
+        expectedPosition: 'Dark Angel',
+        expectedPriority: 2,
+      );
+    });
+
+    testWidgets(
+        'EditGroupScreen shows Family dropdown alongside Priority for Demi Goddess and saves selected family',
+        (tester) async {
+      final demiGoddessGroup = GroupModel(
+        senderId: 'user1',
+        name: 'Rakul',
+        groupId: 'grp_demi_goddess_edit_1',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: ['user1'],
+        fcmTokens: [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        position: 'Demi Goddess',
+        family: 'None',
+        priority: 3,
+        order: 3,
+        livingPlace: 'SHRINE OF DEMI GODDESS RAKUL',
+        wish: '🙇‍♀️🙇‍♀️ Demi Goddess Rakul be praised 🙇‍♀️🙇‍♀️',
+      );
+
+      await verifyEditGroupSavesFamilyAlongsidePriority(
+        tester,
+        group: demiGoddessGroup,
+        expectedPosition: 'Demi Goddess',
+        expectedPriority: 3,
+      );
     });
   });
 

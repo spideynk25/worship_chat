@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_chat_components.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_media_widgets.dart';
 
 class AiAssistantScreen extends ConsumerStatefulWidget {
   static const String routeName = '/ai-assistant';
@@ -62,7 +64,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     });
   }
 
-  Future<void> _send([String? overrideText]) async {
+  Future<void> _send([
+    String? overrideText,
+    List<AiMediaRequest>? explicitMediaRequests,
+  ]) async {
     final text = (overrideText ?? _inputController.text).trim();
     if (text.isEmpty) return;
     if (overrideText == null) {
@@ -72,7 +77,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final profile = aiCharacterById(
       ref.read(aiAssistantSettingsProvider).character,
     );
-    await ref.read(aiAssistantProvider.notifier).sendMessage(text);
+    await ref.read(aiAssistantProvider.notifier).sendMessage(
+          text,
+          explicitMediaRequests: explicitMediaRequests,
+        );
     if (mounted) {
       _triggerExcitedPulse(profile);
       _scrollToBottom();
@@ -121,11 +129,36 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     }
   }
 
+  bool _isWorkingStatus(String? status) {
+    final s = (status ?? '').toLowerCase();
+    return s.contains('creat') ||
+        s.contains('fetch') ||
+        s.contains('search') ||
+        s.contains('upload') ||
+        s.contains('download') ||
+        s.contains('prepar') ||
+        s.contains('send') ||
+        s.contains('work');
+  }
+
   AiCompanionAvatarMood _resolveMood(
     bool isSending, {
     List<AiChatMessage> messages = const [],
+    String? sendingStatus,
+    AiLiveTaskState? activeTask,
   }) {
+    if (activeTask != null && activeTask.isError) {
+      return AiCompanionAvatarMood.concerned;
+    }
+    if (activeTask != null && !activeTask.isCompleted) {
+      return activeTask.kind == AiLiveTaskKind.wish
+          ? AiCompanionAvatarMood.wishing
+          : AiCompanionAvatarMood.working;
+    }
     if (isSending) {
+      if (_isWorkingStatus(sendingStatus)) {
+        return AiCompanionAvatarMood.working;
+      }
       if (messages.isNotEmpty) {
         final lastContent = messages.last.content.toLowerCase();
         if (lastContent.contains('wish') || lastContent.contains('birthday')) {
@@ -134,7 +167,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
       }
       return AiCompanionAvatarMood.thinking;
     }
-    if (_isExcited) return AiCompanionAvatarMood.excited;
+    if (activeTask?.isCompleted == true || _isExcited) {
+      return AiCompanionAvatarMood.excited;
+    }
     return AiCompanionAvatarMood.idle;
   }
 
@@ -145,13 +180,44 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     );
     final profile = aiCharacterById(characterId);
     final state = ref.watch(aiAssistantProvider);
-    final mood = _resolveMood(state.isSending, messages: state.messages);
     final safeReactionIndex = _reactionIndex % profile.tapLines.length;
 
     ref.listen<int>(
       aiAssistantProvider.select((s) => s.messages.length),
       (_, _) => _scrollToBottom(),
     );
+
+    return ValueListenableBuilder<AiLiveTaskState?>(
+      valueListenable: AiLiveTaskController.instance.activeTaskNotifier,
+      builder: (context, activeTask, _) {
+        final mood = _resolveMood(
+          state.isSending,
+          messages: state.messages,
+          sendingStatus: state.sendingStatus,
+          activeTask: activeTask,
+        );
+        return _buildScaffold(
+          context,
+          characterId: characterId,
+          profile: profile,
+          state: state,
+          mood: mood,
+          activeTask: activeTask,
+          safeReactionIndex: safeReactionIndex,
+        );
+      },
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context, {
+    required AiCharacterId characterId,
+    required AiCharacterProfile profile,
+    required AiAssistantState state,
+    required AiCompanionAvatarMood mood,
+    required AiLiveTaskState? activeTask,
+    required int safeReactionIndex,
+  }) {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0A13),
@@ -231,17 +297,23 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                     ],
                   ),
                   Text(
-                    state.isSending
-                        ? profile.thinkingStatus
-                        : _isExcited
-                        ? profile.readyTagline
-                        : profile.roleSubtitle,
+                    mood == AiCompanionAvatarMood.working
+                        ? (activeTask?.title ??
+                            state.sendingStatus ??
+                            profile.workingStatus)
+                        : state.isSending
+                            ? (state.sendingStatus ?? profile.thinkingStatus)
+                            : _isExcited
+                                ? profile.readyTagline
+                                : profile.roleSubtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: state.isSending
-                          ? profile.thinkingColor
-                          : profile.softColor,
+                      color: mood == AiCompanionAvatarMood.working
+                          ? const Color(0xFF38BDF8)
+                          : state.isSending
+                              ? profile.thinkingColor
+                              : profile.softColor,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -283,6 +355,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
               _buildCompanionWhisper(
                 profile: profile,
                 isSending: state.isSending,
+                mood: mood,
+                statusText: activeTask != null && !activeTask.isCompleted
+                    ? activeTask.message
+                    : state.sendingStatus,
                 reactionIndex: safeReactionIndex,
               ),
             Expanded(
@@ -296,6 +372,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                       controller: _scrollController,
                       messages: state.messages,
                       isSending: state.isSending,
+                      typingStatusText: state.sendingStatus,
                       mood: mood,
                       character: characterId,
                       padding: const EdgeInsets.fromLTRB(12, 12, 14, 10),
@@ -309,6 +386,11 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
               isSending: state.isSending,
               hintText: 'Message ${profile.name}...',
               accentColor: profile.primaryColor,
+              onMediaMenuTap: () => showAiMediaQuickActionsSheet(
+                context: context,
+                profile: profile,
+                onSubmit: (prompt, reqs) => _send(prompt, reqs),
+              ),
               onSend: () => _send(),
             ),
           ],
@@ -320,13 +402,21 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   Widget _buildCompanionWhisper({
     required AiCharacterProfile profile,
     required bool isSending,
+    required AiCompanionAvatarMood mood,
+    String? statusText,
     required int reactionIndex,
   }) {
-    final statusLine = isSending
-        ? profile.thinkingStatus
-        : _isExcited
-        ? profile.tapLines[reactionIndex]
-        : 'Tap avatar anytime • Live context enabled';
+    final isWorking = mood == AiCompanionAvatarMood.working;
+    final activeHighlight = isWorking || isSending;
+    final statusAccent =
+        isWorking ? const Color(0xFF38BDF8) : profile.thinkingColor;
+    final statusLine = isWorking
+        ? (statusText ?? profile.workingStatus)
+        : isSending
+            ? (statusText ?? profile.thinkingStatus)
+            : _isExcited
+                ? profile.tapLines[reactionIndex]
+                : 'Tap avatar anytime • Live context enabled';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
@@ -339,7 +429,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
             color: const Color(0xFF171528).withValues(alpha: 0.78),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: (isSending ? profile.thinkingColor : profile.primaryColor)
+              color: (activeHighlight ? statusAccent : profile.primaryColor)
                   .withValues(alpha: 0.24),
             ),
           ),
@@ -349,9 +439,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: isSending
-                      ? profile.thinkingColor
-                      : profile.primaryColor,
+                  color: activeHighlight ? statusAccent : profile.primaryColor,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -365,7 +453,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isSending ? profile.softColor : Colors.white70,
+                      color: activeHighlight ? profile.softColor : Colors.white70,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                     ),

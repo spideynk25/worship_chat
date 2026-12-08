@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
@@ -26,6 +27,7 @@ class AiAppContextSnapshot {
   final String userName;
   final String userHandle;
   final String userEmail;
+  final String userProfilePic;
   final String? currentUserUid;
   final List<Event> todayBirthdays;
   final List<Event> upcomingEvents;
@@ -51,6 +53,7 @@ class AiAppContextSnapshot {
     this.userName = 'User',
     this.userHandle = '',
     this.userEmail = '',
+    this.userProfilePic = '',
     this.currentUserUid,
     this.todayBirthdays = const [],
     this.upcomingEvents = const [],
@@ -175,6 +178,9 @@ class AiContextService {
       if (snapshot.userEmail.isNotEmpty) {
         buf.writeln('- Email: ${snapshot.userEmail}');
       }
+      buf.writeln(
+        '- Signed-in user profile pic: ${snapshot.userProfilePic.isNotEmpty ? 'Available' : 'Not set'}',
+      );
       buf.writeln(
         '- Device mode: ${snapshot.chatEnabled ? "Phone (Chat + Gallery)" : "Gallery / Desktop"}',
       );
@@ -447,6 +453,13 @@ class AiContextService {
 
     buf.writeln('''
 
+Image Creation & Sending Capabilities:
+You CAN generate original images AND send real photos from Worship Chat galleries, chats, and user/group profile pics inside your replies using <action> tags (the app resolves and attaches the real image(s) automatically—never claim you cannot send/create images and never invent fake URLs):
+- Create / draw / generate your own image: <action>{"type":"generate_image","prompt":"detailed visual description including subject, setting, lighting, and art style","caption":"Optional caption"}</action>
+- Send photo(s) from a Mistress or Group Gallery: <action>{"type":"send_gallery_image","groupName":"Mistress or Group name (optional)","query":"optional caption keyword","pick":"latest|random|oldest","count":1}</action>
+- Send photo(s) from Group Chats or 1-to-1 Direct Chats: <action>{"type":"send_chat_image","targetName":"Group or Contact name (optional)","chatType":"auto|group|direct","pick":"latest|random|oldest","count":1}</action>
+- Send Profile Picture of Signed-in User, Contact User, or Group: <action>{"type":"send_profile_pic","targetType":"self|user|group|companion|auto","name":"User or Group name (or 'me' for signed-in user)"}</action>
+
 Optional App Action Tags:
 Only when the user explicitly asks you to create a task, schedule an event, navigate to an app screen, or craft a copyable wish, append one compact JSON tag at the end of your reply (never mention the tag syntax in prose):
 - Create task: <action>{"type":"create_todo","title":"Task title","description":"Optional notes"}</action>
@@ -470,6 +483,7 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
     var userName = 'User';
     var userHandle = '';
     var userEmail = '';
+    var userProfilePic = '';
     String? currentUid;
     try {
       if (Hive.isBoxOpen('userBox')) {
@@ -483,6 +497,10 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
           }
           if (user.email != null && user.email!.trim().isNotEmpty) {
             userEmail = user.email!.trim();
+          }
+          final cleanPic = sanitizeMediaUrl(user.profilePic);
+          if (cleanPic != null && cleanPic.isNotEmpty) {
+            userProfilePic = cleanPic;
           }
           if (user.uid != null && user.uid!.trim().isNotEmpty) {
             currentUid = user.uid!.trim();
@@ -501,6 +519,12 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
             authUser?.email != null &&
             authUser!.email!.trim().isNotEmpty) {
           userEmail = authUser.email!.trim();
+        }
+        if (userProfilePic.isEmpty) {
+          final authPic = sanitizeMediaUrl(authUser?.photoURL);
+          if (authPic != null && authPic.isNotEmpty) {
+            userProfilePic = authPic;
+          }
         }
       }
     } catch (_) {}
@@ -559,6 +583,7 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
       userName: userName,
       userHandle: userHandle,
       userEmail: userEmail,
+      userProfilePic: userProfilePic,
       currentUserUid: currentUid,
       todayBirthdays: partitionedEvents.todayBirthdays,
       upcomingEvents: partitionedEvents.upcoming.map((e) => e.event).toList(),
@@ -618,6 +643,7 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
     var userName = base.userName;
     var userHandle = base.userHandle;
     var userEmail = base.userEmail;
+    var userProfilePic = base.userProfilePic;
     var recentStatusAuthors = List<String>.of(base.recentStatusAuthors);
 
     if (firestore != null) {
@@ -767,7 +793,10 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
                   );
               }
 
-              if (userHandle.isEmpty || userEmail.isEmpty || userName == 'User') {
+              if (userHandle.isEmpty ||
+                  userEmail.isEmpty ||
+                  userProfilePic.isEmpty ||
+                  userName == 'User') {
                 final userDoc = await firestore
                     .collection('users')
                     .doc(uid)
@@ -779,6 +808,10 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
                   final fetchedHandle =
                       (data['userName'] as String? ?? '').trim();
                   final fetchedEmail = (data['email'] as String? ?? '').trim();
+                  final fetchedPic = sanitizeMediaUrl(
+                    (data['profilePic'] ?? data['photoUrl'] ?? data['photoURL'])
+                        ?.toString(),
+                  );
                   if (userName == 'User' && fetchedName.isNotEmpty) {
                     userName = fetchedName;
                   }
@@ -787,6 +820,11 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
                   }
                   if (userEmail.isEmpty && fetchedEmail.isNotEmpty) {
                     userEmail = fetchedEmail;
+                  }
+                  if (userProfilePic.isEmpty &&
+                      fetchedPic != null &&
+                      fetchedPic.isNotEmpty) {
+                    userProfilePic = fetchedPic;
                   }
                 }
               }
@@ -920,6 +958,7 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
       userName: userName,
       userHandle: userHandle,
       userEmail: userEmail,
+      userProfilePic: userProfilePic,
       currentUserUid: uid,
       todayBirthdays: partitionedEvents.todayBirthdays,
       upcomingEvents: partitionedEvents.upcoming.map((e) => e.event).toList(),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 
 enum _AiDialogTone {
   destructive,
@@ -312,14 +313,16 @@ class AiAlertDialog extends AlertDialog {
         _AiDialogTone.warning =>
           AiCompanionAvatarMood.concerned,
         _AiDialogTone.wish => AiCompanionAvatarMood.wishing,
-        _AiDialogTone.update || _AiDialogTone.edit => AiCompanionAvatarMood.thinking,
+        _AiDialogTone.update => AiCompanionAvatarMood.working,
+        _AiDialogTone.edit => AiCompanionAvatarMood.thinking,
         _AiDialogTone.confirm => AiCompanionAvatarMood.idle,
       };
 }
 
-/// Shared speech-bubble dialog shell that merges the active AI companion's
-/// avatar seamlessly onto any custom dialog content.
-class AiCompanionDialogFrame extends StatelessWidget {
+/// Shared speech-bubble dialog shell that merges the single floating AI companion
+/// avatar seamlessly onto the dialog card's top-left corner when visible (and renders
+/// a compact inline companion badge only when floating overlay is unavailable).
+class AiCompanionDialogFrame extends StatefulWidget {
   final Widget body;
   final EdgeInsets? insetPadding;
   final double maxWidth;
@@ -346,194 +349,282 @@ class AiCompanionDialogFrame extends StatelessWidget {
   });
 
   @override
+  State<AiCompanionDialogFrame> createState() => _AiCompanionDialogFrameState();
+}
+
+class _AiCompanionDialogFrameState extends State<AiCompanionDialogFrame>
+    with WidgetsBindingObserver {
+  final GlobalKey _cardGlobalKey = GlobalKey();
+  late final int _dialogId = AiLiveTaskController.instance.nextDialogId();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    _scheduleAnchorSync(shouldDock: _lastShouldDock);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AiLiveTaskController.instance.clearDialogAnchor(_dialogId);
+    super.dispose();
+  }
+
+  bool _lastShouldDock = false;
+
+  void _scheduleAnchorSync({required bool shouldDock}) {
+    _lastShouldDock = shouldDock;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctrl = AiLiveTaskController.instance;
+      if (!shouldDock || !ctrl.floatingOverlayVisibleNotifier.value) {
+        ctrl.clearDialogAnchor(_dialogId);
+        return;
+      }
+      final box =
+          _cardGlobalKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize || !box.attached) return;
+      final globalTopLeft = box.localToGlobal(Offset.zero);
+      ctrl.setDialogAnchor(
+        AiDialogAnchorState(
+          dialogId: _dialogId,
+          cardGlobalRect: globalTopLeft & box.size,
+          mood: widget.mood,
+          accentColor: widget.accentColor,
+          badgeIcon: widget.badgeIcon,
+        ),
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      insetPadding:
-          insetPadding ?? const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+      insetPadding: widget.insetPadding ??
+          const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: AiCompanionStateBuilder(
-          builder: (context, aiEnabled, character) {
-            if (!aiEnabled) {
-              return Container(
-                key: cardKey ?? const Key('app_dialog_neutral_card'),
-                decoration: BoxDecoration(
-                  color: backgroundColor ?? const Color(0xFF1A172B),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: (accentColor ?? Colors.white).withValues(alpha: 0.16),
-                    width: 1.1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [Flexible(fit: FlexFit.loose, child: body)],
-                ),
-              );
-            }
-
-            final profile = aiCharacterById(character);
-            final effectiveAccent = accentColor ?? profile.softColor;
-            final palette = AiBubblePalette.fromCharacter(profile, effectiveAccent);
-            final resolvedCue = companionCue ??
-                toneResolver?.call(character) ??
-                _dialogVoices[character]!.confirm;
-
-            const bubbleRadius = BorderRadius.only(
-              topLeft: Radius.circular(14),
-              topRight: Radius.circular(22),
-              bottomLeft: Radius.circular(22),
-              bottomRight: Radius.circular(22),
-            );
-
-            return Padding(
-              padding: const EdgeInsets.only(top: 22),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    key: cardKey ?? Key('app_dialog_ai_card_${profile.id.name}'),
+        constraints: BoxConstraints(maxWidth: widget.maxWidth),
+        child: ValueListenableBuilder<bool>(
+          valueListenable:
+              AiLiveTaskController.instance.floatingOverlayVisibleNotifier,
+          builder: (context, floatingVisible, _) {
+            return AiCompanionStateBuilder(
+              builder: (context, aiEnabled, character) {
+                if (!aiEnabled) {
+                  _scheduleAnchorSync(shouldDock: false);
+                  return Container(
+                    key: widget.cardKey ?? const Key('app_dialog_neutral_card'),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [palette.surfaceStart, palette.surfaceEnd],
+                      color: widget.backgroundColor ?? const Color(0xFF1A172B),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: (widget.accentColor ?? Colors.white)
+                            .withValues(alpha: 0.16),
+                        width: 1.1,
                       ),
-                      borderRadius: bubbleRadius,
-                      border: Border.all(color: palette.borderColor, width: 1.2),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.56),
+                          color: Colors.black.withValues(alpha: 0.55),
                           blurRadius: 24,
-                          spreadRadius: 1,
                           offset: const Offset(0, 10),
-                        ),
-                        BoxShadow(
-                          color: profile.primaryColor.withValues(alpha: 0.22),
-                          blurRadius: 16,
-                          offset: const Offset(0, 2),
                         ),
                       ],
                     ),
-                    child: ClipRRect(
-                      borderRadius: bubbleRadius,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.fromLTRB(76, 10, 14, 9),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  profile.primaryColor.withValues(alpha: 0.16),
-                                  effectiveAccent.withValues(alpha: 0.05),
-                                ],
-                              ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Flexible(fit: FlexFit.loose, child: widget.body),
+                      ],
+                    ),
+                  );
+                }
+
+                final mergeWithFloatingAvatar = floatingVisible;
+                _scheduleAnchorSync(shouldDock: mergeWithFloatingAvatar);
+
+                final profile = aiCharacterById(character);
+                final effectiveAccent = widget.accentColor ?? profile.softColor;
+                final palette = AiBubblePalette.fromCharacter(
+                  profile,
+                  effectiveAccent,
+                );
+                final resolvedCue = widget.companionCue ??
+                    widget.toneResolver?.call(character) ??
+                    _dialogVoices[character]!.confirm;
+
+                const bubbleRadius = BorderRadius.only(
+                  topLeft: Radius.circular(14),
+                  topRight: Radius.circular(22),
+                  bottomLeft: Radius.circular(22),
+                  bottomRight: Radius.circular(22),
+                );
+
+                return Padding(
+                  padding: const EdgeInsets.only(top: 22),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      KeyedSubtree(
+                        key: _cardGlobalKey,
+                        child: Container(
+                          key: widget.cardKey ??
+                              Key('app_dialog_ai_card_${profile.id.name}'),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [palette.surfaceStart, palette.surfaceEnd],
                             ),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                            borderRadius: bubbleRadius,
+                            border: Border.all(
+                              color: palette.borderColor,
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.56),
+                                blurRadius: 24,
+                                spreadRadius: 1,
+                                offset: const Offset(0, 10),
+                              ),
+                              BoxShadow(
+                                color:
+                                    profile.primaryColor.withValues(alpha: 0.22),
+                                blurRadius: 16,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: bubbleRadius,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  '🖤 ${profile.shortName} $resolvedCue',
-                                  style: TextStyle(
-                                    color: profile.softColor,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.15,
+                                Container(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(76, 10, 14, 9),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        profile.primaryColor
+                                            .withValues(alpha: 0.16),
+                                        effectiveAccent.withValues(alpha: 0.05),
+                                      ],
+                                    ),
+                                  ),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        '🖤 ${profile.shortName} $resolvedCue',
+                                        style: TextStyle(
+                                          color: profile.softColor,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.15,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: profile.primaryColor
+                                              .withValues(alpha: 0.16),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: profile.primaryColor
+                                                .withValues(alpha: 0.36),
+                                            width: 0.7,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          profile.sanctuaryRole,
+                                          style: TextStyle(
+                                            color: profile.softColor,
+                                            fontSize: 9.0,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 1.5,
-                                  ),
+                                  height: 0.9,
                                   decoration: BoxDecoration(
-                                    color: profile.primaryColor.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: profile.primaryColor.withValues(
-                                        alpha: 0.36,
-                                      ),
-                                      width: 0.7,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        profile.primaryColor
+                                            .withValues(alpha: 0.45),
+                                        effectiveAccent.withValues(alpha: 0.2),
+                                        Colors.transparent,
+                                      ],
                                     ),
                                   ),
-                                  child: Text(
-                                    profile.sanctuaryRole,
-                                    style: TextStyle(
-                                      color: profile.softColor,
-                                      fontSize: 9.0,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                ),
+                                Flexible(
+                                  fit: FlexFit.loose,
+                                  child: widget.body,
                                 ),
                               ],
                             ),
                           ),
-                          Container(
-                            height: 0.9,
+                        ),
+                      ),
+                      if (!mergeWithFloatingAvatar)
+                        Positioned(
+                          top: -22,
+                          left: 16,
+                          child: Container(
+                            padding: const EdgeInsets.all(2.5),
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  profile.primaryColor.withValues(alpha: 0.45),
-                                  effectiveAccent.withValues(alpha: 0.2),
-                                  Colors.transparent,
-                                ],
-                              ),
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF141122),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: profile.primaryColor
+                                      .withValues(alpha: 0.34),
+                                  blurRadius: 12,
+                                  spreadRadius: 0.5,
+                                ),
+                              ],
+                            ),
+                            child: AiBubbleProfileAvatar(
+                              avatarKey:
+                                  Key('app_dialog_ai_avatar_${profile.id.name}'),
+                              imageKey: ValueKey('dialog_${profile.assetPath}'),
+                              profile: profile,
+                              accentColor: effectiveAccent,
+                              badgeIcon: widget.badgeIcon,
+                              size: 50,
+                              mood: widget.mood,
                             ),
                           ),
-                          Flexible(fit: FlexFit.loose, child: body),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
-                  Positioned(
-                    top: -22,
-                    left: 16,
-                    child: Container(
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xFF141122),
-                        boxShadow: [
-                          BoxShadow(
-                            color: profile.primaryColor.withValues(alpha: 0.34),
-                            blurRadius: 12,
-                            spreadRadius: 0.5,
-                          ),
-                        ],
-                      ),
-                      child: AiBubbleProfileAvatar(
-                        avatarKey: Key('app_dialog_ai_avatar_${profile.id.name}'),
-                        imageKey: ValueKey('dialog_${profile.assetPath}'),
-                        profile: profile,
-                        accentColor: effectiveAccent,
-                        badgeIcon: badgeIcon,
-                        size: 50,
-                        mood: mood,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             );
           },
         ),

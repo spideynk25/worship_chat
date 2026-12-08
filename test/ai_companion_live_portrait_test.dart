@@ -11,6 +11,7 @@ import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_live_portrait.dart';
@@ -22,6 +23,15 @@ class _FakeAiSettingsNotifier extends AiAssistantSettingsNotifier {
 
   @override
   AiAssistantSettings build() => initial;
+}
+
+class _FakeSendingAiNotifier extends AiAssistantNotifier {
+  final AiAssistantState initial;
+
+  _FakeSendingAiNotifier(this.initial);
+
+  @override
+  AiAssistantState build() => initial;
 }
 
 class _RebuildCounter extends StatefulWidget {
@@ -61,15 +71,19 @@ void main() {
   });
 
   group('Calibrated Live Companion Portraits & Emotion Rig', () {
-    test('all four companions have valid symmetrical face specs and zoom framing', () {
+    test('all four companions have valid half-body face specs and upper-body zoom framing', () {
       for (final character in AiCharacterId.values) {
         final spec = faceSpecForCharacter(character);
-        expect(spec.leftEyeCenter.dx, inInclusiveRange(0.30, 0.48));
-        expect(spec.rightEyeCenter.dx, inInclusiveRange(0.52, 0.70));
-        expect(spec.leftEyeCenter.dy, closeTo(spec.rightEyeCenter.dy, 0.01));
-        expect(spec.eyeRadiusX, greaterThan(0.03));
-        expect(spec.eyeRadiusY, greaterThan(0.015));
-        expect(spec.cameraZoom, greaterThan(1.05));
+        expect(spec.leftEyeCenter.dx, inInclusiveRange(0.30, 0.58));
+        expect(spec.rightEyeCenter.dx, inInclusiveRange(0.52, 0.72));
+        expect(
+          spec.rightEyeCenter.dx - spec.leftEyeCenter.dx,
+          greaterThanOrEqualTo(0.08),
+        );
+        expect(spec.leftEyeCenter.dy, closeTo(spec.rightEyeCenter.dy, 0.03));
+        expect(spec.eyeRadiusX, greaterThan(0.02));
+        expect(spec.eyeRadiusY, greaterThan(0.012));
+        expect(spec.cameraZoom, inInclusiveRange(0.98, 1.06));
       }
     });
 
@@ -90,6 +104,10 @@ void main() {
         progress: 0.14,
         mood: AiCompanionAvatarMood.thinking,
       );
+      final working = AiLiveMotionSample.evaluate(
+        progress: 0.14,
+        mood: AiCompanionAvatarMood.working,
+      );
       final excited = AiLiveMotionSample.evaluate(
         progress: 0.42,
         mood: AiCompanionAvatarMood.excited,
@@ -106,12 +124,13 @@ void main() {
       expect(openIdle.scaleBoost, isNot(equals(excited.scaleBoost)));
       expect(thinking.headTiltRad, lessThan(0.0));
       expect(thinking.pupilOffsetNorm.dx, greaterThan(0.0));
+      expect(working.headTiltRad, greaterThan(0.0));
       expect(frozen.blinkAmount, equals(0.0));
       expect(frozen.scaleBoost, equals(1.0));
     });
 
     testWidgets(
-      '58px AiCompanionAvatar visibly animates transform matrix over time for all 4 companions and all 5 moods',
+      '58px AiCompanionAvatar visibly animates transform matrix over time for all 4 companions and all moods',
       (tester) async {
         for (final character in AiCharacterId.values) {
           for (final mood in AiCompanionAvatarMood.values) {
@@ -189,6 +208,25 @@ void main() {
 
         AiLiveTaskController.instance.startOrUpdate(
           const AiLiveTaskState(
+            taskId: 87,
+            kind: AiLiveTaskKind.galleryUpload,
+            title: 'Uploading Photos',
+            message: 'Uploading 4 photos...',
+            progress: 1,
+            maxProgress: 4,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        var avatar = tester.widget<AiCompanionAvatar>(
+          find.descendant(
+            of: find.byType(AiCompanionFloatingOverlay),
+            matching: find.byType(AiCompanionAvatar),
+          ).first,
+        );
+        expect(avatar.mood, AiCompanionAvatarMood.working);
+
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
             taskId: 88,
             kind: AiLiveTaskKind.wish,
             title: 'Wishing Queens',
@@ -199,7 +237,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        var avatar = tester.widget<AiCompanionAvatar>(
+        avatar = tester.widget<AiCompanionAvatar>(
           find.descendant(
             of: find.byType(AiCompanionFloatingOverlay),
             matching: find.byType(AiCompanionAvatar),
@@ -292,6 +330,10 @@ void main() {
           AiCompanionAvatarMood.concerned,
         );
         expect(
+          resolveAiSheetMood('uploading backup zip'),
+          AiCompanionAvatarMood.working,
+        );
+        expect(
           resolveAiSheetMood('sort & filter gallery'),
           AiCompanionAvatarMood.thinking,
         );
@@ -340,6 +382,68 @@ void main() {
         expect(
           tester.widget<AiBubbleProfileAvatar>(find.byType(AiBubbleProfileAvatar)).mood,
           AiCompanionAvatarMood.concerned,
+        );
+      },
+    );
+
+    testWidgets(
+      'AiAssistantScreen uses thinking when asking AI a question and working when progression runs',
+      (tester) async {
+        // 1. Asking AI anything (isSending with normal question) -> thinking
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.sakura,
+                  ),
+                ),
+              ),
+              aiAssistantProvider.overrideWith(
+                () => _FakeSendingAiNotifier(
+                  const AiAssistantState(
+                    isSending: true,
+                    isLoaded: true,
+                    sendingStatus: 'Thinking about Queen Anupama...',
+                  ),
+                ),
+              ),
+            ],
+            child: const MaterialApp(home: AiAssistantScreen()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+
+        var screenAvatars = tester
+            .widgetList<AiCompanionAvatar>(find.byType(AiCompanionAvatar))
+            .toList();
+        expect(screenAvatars, isNotEmpty);
+        expect(
+          screenAvatars.every((a) => a.mood == AiCompanionAvatarMood.thinking),
+          isTrue,
+        );
+
+        // 2. While progression runs in AiLiveTaskController -> working
+        AiLiveTaskController.instance.startOrUpdate(
+          const AiLiveTaskState(
+            taskId: 404,
+            kind: AiLiveTaskKind.appUpdate,
+            title: 'Downloading Update',
+            message: 'Downloading release APK (45%)...',
+            progress: 45,
+            maxProgress: 100,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+
+        screenAvatars = tester
+            .widgetList<AiCompanionAvatar>(find.byType(AiCompanionAvatar))
+            .toList();
+        expect(
+          screenAvatars.every((a) => a.mood == AiCompanionAvatarMood.working),
+          isTrue,
         );
       },
     );

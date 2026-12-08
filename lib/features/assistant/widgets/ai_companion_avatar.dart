@@ -89,6 +89,8 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     switch (mood) {
       case AiCompanionAvatarMood.thinking:
         return const Duration(milliseconds: 2200);
+      case AiCompanionAvatarMood.working:
+        return const Duration(milliseconds: 1650);
       case AiCompanionAvatarMood.excited:
         return const Duration(milliseconds: 2400);
       case AiCompanionAvatarMood.wishing:
@@ -114,6 +116,8 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
     switch (mood) {
       case AiCompanionAvatarMood.thinking:
         return profile.thinkingColor;
+      case AiCompanionAvatarMood.working:
+        return const Color(0xFF38BDF8);
       case AiCompanionAvatarMood.excited:
         return const Color(0xFFFFD700);
       case AiCompanionAvatarMood.wishing:
@@ -142,6 +146,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
             ? breath * (size * 0.026).clamp(0.8, 3.0)
             : 0.0;
         final haloAlpha = widget.mood == AiCompanionAvatarMood.thinking ||
+                widget.mood == AiCompanionAvatarMood.working ||
                 widget.mood == AiCompanionAvatarMood.wishing
             ? 0.42
             : 0.26;
@@ -161,6 +166,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
               children: [
                 if (widget.showPetals ||
                     widget.mood == AiCompanionAvatarMood.thinking ||
+                    widget.mood == AiCompanionAvatarMood.working ||
                     widget.mood == AiCompanionAvatarMood.wishing ||
                     widget.mood == AiCompanionAvatarMood.concerned)
                   CustomPaint(
@@ -170,10 +176,10 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
                       characterId: profile.id,
                       accent: accent,
                       softColor: profile.softColor,
-                      isThinking: widget.mood == AiCompanionAvatarMood.thinking ||
-                          widget.mood == AiCompanionAvatarMood.concerned,
+                      mood: widget.mood,
                       drawPetals: widget.showPetals ||
-                          widget.mood == AiCompanionAvatarMood.wishing,
+                          widget.mood == AiCompanionAvatarMood.wishing ||
+                          widget.mood == AiCompanionAvatarMood.working,
                     ),
                   ),
                 Transform.translate(
@@ -202,6 +208,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
                       reactionProgress: reaction,
                       showParticles: widget.showPetals ||
                           widget.mood == AiCompanionAvatarMood.wishing ||
+                          widget.mood == AiCompanionAvatarMood.working ||
                           widget.mood == AiCompanionAvatarMood.excited ||
                           size >= 48,
                       animate: widget.enableAnimation,
@@ -237,7 +244,7 @@ class _AiCompanionAuraPainter extends CustomPainter {
   final AiCharacterId characterId;
   final Color accent;
   final Color softColor;
-  final bool isThinking;
+  final AiCompanionAvatarMood mood;
   final bool drawPetals;
 
   const _AiCompanionAuraPainter({
@@ -245,7 +252,7 @@ class _AiCompanionAuraPainter extends CustomPainter {
     required this.characterId,
     required this.accent,
     required this.softColor,
-    required this.isThinking,
+    required this.mood,
     required this.drawPetals,
   });
 
@@ -253,8 +260,34 @@ class _AiCompanionAuraPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final baseRadius = size.width * 0.44;
+    final isWorking = mood == AiCompanionAvatarMood.working;
+    final isThinking = mood == AiCompanionAvatarMood.thinking;
+    final isConcerned = mood == AiCompanionAvatarMood.concerned;
 
-    if (isThinking) {
+    if (isWorking) {
+      final workPaint = Paint()
+        ..color = accent.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = (size.width * 0.028).clamp(1.8, 3.4);
+      final startAngle = progress * math.pi * 2;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: baseRadius),
+        startAngle,
+        math.pi * 0.85,
+        false,
+        workPaint,
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: baseRadius * 1.05),
+        -startAngle * 1.4,
+        math.pi * 0.55,
+        false,
+        workPaint
+          ..color = const Color(0xFFFBBF24).withValues(alpha: 0.8)
+          ..strokeWidth = (size.width * 0.020).clamp(1.4, 2.6),
+      );
+    } else if (isThinking || isConcerned) {
       final arcPaint = Paint()
         ..color = accent.withValues(alpha: 0.7)
         ..style = PaintingStyle.stroke
@@ -298,7 +331,8 @@ class _AiCompanionAuraPainter extends CustomPainter {
         canvas.rotate(angle + 0.7);
         final r = (size.width * 0.028).clamp(2.0, 4.6);
         final paint = Paint()
-          ..color = softColor.withValues(alpha: alpha)
+          ..color = (isWorking && i.isOdd ? const Color(0xFFFBBF24) : softColor)
+              .withValues(alpha: alpha)
           ..style = PaintingStyle.fill;
 
         // Uniform Queendom sanctuary aura orbs (no anime-themed shapes).
@@ -320,7 +354,7 @@ class _AiCompanionAuraPainter extends CustomPainter {
   bool shouldRepaint(covariant _AiCompanionAuraPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.characterId != characterId ||
-      oldDelegate.isThinking != isThinking ||
+      oldDelegate.mood != mood ||
       oldDelegate.accent != accent ||
       oldDelegate.softColor != softColor ||
       oldDelegate.drawPetals != drawPetals;
@@ -359,7 +393,7 @@ class AiCompanionMiniAvatar extends StatelessWidget {
       ),
       child: ClipOval(
         child: Transform(
-          alignment: const Alignment(0.0, 0.36),
+          alignment: Alignment.center,
           transform: matrix,
           child: Image.asset(
             profile.assetPath,

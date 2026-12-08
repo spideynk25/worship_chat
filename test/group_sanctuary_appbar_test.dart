@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/royal_avatar_decoration.dart';
 import 'package:worship_chat/models/group.dart';
 
 void main() {
@@ -275,5 +276,80 @@ void main() {
       );
       expect(group.effectiveLivingPlace, 'PALACE OF FIRST BORN PRINCESS KRITHI SHETTY');
     });
+
+    testWidgets(
+      'AppBar height (92) + perched crown offset keeps crown perched above avatar face without clipping',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              appBar: _SanctuaryHeaderPreviewAppBar(),
+              body: SizedBox.expand(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final appBarRect = tester.getRect(find.byType(AppBar));
+        final avatarRect = tester.getRect(find.byKey(const Key('preview_circle_avatar')));
+        final crownRect = tester.getRect(
+          find.descendant(
+            of: find.byType(RoyalAvatarDecoration),
+            matching: find.byType(Image),
+          ),
+        );
+
+        expect(appBarRect.height, equals(92.0));
+        // Crown stays inside AppBar vertical bounds and perches cleanly on the outer rim above her face
+        expect(crownRect.top, greaterThanOrEqualTo(appBarRect.top + 4.0));
+        expect(crownRect.bottom, lessThanOrEqualTo(avatarRect.top + 8.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _SanctuaryHeaderPreviewAppBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _SanctuaryHeaderPreviewAppBar();
+
+  @override
+  Size get preferredSize => const Size.fromHeight(92);
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBar(
+      titleSpacing: 0,
+      toolbarHeight: 92,
+      title: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+        child: Row(
+          children: [
+            const RoyalAvatarDecoration(
+              avatarRadius: 21,
+              crownSize: 23,
+              crownTopOffset: -10.0,
+              perchOutside: true,
+              enableAnimation: false,
+              position: 'Enchantress',
+              livingPlace: 'Shrine of Zyra Enchantress',
+              accentColor: Color(0xFF00BFA5),
+              child: CircleAvatar(
+                key: Key('preview_circle_avatar'),
+                radius: 21,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Zyra Enchantress Tanya',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

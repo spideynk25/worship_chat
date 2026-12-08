@@ -8,6 +8,7 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_media_widgets.dart';
 
 /// Returns context-aware 1-tap prompts tailored to the active screen and character.
 List<({String label, String prompt, IconData icon})> aiCompanionPromptsForScreen(
@@ -137,6 +138,7 @@ class AiCompanionChatMessagesList extends StatelessWidget {
   final ScrollController controller;
   final List<AiChatMessage> messages;
   final bool isSending;
+  final String? typingStatusText;
   final AiCompanionAvatarMood mood;
   final AiCharacterId character;
   final EdgeInsetsGeometry padding;
@@ -149,6 +151,7 @@ class AiCompanionChatMessagesList extends StatelessWidget {
     required this.controller,
     required this.messages,
     required this.isSending,
+    this.typingStatusText,
     required this.mood,
     required this.character,
     required this.padding,
@@ -171,6 +174,7 @@ class AiCompanionChatMessagesList extends StatelessWidget {
           return AiCompanionTypingBubble(
             mood: mood,
             character: character,
+            statusText: typingStatusText,
           );
         }
         final offsetFromLatest = isSending ? index - 1 : index;
@@ -298,64 +302,85 @@ class AiCompanionMessageBubble extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () {
-                            Clipboard.setData(
-                              ClipboardData(text: message.content),
-                            );
-                            showSnackBar(
-                              context: navigationContext ?? context,
-                              content: 'Copied response',
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.06),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.content_copy_rounded,
-                                  size: 11.5,
-                                  color: Colors.white60,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Copy',
-                                  style: TextStyle(
+                      if (message.content.trim().isNotEmpty)
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              Clipboard.setData(
+                                ClipboardData(text: message.content),
+                              );
+                              showSnackBar(
+                                context: navigationContext ?? context,
+                                content: 'Copied response',
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.content_copy_rounded,
+                                    size: 11.5,
                                     color: Colors.white60,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
                                   ),
-                                ),
-                              ],
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Copy',
+                                    style: TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 7),
                 ],
-                SelectableText(
-                  message.content,
-                  style: TextStyle(
-                    color: message.isError
-                        ? const Color(0xFFFFC1C1)
-                        : Colors.white.withValues(alpha: 0.95),
-                    fontSize: 14.2,
-                    height: 1.48,
+                if (message.content.trim().isNotEmpty)
+                  SelectableText(
+                    message.content,
+                    style: TextStyle(
+                      color: message.isError
+                          ? const Color(0xFFFFC1C1)
+                          : Colors.white.withValues(alpha: 0.95),
+                      fontSize: 14.2,
+                      height: 1.48,
+                    ),
                   ),
-                ),
+                if (message.attachments.isNotEmpty) ...[
+                  if (message.content.trim().isNotEmpty)
+                    const SizedBox(height: 10),
+                  AiCompanionMediaGrid(
+                    attachments: message.attachments,
+                    profile: profile,
+                    navigationContext: navigationContext,
+                    onBeforeNavigate: onBeforeNavigateAction == null
+                        ? null
+                        : () => onBeforeNavigateAction!(
+                              const AiProposedAction(
+                                id: 'media_nav',
+                                type: AiActionType.openScreen,
+                                label: 'Media',
+                                params: {},
+                              ),
+                            ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -594,11 +619,13 @@ class AiCompanionActionCard extends ConsumerWidget {
 class AiCompanionTypingBubble extends StatefulWidget {
   final AiCompanionAvatarMood mood;
   final AiCharacterId character;
+  final String? statusText;
 
   const AiCompanionTypingBubble({
     super.key,
     this.mood = AiCompanionAvatarMood.thinking,
     this.character = AiCharacterId.sakura,
+    this.statusText,
   });
 
   @override
@@ -707,7 +734,9 @@ class _AiCompanionTypingBubbleState extends State<AiCompanionTypingBubble>
                             ).createShader(bounds);
                           },
                           child: Text(
-                            profile.thinkingStatus,
+                            (widget.statusText?.trim().isNotEmpty ?? false)
+                                ? widget.statusText!.trim()
+                                : profile.thinkingStatus,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -794,6 +823,7 @@ class AiCompanionChatInputBar extends StatelessWidget {
   final bool isSending;
   final String hintText;
   final VoidCallback onSend;
+  final VoidCallback? onMediaMenuTap;
   final bool useSafeArea;
   final Color accentColor;
 
@@ -802,6 +832,7 @@ class AiCompanionChatInputBar extends StatelessWidget {
     required this.controller,
     required this.isSending,
     required this.onSend,
+    this.onMediaMenuTap,
     this.hintText = 'Message your companion...',
     this.useSafeArea = true,
     this.accentColor = kCompanionPrimaryPink,
@@ -812,7 +843,12 @@ class AiCompanionChatInputBar extends StatelessWidget {
     final composer = Padding(
       padding: EdgeInsets.fromLTRB(12, 6, 12, useSafeArea ? 10 : 10),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+        padding: EdgeInsets.fromLTRB(
+          onMediaMenuTap != null ? 6 : 14,
+          5,
+          6,
+          5,
+        ),
         decoration: BoxDecoration(
           color: const Color(0xFF171528),
           borderRadius: BorderRadius.circular(28),
@@ -836,6 +872,22 @@ class AiCompanionChatInputBar extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (onMediaMenuTap != null) ...[
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                tooltip: 'Create or send image',
+                onPressed: isSending ? null : onMediaMenuTap,
+                icon: Icon(
+                  Icons.add_photo_alternate_rounded,
+                  color: isSending
+                      ? Colors.white24
+                      : accentColor.withValues(alpha: 0.92),
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 2),
+            ],
             Expanded(
               child: TextField(
                 controller: controller,

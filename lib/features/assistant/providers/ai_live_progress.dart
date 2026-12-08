@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 
 /// Semantic category for live in-app progression bubbles.
 enum AiLiveTaskKind {
@@ -153,6 +156,69 @@ class AiLiveTaskState {
       );
 }
 
+/// Payload for merging [AppSnackBar] toasts directly onto the single floating
+/// AI companion avatar when visible on screen.
+@immutable
+class AiFloatingToastState {
+  final int toastId;
+  final String message;
+  final String? title;
+  final Color accentColor;
+  final IconData badgeIcon;
+  final AiCompanionAvatarMood mood;
+  final String Function(AiCharacterProfile profile) speakerLineBuilder;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final ValueListenable<AiLiveTaskState?>? progressListenable;
+
+  const AiFloatingToastState({
+    required this.toastId,
+    required this.message,
+    this.title,
+    required this.accentColor,
+    required this.badgeIcon,
+    required this.mood,
+    required this.speakerLineBuilder,
+    this.actionLabel,
+    this.onAction,
+    this.progressListenable,
+  });
+}
+
+/// Anchor coordinates and mood metadata emitted by an active [AiCompanionDialogFrame]
+/// so the single floating AI companion avatar docks cleanly onto the dialog's
+/// speech-bubble notch instead of spawning a second avatar image.
+@immutable
+class AiDialogAnchorState {
+  final int dialogId;
+  final Rect cardGlobalRect;
+  final AiCompanionAvatarMood mood;
+  final Color? accentColor;
+  final IconData badgeIcon;
+
+  const AiDialogAnchorState({
+    required this.dialogId,
+    required this.cardGlobalRect,
+    required this.mood,
+    this.accentColor,
+    required this.badgeIcon,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AiDialogAnchorState &&
+          other.dialogId == dialogId &&
+          other.cardGlobalRect == cardGlobalRect &&
+          other.mood == mood &&
+          other.accentColor == accentColor &&
+          other.badgeIcon == badgeIcon;
+
+  @override
+  int get hashCode =>
+      Object.hash(dialogId, cardGlobalRect, mood, accentColor, badgeIcon);
+}
+
 /// Infers a [AiLiveTaskKind] cleanly from any task title when callers don't
 /// pass an explicit kind.
 AiLiveTaskKind inferAiLiveTaskKind(String title, {AiLiveTaskKind? explicit}) {
@@ -187,6 +253,20 @@ class AiLiveTaskController {
   final ValueNotifier<AiLiveTaskState?> activeTaskNotifier =
       ValueNotifier<AiLiveTaskState?>(null);
 
+  /// Active toast/snackbar routed directly into [AiCompanionFloatingOverlay].
+  final ValueNotifier<AiFloatingToastState?> activeToastNotifier =
+      ValueNotifier<AiFloatingToastState?>(null);
+
+  /// Active dialog bubble card tracked so [AiCompanionFloatingOverlay] docks
+  /// onto the dialog's notch instead of rendering a separate dialog avatar.
+  final ValueNotifier<AiDialogAnchorState?> activeDialogAnchorNotifier =
+      ValueNotifier<AiDialogAnchorState?>(null);
+
+  /// Tracks whether the single floating AI companion avatar overlay is mounted & visible.
+  final ValueNotifier<bool> floatingOverlayVisibleNotifier = ValueNotifier<bool>(
+    false,
+  );
+
   /// Tracks how many bottom [SnackBar] instances are currently mounted so
   /// [AiCompanionFloatingOverlay] can glide upward and avoid overlapping bottom toasts.
   final ValueNotifier<bool> bottomSnackBarVisibleNotifier = ValueNotifier<bool>(
@@ -195,6 +275,74 @@ class AiLiveTaskController {
 
   int _bottomSnackBarCount = 0;
   String? _pendingTargetLabel;
+  Timer? _toastAutoHideTimer;
+  int _nextToastId = 1;
+  int _nextDialogId = 1;
+
+  int nextToastId() => _nextToastId++;
+  int nextDialogId() => _nextDialogId++;
+
+  void setFloatingOverlayVisible(bool visible) {
+    if (floatingOverlayVisibleNotifier.value == visible) return;
+    _runSafe(() {
+      if (floatingOverlayVisibleNotifier.value != visible) {
+        floatingOverlayVisibleNotifier.value = visible;
+        if (!visible) {
+          _toastAutoHideTimer?.cancel();
+          _toastAutoHideTimer = null;
+          activeToastNotifier.value = null;
+          activeDialogAnchorNotifier.value = null;
+        }
+      }
+    });
+  }
+
+  void showFloatingToast(
+    AiFloatingToastState toast, {
+    Duration duration = const Duration(milliseconds: 3200),
+  }) {
+    _toastAutoHideTimer?.cancel();
+    _runSafe(() {
+      activeToastNotifier.value = toast;
+    });
+    _toastAutoHideTimer = Timer(duration, () {
+      if (activeToastNotifier.value?.toastId == toast.toastId) {
+        activeToastNotifier.value = null;
+      }
+    });
+  }
+
+  void dismissFloatingToast([int? toastId]) {
+    if (toastId != null && activeToastNotifier.value?.toastId != toastId) {
+      return;
+    }
+    _toastAutoHideTimer?.cancel();
+    _toastAutoHideTimer = null;
+    if (activeToastNotifier.value == null) return;
+    _runSafe(() {
+      if (toastId == null || activeToastNotifier.value?.toastId == toastId) {
+        activeToastNotifier.value = null;
+      }
+    });
+  }
+
+  void setDialogAnchor(AiDialogAnchorState anchor) {
+    if (activeDialogAnchorNotifier.value == anchor) return;
+    _runSafe(() {
+      if (activeDialogAnchorNotifier.value != anchor) {
+        activeDialogAnchorNotifier.value = anchor;
+      }
+    });
+  }
+
+  void clearDialogAnchor(int dialogId) {
+    if (activeDialogAnchorNotifier.value?.dialogId != dialogId) return;
+    _runSafe(() {
+      if (activeDialogAnchorNotifier.value?.dialogId == dialogId) {
+        activeDialogAnchorNotifier.value = null;
+      }
+    });
+  }
 
   /// Optionally attaches a target label (e.g. gallery group name) to the next
   /// task started without altering repository/controller signatures.
@@ -323,14 +471,21 @@ class AiLiveTaskController {
   }
 
   void clearAll() {
+    _toastAutoHideTimer?.cancel();
+    _toastAutoHideTimer = null;
     _bottomSnackBarCount = 0;
     _pendingTargetLabel = null;
     activeTaskNotifier.value = null;
+    activeToastNotifier.value = null;
+    activeDialogAnchorNotifier.value = null;
     bottomSnackBarVisibleNotifier.value = false;
   }
 
   @visibleForTesting
-  void resetForTests() => clearAll();
+  void resetForTests() {
+    clearAll();
+    floatingOverlayVisibleNotifier.value = false;
+  }
 
   SchedulerPhase? _safeSchedulerPhase() {
     try {
@@ -340,28 +495,30 @@ class AiLiveTaskController {
     }
   }
 
-  void _setTaskSafe(AiLiveTaskState? next) {
-    if (activeTaskNotifier.value == next) return;
-    if (_safeSchedulerPhase() == SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (activeTaskNotifier.value != next) {
-          activeTaskNotifier.value = next;
-        }
-      });
+  void _runSafe(VoidCallback fn) {
+    final phase = _safeSchedulerPhase();
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => fn());
     } else {
-      activeTaskNotifier.value = next;
+      fn();
     }
   }
 
+  void _setTaskSafe(AiLiveTaskState? next) {
+    if (activeTaskNotifier.value == next) return;
+    _runSafe(() {
+      if (activeTaskNotifier.value != next) {
+        activeTaskNotifier.value = next;
+      }
+    });
+  }
+
   void _setSnackVisibleSafe(bool visible) {
-    if (_safeSchedulerPhase() == SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (bottomSnackBarVisibleNotifier.value != visible) {
-          bottomSnackBarVisibleNotifier.value = visible;
-        }
-      });
-    } else {
-      bottomSnackBarVisibleNotifier.value = visible;
-    }
+    _runSafe(() {
+      if (bottomSnackBarVisibleNotifier.value != visible) {
+        bottomSnackBarVisibleNotifier.value = visible;
+      }
+    });
   }
 }

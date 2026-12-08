@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
+import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 
 class DeleteMessageDialog extends StatelessWidget {
   final bool isMyMessage;
@@ -42,6 +43,7 @@ class DeleteMessageDialog extends StatelessWidget {
       accentColor: Colors.redAccent,
       badgeIcon: Icons.delete_outline_rounded,
       companionCue: 'asks • Which delete option?',
+      mood: AiCompanionAvatarMood.concerned,
       backgroundColor: const Color(0xFF1E1A2E),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),

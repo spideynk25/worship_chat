@@ -9,6 +9,7 @@ import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 
 class _FakeAiSettingsNotifier extends AiAssistantSettingsNotifier {
@@ -466,65 +467,107 @@ void main() {
       }
     });
 
-    testWidgets('lifts bottom-docked floating profile cleanly above active bottom AppSnackBar without collision', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({
-        'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 1.0}),
-      });
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'merges AppSnackBar toast directly onto floating AI avatar without spawning a separate SnackBar or duplicate avatar image',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'worship_ai_floating_pos_v1': jsonEncode({'x': 1.0, 'y': 0.8}),
+        });
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            aiAssistantSettingsProvider.overrideWith(
-              () => _FakeAiSettingsNotifier(
-                const AiAssistantSettings(
-                  enabled: true,
-                  character: AiCharacterId.sakura,
+        var undoTapped = false;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aiAssistantSettingsProvider.overrideWith(
+                () => _FakeAiSettingsNotifier(
+                  const AiAssistantSettings(
+                    enabled: true,
+                    character: AiCharacterId.sakura,
+                  ),
                 ),
               ),
-            ),
-          ],
-          child: MaterialApp(
-            builder: (context, child) => AiCompanionFloatingOverlay(
-              child: child ?? const SizedBox.shrink(),
-            ),
-            home: Scaffold(
-              body: Builder(
-                builder: (ctx) => Center(
-                  child: ElevatedButton(
-                    onPressed: () => AppSnackBar.success(ctx, 'Task copied'),
-                    child: const Text('Show Toast'),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Builder(
+                        builder: (ctx) => ElevatedButton(
+                          onPressed: () => AppSnackBar.success(
+                            ctx,
+                            'Task copied',
+                            actionLabel: 'Undo',
+                            onAction: () => undoTapped = true,
+                          ),
+                          child: const Text('Show Toast'),
+                        ),
+                      ),
+                      Builder(
+                        builder: (ctx) => ElevatedButton(
+                          onPressed: () =>
+                              AppSnackBar.error(ctx, 'Upload failed'),
+                          child: const Text('Show Error'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 220));
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
 
-      final avatarFinder = find.byKey(const Key('ai_floating_avatar_button'));
-      final beforeCenterY = tester.getCenter(avatarFinder).dy;
+        await tester.tap(find.text('Show Toast'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.text('Show Toast'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byType(AiBubbleProfileAvatar), findsNothing);
+        expect(find.byType(AiCompanionAvatar), findsOneWidget);
+        expect(find.byKey(const Key('ai_floating_chat_bubble')), findsOneWidget);
+        expect(find.byType(AiSpeechBubbleCard), findsOneWidget);
+        expect(find.text('Task copied'), findsOneWidget);
+        expect(
+          tester.widget<AiCompanionAvatar>(find.byType(AiCompanionAvatar)).mood,
+          AiCompanionAvatarMood.excited,
+        );
 
-      expect(tester.takeException(), isNull);
-      expect(find.byType(SnackBar), findsOneWidget);
-      final afterCenterY = tester.getCenter(avatarFinder).dy;
-      expect(afterCenterY, lessThan(beforeCenterY));
+        await tester.tap(find.text('Undo'));
+        await tester.pump();
+        expect(undoTapped, isTrue);
+        expect(find.byKey(const Key('ai_floating_chat_bubble')), findsNothing);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-    });
+        await tester.tap(find.text('Show Error'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byType(AiBubbleProfileAvatar), findsNothing);
+        expect(find.byType(AiCompanionAvatar), findsOneWidget);
+        expect(find.text('Upload failed'), findsOneWidget);
+        expect(
+          tester.widget<AiCompanionAvatar>(find.byType(AiCompanionAvatar)).mood,
+          AiCompanionAvatarMood.concerned,
+        );
+
+        AiLiveTaskController.instance.resetForTests();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
 
     testWidgets(
       'renders APK update and duplicate scan live progress inside floating companion speech bubble',

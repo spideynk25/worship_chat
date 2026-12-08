@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
@@ -170,6 +171,7 @@ class _RecordingGroupController implements GroupController {
 
 class _RecordingGalleryController implements GroupGalleryController {
   final List<String> uploadedGroupIds = [];
+  Completer<void>? uploadGate;
 
   @override
   Future<int> uploadImages({
@@ -180,6 +182,10 @@ class _RecordingGalleryController implements GroupGalleryController {
     void Function(int uploaded, int total)? onProgress,
   }) async {
     uploadedGroupIds.add(groupId);
+    if (uploadGate != null) {
+      onProgress?.call(0, imageFiles.length);
+      await uploadGate!.future;
+    }
     onProgress?.call(imageFiles.length, imageFiles.length);
     return imageFiles.length;
   }
@@ -776,5 +782,45 @@ void main() {
 
       expect(find.text('HOME_ROOT'), findsOneWidget);
     });
+
+    testWidgets(
+      'ShareUploadScreen hides duplicate progress indicators near Upload button while uploading photos',
+      (tester) async {
+        final chatCtrl = _RecordingChatController();
+        final groupCtrl = _RecordingGroupController();
+        final uploadGate = Completer<void>();
+        final galleryCtrl = _RecordingGalleryController()
+          ..uploadGate = uploadGate;
+
+        await pumpShareWithStack(
+          tester,
+          chatController: chatCtrl,
+          groupController: groupCtrl,
+          galleryController: galleryCtrl,
+          payload: SharedPayload(
+            type: SharedPayloadType.image,
+            files: [File('/tmp/gallery_1.jpg'), File('/tmp/gallery_2.jpg')],
+          ),
+        );
+
+        await tester.tap(find.text('Queen Pooja'));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.textContaining('Royal Chamber', findRichText: true).first);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Upload 2 photos to Gallery'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.textContaining('Uploading'), findsOneWidget);
+
+        uploadGate.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('GALLERY:royal_group_1'), findsOneWidget);
+      },
+    );
   });
 }

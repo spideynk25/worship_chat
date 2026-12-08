@@ -108,9 +108,16 @@ AiCompanionAvatarMood resolveAiSheetMood(String? cueHint) {
   if (lower.contains('celebrat') || lower.contains('done') || lower.contains('save')) {
     return AiCompanionAvatarMood.excited;
   }
+  if (lower.contains('upload') ||
+      lower.contains('download') ||
+      lower.contains('progress') ||
+      lower.contains('backup') ||
+      lower.contains('update') ||
+      lower.contains('sync')) {
+    return AiCompanionAvatarMood.working;
+  }
   if (lower.contains('photo') ||
       lower.contains('gallery') ||
-      lower.contains('upload') ||
       lower.contains('sort') ||
       lower.contains('edit') ||
       lower.contains('organis') ||

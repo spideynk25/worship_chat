@@ -477,6 +477,7 @@ class QueendomFamilyEmblemHelper {
     'Elora': 'assets/emojis/family_elora.png',
     'Zyra': 'assets/emojis/family_zyra.png',
     'Velisse': 'assets/emojis/family_velisse.png',
+    'Celestia': 'assets/emojis/family_celestia.png',
   };
 
   /// Returns the asset path for a family name, case-insensitively.

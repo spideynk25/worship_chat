@@ -52,6 +52,16 @@ class AiAssistantService {
     }
   }
 
+  String _formatHistoryContent(AiChatMessage message) {
+    final text = message.content.trim();
+    if (message.attachments.isEmpty) return text;
+    final summary = message.attachments
+        .map((a) => a.effectiveBadgeLabel)
+        .join(', ');
+    if (text.isEmpty) return '[Sent image(s): $summary]';
+    return '$text\n[Sent image(s): $summary]';
+  }
+
   Future<AiCompletionResult> sendChatCompletion({
     required AiAssistantSettings settings,
     required String systemPrompt,
@@ -61,7 +71,11 @@ class AiAssistantService {
   }) async {
     final effectiveTemperature = temperatureOverride ?? settings.temperature;
     final trimmedHistory = history
-        .where((m) => !m.isError && m.content.trim().isNotEmpty)
+        .where(
+          (m) =>
+              !m.isError &&
+              (m.content.trim().isNotEmpty || m.attachments.isNotEmpty),
+        )
         .toList();
     final recentHistory = trimmedHistory.length > maxHistoryMessages
         ? trimmedHistory.sublist(trimmedHistory.length - maxHistoryMessages)
@@ -71,7 +85,7 @@ class AiAssistantService {
       if (systemPrompt.trim().isNotEmpty)
         {'role': 'system', 'content': systemPrompt.trim()},
       for (final m in recentHistory)
-        {'role': m.role, 'content': m.content.trim()},
+        {'role': m.role, 'content': _formatHistoryContent(m)},
     ];
 
     switch (settings.connectionMode) {

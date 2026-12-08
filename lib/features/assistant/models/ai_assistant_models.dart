@@ -10,6 +10,7 @@ const String kAiAssistantSettingsPrefKey = 'worship_ai_assistant_settings_v1';
 enum AiCompanionAvatarMood {
   idle,
   thinking,
+  working,
   excited,
   wishing,
   concerned,
@@ -35,6 +36,7 @@ class AiCharacterProfile {
   final List<String> groupMatchTerms;
   final String readyTagline;
   final String thinkingStatus;
+  final String workingStatus;
   final String assetPath;
   final Color primaryColor;
   final Color softColor;
@@ -56,6 +58,7 @@ class AiCharacterProfile {
     required this.groupMatchTerms,
     required this.readyTagline,
     required this.thinkingStatus,
+    this.workingStatus = 'Working on it...',
     required this.assetPath,
     required this.primaryColor,
     required this.softColor,
@@ -85,6 +88,7 @@ const List<AiCharacterProfile> kAiCharacters = [
     groupMatchTerms: ['sakura', 'anupama'],
     readyTagline: 'At Queen Anupama\'s service!',
     thinkingStatus: 'Devotedly thinking...',
+    workingStatus: 'Handling Queen Anupama\'s task...',
     assetPath: 'assets/images/sakura_avatar.jpg',
     primaryColor: Color(0xFFFF6B9D),
     softColor: Color(0xFFFFB7C5),
@@ -113,6 +117,7 @@ const List<AiCharacterProfile> kAiCharacters = [
     groupMatchTerms: ['hinata', 'priyanka'],
     readyTagline: 'Devoted to Queen Priyanka',
     thinkingStatus: 'Attending gently...',
+    workingStatus: 'Working carefully for you...',
     assetPath: 'assets/images/hinata_avatar.jpg',
     primaryColor: Color(0xFFA78BFA),
     softColor: Color(0xFFDDD6FE),
@@ -141,6 +146,7 @@ const List<AiCharacterProfile> kAiCharacters = [
     groupMatchTerms: ['nami', 'pooja'],
     readyTagline: 'Ready for Queen Pooja!',
     thinkingStatus: 'Checking details...',
+    workingStatus: 'Getting it done now...',
     assetPath: 'assets/images/nami_avatar.jpg',
     primaryColor: Color(0xFFFB923C),
     softColor: Color(0xFFFDE68A),
@@ -169,6 +175,7 @@ const List<AiCharacterProfile> kAiCharacters = [
     groupMatchTerms: ['makima', 'rashmika'],
     readyTagline: 'Bound to Queen Rashmika.',
     thinkingStatus: 'Listening closely...',
+    workingStatus: 'Executing your task cleanly...',
     assetPath: 'assets/images/makima_avatar.jpg',
     primaryColor: Color(0xFFEF4444),
     softColor: Color(0xFFFCA5A5),
@@ -388,6 +395,151 @@ enum AiActionType {
   copyWish,
 }
 
+enum AiMediaSourceType {
+  generated,
+  gallery,
+  chat,
+  groupProfile,
+  userProfile,
+  companionAvatar;
+
+  String get badgeLabel {
+    switch (this) {
+      case AiMediaSourceType.generated:
+        return 'AI Created';
+      case AiMediaSourceType.gallery:
+        return 'Gallery';
+      case AiMediaSourceType.chat:
+        return 'Chat';
+      case AiMediaSourceType.groupProfile:
+        return 'Group Profile Pic';
+      case AiMediaSourceType.userProfile:
+        return 'User Profile Pic';
+      case AiMediaSourceType.companionAvatar:
+        return 'Companion Avatar';
+    }
+  }
+}
+
+enum AiMediaRequestType {
+  generateImage,
+  galleryImage,
+  chatImage,
+  profilePic,
+}
+
+enum AiMediaPickStrategy {
+  latest,
+  random,
+  oldest,
+}
+
+class AiMediaRequest {
+  final AiMediaRequestType type;
+  final String? prompt;
+  final String? caption;
+  final String? targetName;
+  final String? query;
+  final String? targetType;
+  final AiMediaPickStrategy pick;
+  final int count;
+
+  const AiMediaRequest({
+    required this.type,
+    this.prompt,
+    this.caption,
+    this.targetName,
+    this.query,
+    this.targetType,
+    this.pick = AiMediaPickStrategy.latest,
+    this.count = 1,
+  });
+}
+
+class AiChatMediaAttachment {
+  final String id;
+  final String imageUrl;
+  final AiMediaSourceType sourceType;
+  final String? caption;
+  final String? sourceLabel;
+  final String? prompt;
+  final String? groupId;
+  final String? groupName;
+
+  const AiChatMediaAttachment({
+    required this.id,
+    required this.imageUrl,
+    required this.sourceType,
+    this.caption,
+    this.sourceLabel,
+    this.prompt,
+    this.groupId,
+    this.groupName,
+  });
+
+  bool get isAsset => imageUrl.startsWith('asset:');
+
+  bool get isRemote =>
+      imageUrl.startsWith('https://') || imageUrl.startsWith('http://');
+
+  bool get isLocalFile => !isAsset && !isRemote && imageUrl.isNotEmpty;
+
+  String get effectiveBadgeLabel {
+    final custom = sourceLabel?.trim() ?? '';
+    return custom.isNotEmpty ? custom : sourceType.badgeLabel;
+  }
+
+  AiChatMediaAttachment copyWith({
+    String? id,
+    String? imageUrl,
+    AiMediaSourceType? sourceType,
+    String? caption,
+    String? sourceLabel,
+    String? prompt,
+    String? groupId,
+    String? groupName,
+  }) {
+    return AiChatMediaAttachment(
+      id: id ?? this.id,
+      imageUrl: imageUrl ?? this.imageUrl,
+      sourceType: sourceType ?? this.sourceType,
+      caption: caption ?? this.caption,
+      sourceLabel: sourceLabel ?? this.sourceLabel,
+      prompt: prompt ?? this.prompt,
+      groupId: groupId ?? this.groupId,
+      groupName: groupName ?? this.groupName,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'imageUrl': imageUrl,
+        'sourceType': sourceType.name,
+        if (caption != null) 'caption': caption,
+        if (sourceLabel != null) 'sourceLabel': sourceLabel,
+        if (prompt != null) 'prompt': prompt,
+        if (groupId != null) 'groupId': groupId,
+        if (groupName != null) 'groupName': groupName,
+      };
+
+  factory AiChatMediaAttachment.fromMap(Map<String, dynamic> map) {
+    final typeName = map['sourceType']?.toString() ?? '';
+    return AiChatMediaAttachment(
+      id: map['id']?.toString() ?? '',
+      imageUrl: map['imageUrl']?.toString() ?? '',
+      sourceType: AiMediaSourceType.values.firstWhere(
+        (e) => e.name == typeName,
+        orElse: () => AiMediaSourceType.gallery,
+      ),
+      caption: map['caption']?.toString(),
+      sourceLabel: map['sourceLabel']?.toString(),
+      prompt: map['prompt']?.toString(),
+      groupId: map['groupId']?.toString(),
+      groupName: map['groupName']?.toString(),
+    );
+  }
+}
+
 enum AiActionStatus {
   pending,
   completed,
@@ -460,6 +612,7 @@ class AiChatMessage {
   final String? modelUsed;
   final bool isError;
   final List<AiProposedAction> proposedActions;
+  final List<AiChatMediaAttachment> attachments;
 
   const AiChatMessage({
     required this.id,
@@ -469,9 +622,12 @@ class AiChatMessage {
     this.modelUsed,
     this.isError = false,
     this.proposedActions = const [],
+    this.attachments = const [],
   });
 
   bool get isUser => role == 'user';
+
+  bool get hasAttachments => attachments.isNotEmpty;
 
   AiChatMessage copyWith({
     String? id,
@@ -481,6 +637,7 @@ class AiChatMessage {
     String? modelUsed,
     bool? isError,
     List<AiProposedAction>? proposedActions,
+    List<AiChatMediaAttachment>? attachments,
   }) {
     return AiChatMessage(
       id: id ?? this.id,
@@ -490,6 +647,7 @@ class AiChatMessage {
       modelUsed: modelUsed ?? this.modelUsed,
       isError: isError ?? this.isError,
       proposedActions: proposedActions ?? this.proposedActions,
+      attachments: attachments ?? this.attachments,
     );
   }
 
@@ -501,10 +659,13 @@ class AiChatMessage {
         'modelUsed': modelUsed,
         'isError': isError,
         'proposedActions': proposedActions.map((a) => a.toMap()).toList(),
+        if (attachments.isNotEmpty)
+          'attachments': attachments.map((a) => a.toMap()).toList(),
       };
 
   factory AiChatMessage.fromMap(Map<String, dynamic> map) {
     final rawActions = map['proposedActions'] as List? ?? const [];
+    final rawAttachments = map['attachments'] as List? ?? const [];
     return AiChatMessage(
       id: map['id'] as String? ?? '',
       role: map['role'] as String? ?? 'assistant',
@@ -518,6 +679,10 @@ class AiChatMessage {
       proposedActions: rawActions
           .whereType<Map>()
           .map((a) => AiProposedAction.fromMap(Map<String, dynamic>.from(a)))
+          .toList(),
+      attachments: rawAttachments
+          .whereType<Map>()
+          .map((a) => AiChatMediaAttachment.fromMap(Map<String, dynamic>.from(a)))
           .toList(),
     );
   }

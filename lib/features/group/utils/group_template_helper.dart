@@ -31,6 +31,11 @@ class GroupTemplateHelper {
     return !positionsWithoutOtherFamilies.contains(position);
   }
 
+  static bool _matchesPositionName(String? position, Set<String> names) {
+    if (position == null) return false;
+    return names.contains(position.trim().toLowerCase());
+  }
+
   /// Whether [position] represents Aura Elixiria / Aura Elixiria Goddess.
   static bool isAuraElixiriaPosition(String? position) {
     if (position == null) return false;
@@ -38,8 +43,17 @@ class GroupTemplateHelper {
     return lower.contains('aura elixiria') || lower.contains('aura elixieria');
   }
 
+  /// Whether [position] represents Demi Goddess / Demi Goddesses.
+  static bool isDemiGoddessPosition(String? position) =>
+      _matchesPositionName(position, const {'demi goddess', 'demi goddesses'});
+
+  /// Whether [position] represents Dark Angel / Dark Angels.
+  static bool isDarkAngelPosition(String? position) =>
+      _matchesPositionName(position, const {'dark angel', 'dark angels'});
+
   /// Whether Create / Edit Group should show the Family selector for [position].
-  /// Supports multi-family categories as well as Aura Elixiria alongside Priority.
+  /// Supports multi-family categories as well as Aura Elixiria, Demi Goddess,
+  /// and Dark Angel alongside Priority.
   static bool allowsFamilySelection(
     String position, {
     bool? hasOtherFamiliesOverride,
@@ -47,7 +61,10 @@ class GroupTemplateHelper {
     if (position == 'None' || position.isEmpty) return false;
     final hasOther =
         hasOtherFamiliesOverride ?? categoryHasOtherFamilies(position);
-    return hasOther || isAuraElixiriaPosition(position);
+    return hasOther ||
+        isAuraElixiriaPosition(position) ||
+        isDemiGoddessPosition(position) ||
+        isDarkAngelPosition(position);
   }
 
   /// Format and capitalize user/deity name to Title Case

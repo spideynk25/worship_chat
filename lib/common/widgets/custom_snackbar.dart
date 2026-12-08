@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 
 enum SnackBarType {
@@ -57,7 +59,8 @@ class AppSnackBar {
     );
   }
 
-  /// Display a floating snackbar with modern design
+  /// Display a floating snackbar with modern design, merged seamlessly with
+  /// the active floating AI companion avatar whenever it is visible on screen.
   static void show(
     BuildContext context, {
     required String message,
@@ -73,7 +76,15 @@ class AppSnackBar {
   }) {
     if (messengerOverride == null && !context.mounted) return;
     final messenger = messengerOverride ?? ScaffoldMessenger.maybeOf(context);
-    if (messenger == null || !messenger.mounted) return;
+    if (messengerOverride == null && (messenger == null || !messenger.mounted)) {
+      // Even without a ScaffoldMessenger, allow routing into the floating AI
+      // avatar when visible!
+      if (!AiLiveTaskController.instance.floatingOverlayVisibleNotifier.value) {
+        return;
+      }
+    } else if (messenger != null && !messenger.mounted) {
+      return;
+    }
 
     final resolvedType = type ?? _inferType(message);
 
@@ -84,7 +95,50 @@ class AppSnackBar {
       HapticFeedback.lightImpact();
     }
 
-    messenger.hideCurrentSnackBar();
+    messenger?.hideCurrentSnackBar();
+
+    final aiCtrl = AiLiveTaskController.instance;
+    if (messengerOverride == null &&
+        aiCtrl.floatingOverlayVisibleNotifier.value &&
+        _isAiCompanionEnabled(context)) {
+      final colors = _getColorsForType(resolvedType);
+      final iconData = customIcon ?? _getIconForType(resolvedType);
+      final isAlertType =
+          resolvedType == SnackBarType.error ||
+          resolvedType == SnackBarType.warning;
+      final hasExplicitTitle = title != null && title.trim().isNotEmpty;
+      final mood = progressListenable != null
+          ? AiCompanionAvatarMood.working
+          : isAlertType
+              ? AiCompanionAvatarMood.concerned
+              : resolvedType == SnackBarType.success
+                  ? AiCompanionAvatarMood.excited
+                  : AiCompanionAvatarMood.idle;
+
+      aiCtrl.showFloatingToast(
+        AiFloatingToastState(
+          toastId: aiCtrl.nextToastId(),
+          message: message,
+          title: title,
+          accentColor: colors.accent,
+          badgeIcon: iconData,
+          mood: mood,
+          speakerLineBuilder: (profile) {
+            final voice = _aiSnackBarVoices[profile.id]!;
+            return hasExplicitTitle
+                ? '${voice.emoji} ${profile.shortName} says'
+                : '${voice.emoji} ${profile.shortName} says • ${voice.cueFor(resolvedType)}';
+          },
+          actionLabel: actionLabel,
+          onAction: onAction,
+          progressListenable: progressListenable,
+        ),
+        duration: duration,
+      );
+      return;
+    }
+
+    if (messenger == null || !messenger.mounted) return;
 
     messenger.showSnackBar(
       create(
@@ -100,6 +154,16 @@ class AppSnackBar {
         progressListenable: progressListenable,
       ),
     );
+  }
+
+  static bool _isAiCompanionEnabled(BuildContext context) {
+    try {
+      return ProviderScope.containerOf(context, listen: false)
+          .read(aiAssistantSettingsProvider)
+          .enabled;
+    } catch (_) {
+      return aiCompanionEnabledNotifier.value;
+    }
   }
 
   /// Convenience helper for live progression rendered inside the AI chat bubble.
@@ -484,7 +548,7 @@ class _SnackBarContentState extends State<_SnackBarContent> {
         : task != null && !task.isCompleted
             ? (task.kind == AiLiveTaskKind.wish
                 ? AiCompanionAvatarMood.wishing
-                : AiCompanionAvatarMood.thinking)
+                : AiCompanionAvatarMood.working)
             : (task?.isCompleted == true || widget.type == SnackBarType.success)
                 ? AiCompanionAvatarMood.excited
                 : AiCompanionAvatarMood.idle;
