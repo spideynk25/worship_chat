@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
@@ -100,6 +101,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                           celebrant.title,
                           connectedGroupName: celebrant.connectedGroupName,
                           connectedGroupId: celebrant.connectedGroupId,
+                          description: celebrant.description,
                         );
 
                         return ListTile(
@@ -152,6 +154,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
       celebrant.title,
       connectedGroupName: celebrant.connectedGroupName,
       connectedGroupId: celebrant.connectedGroupId,
+      description: celebrant.description,
     );
     final pic = resolveCelebrantPic(celebrant);
     final imageProvider = getImageProvider(pic);
@@ -254,8 +257,10 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                   ),
                 ),
 
-                // Action 2: Open Royal Sanctum & Chat (if linked group exists)
-                if (celebrant.connectedGroupId != null &&
+                // Action 2: Open Royal Sanctum & Chat (if linked group exists and chat is enabled)
+                if (!AppCapabilities.current.isDesktop &&
+                    AppCapabilities.current.chatEnabled &&
+                    celebrant.connectedGroupId != null &&
                     celebrant.connectedGroupId!.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   SizedBox(
@@ -328,6 +333,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
       celebrant.title,
       connectedGroupName: celebrant.connectedGroupName,
       connectedGroupId: celebrant.connectedGroupId,
+      description: celebrant.description,
     );
 
     List<GroupGalleryImage> galleryImages = [];
@@ -386,6 +392,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
     final resolvedName = TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
       connectedGroupName: celebrant.connectedGroupName,
       connectedGroupId: celebrant.connectedGroupId,
+      description: celebrant.description,
     );
     Navigator.push(
       context,
@@ -396,6 +403,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
                 celebrant.title,
                 connectedGroupName: celebrant.connectedGroupName,
                 connectedGroupId: celebrant.connectedGroupId,
+                description: celebrant.description,
               ),
           groupId: celebrant.connectedGroupId!,
           fcmToken: const [],
@@ -504,6 +512,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
       celebrant.title,
       connectedGroupName: celebrant.connectedGroupName,
       connectedGroupId: celebrant.connectedGroupId,
+      description: celebrant.description,
     );
 
     return InkWell(
@@ -611,6 +620,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
           celebrant.title,
           connectedGroupName: celebrant.connectedGroupName,
           connectedGroupId: celebrant.connectedGroupId,
+          description: celebrant.description,
         );
 
         return InkWell(
@@ -734,6 +744,7 @@ class _AnimatedBirthdayDeityAvatarState
       widget.celebrant.title,
       connectedGroupName: widget.celebrant.connectedGroupName,
       connectedGroupId: widget.celebrant.connectedGroupId,
+      description: widget.celebrant.description,
     );
 
     final avatarDiameter = widget.radius * 2;

@@ -11,6 +11,7 @@ import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
+import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
@@ -66,6 +67,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
 
   // Birthday connection state
   late TextEditingController birthdayTitleController;
+  String? _lastAutoBirthdayTitle;
   DateTime? birthdayDate;
   bool isRecurringBirthday = true;
   Event? originalConnectedEvent;
@@ -77,6 +79,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
   File? image;
   String? selectedImageUrl;
   bool imageChanged = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -117,12 +120,89 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
     }
     selectedPosition = rawPosition.isEmpty ? 'None' : rawPosition;
 
-    birthdayTitleController = TextEditingController();
+    _lastAutoBirthdayTitle = _currentDefaultBirthdayTitle();
+    birthdayTitleController = TextEditingController(text: _lastAutoBirthdayTitle);
     _loadConnectedBirthday();
 
     if (_requiresPriority) {
       _fetchTakenPriorities();
     }
+  }
+
+  String _currentDisplayName() {
+    final name = nameController.text.trim();
+    final livingPlace = livingPlaceController.text.trim();
+    final fullGroupName = GroupTemplateHelper.getNameWithPosition(
+      name: name,
+      position: selectedPosition,
+      family: selectedFamily,
+      isSubGroup: widget.group.isSubGroup,
+      parentGroupName: widget.group.parentGroupName,
+      subGroupType: widget.group.subGroupType,
+    );
+    if (livingPlace.isNotEmpty) return livingPlace;
+    if (fullGroupName.isNotEmpty) return fullGroupName;
+    if (name.isNotEmpty) return name;
+    return widget.group.effectiveLivingPlace;
+  }
+
+  String _currentDefaultBirthdayTitle() {
+    return GroupTemplateHelper.buildDefaultBirthdayTitle(
+      name: nameController.text.trim(),
+      position: selectedPosition,
+      family: selectedFamily,
+      livingPlace: livingPlaceController.text.trim(),
+      fallbackQueendom: selectedQueendom != 'None' ? selectedQueendom : null,
+      isSubGroup: widget.group.isSubGroup,
+      parentGroupName: widget.group.parentGroupName,
+      subGroupType: widget.group.subGroupType,
+    );
+  }
+
+  void _syncBirthdayTitleIfAuto() {
+    final current = birthdayTitleController.text.trim();
+    final queenKey = TodayBirthdaysSlideshowWidget.genericQueenTitleKey(current);
+    final isStaleQueenPlaceholder = queenKey != null &&
+        !TodayBirthdaysSlideshowWidget.isQueenSelfIdentity(
+          _currentDisplayName(),
+          queenKey,
+        );
+    if (current.isEmpty ||
+        current == _lastAutoBirthdayTitle ||
+        isStaleQueenPlaceholder) {
+      final nextTitle = _currentDefaultBirthdayTitle();
+      _lastAutoBirthdayTitle = nextTitle;
+      birthdayTitleController.text = nextTitle;
+    }
+  }
+
+  void _initDraftBirthdayEvent() {
+    final defaultTitle = _currentDefaultBirthdayTitle();
+    final displayName = _currentDisplayName();
+    final updatedPic =
+        (selectedImageUrl != null && selectedImageUrl!.trim().isNotEmpty)
+            ? selectedImageUrl!
+            : widget.group.groupPic;
+
+    isBirthdayDisconnected = false;
+    isNewBirthday = true;
+    birthdayDate = DateTime.now();
+    _lastAutoBirthdayTitle = defaultTitle;
+    birthdayTitleController.text = defaultTitle;
+    selectedBirthdayEvent = Event(
+      id: '',
+      title: defaultTitle,
+      description: displayName.isNotEmpty ? 'Celebration for $displayName' : '',
+      date: birthdayDate!,
+      time: const TimeOfDay(hour: 0, minute: 0),
+      createdBy: 'Admin',
+      userId: '',
+      isRecurring: true,
+      connectedGroupId: widget.group.groupId,
+      connectedGroupName: displayName,
+      connectedGroupPic: updatedPic,
+      connectedQueendom: selectedQueendom,
+    );
   }
 
   void _onCategoryOrQueendomChanged() {
@@ -134,6 +214,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
     } else {
       _takenPriorities = [];
     }
+    _syncBirthdayTitleIfAuto();
   }
 
   Future<void> _fetchTakenPriorities() async {
@@ -174,6 +255,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
     if (result.wish.isNotEmpty) {
       wishController.text = result.wish;
     }
+    _syncBirthdayTitleIfAuto();
     setState(() {});
   }
 
@@ -201,18 +283,32 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
           originalConnectedEvent = foundEvent;
           selectedBirthdayEvent = foundEvent;
           if (foundEvent != null) {
-            birthdayTitleController.text = foundEvent.title;
+            final formatted =
+                TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(
+              foundEvent.copyWith(
+                connectedGroupName:
+                    foundEvent.connectedGroupName?.trim().isNotEmpty == true
+                        ? foundEvent.connectedGroupName
+                        : _currentDisplayName(),
+              ),
+            );
+            final queenKey =
+                TodayBirthdaysSlideshowWidget.genericQueenTitleKey(formatted);
+            final resolvedTitle = (queenKey != null &&
+                    !TodayBirthdaysSlideshowWidget.isQueenSelfIdentity(
+                      _currentDisplayName(),
+                      queenKey,
+                    ))
+                ? _currentDefaultBirthdayTitle()
+                : formatted;
+            _lastAutoBirthdayTitle = resolvedTitle;
+            birthdayTitleController.text = resolvedTitle;
             birthdayDate = foundEvent.date;
             isRecurringBirthday = foundEvent.isRecurring;
           } else {
-            final defaultName = widget.group.nameWithPosition.isNotEmpty
-                ? widget.group.nameWithPosition
-                : widget.group.name;
-            birthdayTitleController.text = selectedQueendom == 'Queen Pooja'
-                ? "Queen Pooja's Birthday"
-                : selectedQueendom == 'Queen Rashmika'
-                    ? "Queen Rashmika's Birthday"
-                    : "$defaultName Birthday";
+            final defaultTitle = _currentDefaultBirthdayTitle();
+            _lastAutoBirthdayTitle = defaultTitle;
+            birthdayTitleController.text = defaultTitle;
           }
           isLoadingBirthday = false;
         });
@@ -259,11 +355,11 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
   }
 
   void updateGroup() async {
+    if (_isSaving) return;
     final name = nameController.text.trim();
     final livingPlace = livingPlaceController.text.trim();
     final wish = wishController.text.trim();
     final groupController = ref.read(groupControllerProvider);
-    final eventRepository = ref.read(eventRepositoryProvider);
     final eventController = ref.read(eventControllerProvider.notifier);
 
     if (name.isEmpty) {
@@ -276,7 +372,6 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
       return;
     }
 
-    int? priority;
     if (_requiresPriority) {
       final pVal = int.tryParse(priorityController.text.trim());
       if (pVal == null || pVal <= 0) {
@@ -286,117 +381,147 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
         );
         return;
       }
-
-      // Check taken priorities excluding this group
-      final taken = await groupController.getTakenPriorities(
-        queendom: selectedQueendom,
-        position: selectedPosition,
-        excludeGroupId: widget.group.groupId,
-      );
-      if (!mounted) return;
-      if (taken.contains(pVal)) {
-        AppSnackBar.warning(
-          context,
-          'Priority $pVal is already taken for $selectedPosition in $selectedQueendom. Taken: ${taken.join(', ')}',
-        );
-        return;
-      }
-      priority = pVal;
     }
 
-    await groupController.updateGroup(
-      context,
-      widget.group.groupId,
-      name,
-      wish.isEmpty ? null : wish,
-      selectedQueendom,
-      selectedFamily,
-      selectedPosition,
-      imageChanged ? image : null,
-      widget.type,
-      groupProfilePicUrl: imageChanged ? selectedImageUrl : null,
-      livingPlace: livingPlace.isNotEmpty ? livingPlace : null,
-      priority: priority,
-      parentGroupId: widget.group.parentGroupId,
-      parentGroupName: widget.group.parentGroupName,
-      isSubGroup: widget.group.isSubGroup,
-      subGroupType: widget.group.subGroupType,
-    );
-
-    // Persist Birthday / Event changes
+    if (mounted) setState(() => _isSaving = true);
     try {
-      if (isBirthdayDisconnected) {
-        if (originalConnectedEvent != null) {
-          final cleared = originalConnectedEvent!.copyWith(
-            clearConnectedGroup: true,
-          );
-          await eventRepository.updateEvent(cleared);
-          log('✅ Birthday disconnected from group ${widget.group.groupId}');
-        }
-      } else if (selectedBirthdayEvent != null) {
-        final cleanTitle = birthdayTitleController.text.trim().isNotEmpty
-            ? birthdayTitleController.text.trim()
-            : selectedBirthdayEvent!.title;
-        final cleanDate = birthdayDate ?? selectedBirthdayEvent!.date;
-
-        final queendomVal = selectedQueendom != 'None' ? selectedQueendom : null;
-        final fullGroupName = GroupTemplateHelper.getNameWithPosition(
-          name: name,
+      int? priority;
+      if (_requiresPriority) {
+        final pVal = int.parse(priorityController.text.trim());
+        // Check taken priorities excluding this group
+        final taken = await groupController.getTakenPriorities(
+          queendom: selectedQueendom,
           position: selectedPosition,
-          family: selectedFamily,
-          isSubGroup: widget.group.isSubGroup,
-          parentGroupName: widget.group.parentGroupName,
-          subGroupType: widget.group.subGroupType,
+          excludeGroupId: widget.group.groupId,
         );
-        final displayName = livingPlace.isNotEmpty
-            ? livingPlace
-            : (fullGroupName.isNotEmpty ? fullGroupName : name);
-
-        if (selectedBirthdayEvent!.id.isNotEmpty) {
-          // Existing event updated/connected
-          final updated = selectedBirthdayEvent!.copyWith(
-            title: cleanTitle,
-            date: cleanDate,
-            isRecurring: isRecurringBirthday,
-            connectedGroupId: widget.group.groupId,
-            connectedGroupName: displayName,
-            connectedGroupPic: widget.group.groupPic,
-            connectedQueendom: queendomVal,
+        if (!mounted) return;
+        if (taken.contains(pVal)) {
+          AppSnackBar.warning(
+            context,
+            'Priority $pVal is already taken for $selectedPosition in $selectedQueendom. Taken: ${taken.join(', ')}',
           );
-          await eventRepository.updateEvent(updated);
+          return;
+        }
+        priority = pVal;
+      }
 
-          // If user swapped from another event, unlink the old one
-          if (originalConnectedEvent != null &&
-              originalConnectedEvent!.id != selectedBirthdayEvent!.id) {
+      await groupController.updateGroup(
+        context,
+        widget.group.groupId,
+        name,
+        wish.isEmpty ? null : wish,
+        selectedQueendom,
+        selectedFamily,
+        selectedPosition,
+        imageChanged ? image : null,
+        widget.type,
+        groupProfilePicUrl: imageChanged ? selectedImageUrl : null,
+        livingPlace: livingPlace.isNotEmpty ? livingPlace : null,
+        priority: priority,
+        parentGroupId: widget.group.parentGroupId,
+        parentGroupName: widget.group.parentGroupName,
+        isSubGroup: widget.group.isSubGroup,
+        subGroupType: widget.group.subGroupType,
+      );
+
+      // Persist Birthday / Event changes
+      try {
+        if (isBirthdayDisconnected) {
+          if (originalConnectedEvent != null) {
             final cleared = originalConnectedEvent!.copyWith(
               clearConnectedGroup: true,
             );
-            await eventRepository.updateEvent(cleared);
+            await eventController.updateEvent(cleared);
+            log('✅ Birthday disconnected from group ${widget.group.groupId}');
           }
-          log('✅ Connected birthday updated: $cleanTitle');
-        } else {
-          // Create a brand new event connected to this group
-          await eventController.createEvent(
-            title: cleanTitle,
-            description: 'Celebration for $displayName',
-            date: cleanDate,
-            time: const TimeOfDay(hour: 0, minute: 0),
-            isRecurring: isRecurringBirthday,
-            connectedGroupId: widget.group.groupId,
-            connectedGroupName: displayName,
-            connectedGroupPic: widget.group.groupPic,
-            connectedQueendom: queendomVal,
+        } else if (selectedBirthdayEvent != null) {
+          final queendomVal = selectedQueendom != 'None' ? selectedQueendom : null;
+          final fullGroupName = GroupTemplateHelper.getNameWithPosition(
+            name: name,
+            position: selectedPosition,
+            family: selectedFamily,
+            isSubGroup: widget.group.isSubGroup,
+            parentGroupName: widget.group.parentGroupName,
+            subGroupType: widget.group.subGroupType,
           );
-          log('✅ New connected birthday created: $cleanTitle');
-        }
-      }
-    } catch (e) {
-      log('❌ Error updating connected birthday: $e');
-    }
+          final displayName = livingPlace.isNotEmpty
+              ? livingPlace
+              : (fullGroupName.isNotEmpty ? fullGroupName : name);
+          final updatedPic =
+              (selectedImageUrl != null && selectedImageUrl!.trim().isNotEmpty)
+                  ? selectedImageUrl!
+                  : widget.group.groupPic;
 
-    if (mounted) {
-      Navigator.pop(context);
-      AppSnackBar.success(context, 'Group updated successfully');
+          var cleanTitle = birthdayTitleController.text.trim().isNotEmpty
+              ? birthdayTitleController.text.trim()
+              : selectedBirthdayEvent!.title;
+          final queenKey =
+              TodayBirthdaysSlideshowWidget.genericQueenTitleKey(cleanTitle);
+          if (queenKey != null &&
+              !TodayBirthdaysSlideshowWidget.isQueenSelfIdentity(
+                displayName,
+                queenKey,
+              )) {
+            cleanTitle = _currentDefaultBirthdayTitle();
+          }
+          final cleanDate = birthdayDate ?? selectedBirthdayEvent!.date;
+          final existingDesc = selectedBirthdayEvent!.description.trim();
+          final nextDescription = (existingDesc.isEmpty ||
+                  existingDesc.toLowerCase().startsWith('celebration for '))
+              ? 'Celebration for $displayName'
+              : existingDesc;
+
+          if (selectedBirthdayEvent!.id.isNotEmpty) {
+            // Existing event updated/connected
+            final updated = selectedBirthdayEvent!.copyWith(
+              title: cleanTitle,
+              description: nextDescription,
+              date: cleanDate,
+              isRecurring: isRecurringBirthday,
+              connectedGroupId: widget.group.groupId,
+              connectedGroupName: displayName,
+              connectedGroupPic: updatedPic,
+              connectedQueendom: queendomVal,
+            );
+            await eventController.updateEvent(updated);
+
+            // If user swapped from another event, unlink the old one
+            if (originalConnectedEvent != null &&
+                originalConnectedEvent!.id != selectedBirthdayEvent!.id) {
+              final cleared = originalConnectedEvent!.copyWith(
+                clearConnectedGroup: true,
+              );
+              await eventController.updateEvent(cleared);
+            }
+            log('✅ Connected birthday updated: $cleanTitle');
+          } else {
+            // Create a brand new event connected to this group
+            await eventController.createEvent(
+              title: cleanTitle,
+              description: 'Celebration for $displayName',
+              date: cleanDate,
+              time: const TimeOfDay(hour: 0, minute: 0),
+              isRecurring: isRecurringBirthday,
+              connectedGroupId: widget.group.groupId,
+              connectedGroupName: displayName,
+              connectedGroupPic: updatedPic,
+              connectedQueendom: queendomVal,
+            );
+            log('✅ New connected birthday created: $cleanTitle');
+          }
+        }
+      } catch (e) {
+        log('❌ Error updating connected birthday: $e');
+      }
+
+      if (mounted) {
+        Navigator.pop(context);
+        AppSnackBar.success(context, 'Group updated successfully');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -417,11 +542,20 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
         title: const Text("Edit Group"),
         actions: [
           TextButton(
-            onPressed: updateGroup,
-            child: const Text(
-              'Save',
-              style: TextStyle(color: Colors.white, fontSize: 16),
-            ),
+            onPressed: _isSaving ? null : updateGroup,
+            child: _isSaving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    'Save',
+                    style: TextStyle(color: Colors.white, fontSize: 16),
+                  ),
           ),
         ],
       ),
@@ -430,7 +564,10 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
         maintainBottomViewPadding: true,
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-          child: Column(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 16),
@@ -473,6 +610,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             // 1. Deity / Member Name
             TextField(
               controller: nameController,
+              onChanged: (_) => _syncBirthdayTitleIfAuto(),
               decoration: const InputDecoration(
                 labelText: 'Mistress / Member Name',
                 border: OutlineInputBorder(),
@@ -605,6 +743,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                   onChanged: (value) {
                     setState(() {
                       selectedFamily = value;
+                      _syncBirthdayTitleIfAuto();
                     });
                   },
                 ),
@@ -639,6 +778,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: livingPlaceController,
+                onChanged: (_) => _syncBirthdayTitleIfAuto(),
                 decoration: InputDecoration(
                   labelText: 'Living Place',
                   border: const OutlineInputBorder(),
@@ -675,6 +815,8 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             ],
           ],
         ),
+            ),
+          ),
       ),
       ),
     );
@@ -795,7 +937,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
               controller: birthdayTitleController,
               decoration: InputDecoration(
                 labelText: 'Birthday Title',
-                hintText: 'e.g. Queen Pooja Birthday',
+                hintText: 'e.g. ${_currentDefaultBirthdayTitle()}',
                 border: const OutlineInputBorder(),
                 prefixIcon: Icon(Icons.celebration, color: accentColor),
                 contentPadding:
@@ -874,23 +1016,26 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
             const SizedBox(height: 8),
 
             // Recurring Switch
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Annual Celebration (Recurring yearly)',
-                style: TextStyle(fontSize: 13, color: Colors.white),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Annual Celebration (Recurring yearly)',
+                  style: TextStyle(fontSize: 13, color: Colors.white),
+                ),
+                subtitle: const Text(
+                  'Triggers annual birthday wishes and notification banners',
+                  style: TextStyle(fontSize: 11, color: Colors.white54),
+                ),
+                value: isRecurringBirthday,
+                activeThumbColor: accentColor,
+                onChanged: (val) {
+                  setState(() {
+                    isRecurringBirthday = val;
+                  });
+                },
               ),
-              subtitle: const Text(
-                'Triggers annual birthday wishes and notification banners',
-                style: TextStyle(fontSize: 11, color: Colors.white54),
-              ),
-              value: isRecurringBirthday,
-              activeThumbColor: accentColor,
-              onChanged: (val) {
-                setState(() {
-                  isRecurringBirthday = val;
-                });
-              },
             ),
             const SizedBox(height: 10),
 
@@ -924,31 +1069,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                       ),
                     ),
                     onPressed: () {
-                      setState(() {
-                        isBirthdayDisconnected = false;
-                        isNewBirthday = true;
-                        birthdayDate = DateTime.now();
-                        birthdayTitleController.text = isPooja
-                            ? "Queen Pooja's Birthday"
-                            : "Queen Rashmika's Birthday";
-                        selectedBirthdayEvent = Event(
-                          id: '',
-                          title: birthdayTitleController.text,
-                          description: '',
-                          date: birthdayDate!,
-                          time: const TimeOfDay(hour: 0, minute: 0),
-                          createdBy: 'Admin',
-                          userId: '',
-                          isRecurring: true,
-                          connectedGroupId: widget.group.groupId,
-                          connectedGroupName:
-                              widget.group.nameWithPosition.isNotEmpty
-                                  ? widget.group.nameWithPosition
-                                  : widget.group.name,
-                          connectedGroupPic: widget.group.groupPic,
-                          connectedQueendom: selectedQueendom,
-                        );
-                      });
+                      setState(_initDraftBirthdayEvent);
                     },
                   ),
                 ),
@@ -1034,31 +1155,7 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                         ),
                         onPressed: () {
                           Navigator.pop(ctx);
-                          setState(() {
-                            isBirthdayDisconnected = false;
-                            isNewBirthday = true;
-                            birthdayDate = DateTime.now();
-                            birthdayTitleController.text = isPooja
-                                ? "Queen Pooja's Birthday"
-                                : "Queen Rashmika's Birthday";
-                            selectedBirthdayEvent = Event(
-                              id: '',
-                              title: birthdayTitleController.text,
-                              description: '',
-                              date: birthdayDate!,
-                              time: const TimeOfDay(hour: 0, minute: 0),
-                              createdBy: 'Admin',
-                              userId: '',
-                              isRecurring: true,
-                              connectedGroupId: widget.group.groupId,
-                              connectedGroupName:
-                                  widget.group.nameWithPosition.isNotEmpty
-                                      ? widget.group.nameWithPosition
-                                      : widget.group.name,
-                              connectedGroupPic: widget.group.groupPic,
-                              connectedQueendom: selectedQueendom,
-                            );
-                          });
+                          setState(_initDraftBirthdayEvent);
                         },
                         child: const Text('Create New Birthday'),
                       ),
@@ -1117,7 +1214,8 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                                 Icon(Icons.cake, color: accentColor, size: 20),
                           ),
                           title: Text(
-                            ev.title,
+                            TodayBirthdaysSlideshowWidget
+                                .formatBirthdayEventTitle(ev),
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: isSelected
@@ -1141,7 +1239,20 @@ class _EditGroupScreenState extends ConsumerState<EditGroupScreen> {
                               isBirthdayDisconnected = false;
                               isNewBirthday = false;
                               selectedBirthdayEvent = ev;
-                              birthdayTitleController.text = ev.title;
+                              final formatted = TodayBirthdaysSlideshowWidget
+                                  .formatBirthdayEventTitle(ev);
+                              final queenKey = TodayBirthdaysSlideshowWidget
+                                  .genericQueenTitleKey(formatted);
+                              final resolved = (queenKey != null &&
+                                      !TodayBirthdaysSlideshowWidget
+                                          .isQueenSelfIdentity(
+                                        _currentDisplayName(),
+                                        queenKey,
+                                      ))
+                                  ? _currentDefaultBirthdayTitle()
+                                  : formatted;
+                              _lastAutoBirthdayTitle = resolved;
+                              birthdayTitleController.text = resolved;
                               birthdayDate = ev.date;
                               isRecurringBirthday = ev.isRecurring;
                             });

@@ -1,8 +1,10 @@
 // ============================================
 // File: lib/controllers/event_controller.dart
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
+import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/models/event.dart';
 // import 'package:your_app/models/event.dart';
 // import 'package:your_app/repositories/event_repository.dart';
@@ -35,11 +37,20 @@ class EventState {
 // Event Controller
 class EventController extends Notifier<EventState> {
   late final EventRepository _repository;
+  final Set<String> _repairedEventIds = {};
 
   @override
   EventState build() {
     _repository = ref.watch(eventRepositoryProvider);
     return EventState(events: {}, isLoading: false);
+  }
+
+  Future<void> _persistRepairedEvents(List<Event> events) async {
+    for (final event in events) {
+      try {
+        await _repository.updateEvent(event);
+      } catch (_) {}
+    }
   }
 
   // Load events from repository
@@ -48,12 +59,33 @@ class EventController extends Notifier<EventState> {
 
     try {
       final events = await _repository.fetchEvents();
-      final eventsMap = _groupEventsByDate(events);
+      final toPersist = <Event>[];
+      final normalizedEvents = events.map((event) {
+        if (TodayBirthdaysSlideshowWidget.isGenericQueenPlaceholderForOtherGroup(
+          event,
+        )) {
+          final repairedTitle =
+              TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event);
+          if (repairedTitle.isNotEmpty && repairedTitle != event.title) {
+            final repaired = event.copyWith(title: repairedTitle);
+            if (repaired.id.isNotEmpty && _repairedEventIds.add(repaired.id)) {
+              toPersist.add(repaired);
+            }
+            return repaired;
+          }
+        }
+        return event;
+      }).toList();
+      final eventsMap = _groupEventsByDate(normalizedEvents);
 
       state = EventState(
         events: eventsMap,
         isLoading: false,
       );
+
+      if (toPersist.isNotEmpty) {
+        unawaited(_persistRepairedEvents(toPersist));
+      }
     } catch (e) {
       state = state.copyWith(
         isLoading: false,

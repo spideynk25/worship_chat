@@ -14,6 +14,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
@@ -25,6 +26,7 @@ import 'package:worship_chat/features/group/controller/group_gallery_controller.
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
 import 'package:worship_chat/features/group/utils/multi_gallery_shuffler_helper.dart';
+import 'package:worship_chat/features/group/widgets/gallery_navigation_controls.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
 import 'package:worship_chat/models/group.dart';
@@ -208,6 +210,7 @@ class _RecentGalleryPhotosScreenState
           groupId: group.groupId,
           groupName: group.nameWithPosition,
           accentColor: accent,
+          initialGroup: group,
         ),
       ),
     );
@@ -743,6 +746,7 @@ class _RecentPhotoViewerScreenState
           groupId: img.groupId,
           groupName: group?.nameWithPosition ?? 'Group Gallery',
           accentColor: accent,
+          initialGroup: group,
         ),
       ),
     );
@@ -766,7 +770,68 @@ class _RecentPhotoViewerScreenState
         entry.key: entry.value.nameWithPosition,
     };
 
-    return Scaffold(
+    return DesktopMediaViewerShortcuts(
+      onPrevious: _index > 0
+          ? () => _pageCtrl.previousPage(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+              )
+          : null,
+      onNext: _index < widget.images.length - 1
+          ? () => _pageCtrl.nextPage(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+              )
+          : null,
+      onToggleFullscreen: () => setState(() => _overlayOn = !_overlayOn),
+      onBookmark: _toggleBookmark,
+      onSlideshow: photoOnlyImages.isEmpty
+          ? null
+          : () {
+              final startIdx = photoOnlyImages.indexWhere(
+                (e) => e.imageId == img.imageId,
+              );
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SlideshowScreen(
+                    images: photoOnlyImages,
+                    initialIndex: startIdx >= 0 ? startIdx : 0,
+                    accentColor: accent,
+                    groupName: 'Recent Gallery (${photoOnlyImages.length})',
+                    mode: MultiGalleryMode.alternate,
+                    groupNamesMap: groupNamesMap,
+                  ),
+                ),
+              );
+            },
+      onGoogleLens: img.isVideo
+          ? null
+          : () => GoogleLensService.search(
+                context: context,
+                imageUrl: img.imageUrl,
+              ),
+      onWallpaper: img.isVideo
+          ? null
+          : () => WallpaperAndWidgetSheet.show(
+                context,
+                photoId: 'gal_${img.imageId}',
+                imageUrl: img.imageUrl,
+                title: (img.caption?.trim().isNotEmpty ?? false)
+                    ? img.caption!.trim()
+                    : _currentGroupName,
+                subtitle: 'Recent Gallery',
+              ),
+      onEscape: () => Navigator.pop(context),
+      accentColor: accent,
+      helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+        isApple: isAppleDesktopPlatform(),
+        hasSlideshow: photoOnlyImages.isNotEmpty,
+        hasLens: !img.isVideo,
+        hasWallpaper: !img.isVideo,
+        hasDelete: false,
+      ),
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
@@ -830,6 +895,12 @@ class _RecentPhotoViewerScreenState
             loadingBuilder: (context, event) => Center(
               child: CircularProgressIndicator(color: accent),
             ),
+          ),
+
+          GalleryNavigationControls(
+            controller: _pageCtrl,
+            currentIndex: _index,
+            imageCount: widget.images.length,
           ),
 
           IgnorePointer(
@@ -1185,6 +1256,7 @@ class _RecentPhotoViewerScreenState
             ),
           ),
         ],
+      ),
       ),
     );
   }

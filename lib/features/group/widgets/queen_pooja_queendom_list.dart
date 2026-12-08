@@ -150,6 +150,7 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
   }
 
   int _getUnseenCountForCategory(List<GroupModel> groups, String position) {
+    if (AppCapabilities.current.isDesktop) return 0;
     final currentUserId = safeCurrentUserId();
     if (currentUserId == null) return 0;
     return groups
@@ -228,81 +229,83 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
               ],
             ),
           ),
-          const SizedBox(width: 6),
-          // Royal Category Wish Button
-          ValueListenableBuilder<bool>(
-            valueListenable: _isWishingCategory,
-            builder: (context, isWishing, _) {
-              return Tooltip(
-                message: 'Wish all ${selectedCategory.title}',
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    splashColor: Colors.white.withValues(alpha: 0.25),
-                    onTap: isWishing || filteredGroups.isEmpty
-                        ? null
-                        : () => confirmAndWishCategoryGroups(
-                              context: context,
-                              ref: ref,
-                              categoryTitle: selectedCategory.title,
-                              accentColor: selectedCategory.color,
-                              queendomType: 'queenPooja',
-                              groupsToWish: filteredGroups,
-                              isWishingNotifier: _isWishingCategory,
-                              isMounted: () => mounted,
-                              onComplete: () {
-                                if (mounted && _pendingGroups != null) {
-                                  setState(() {
-                                    _groups = _pendingGroups;
-                                    _pendingGroups = null;
-                                  });
-                                }
-                              },
-                            ),
-                    child: Container(
-                      padding: const EdgeInsets.all(9),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.white.withValues(alpha: 0.25),
-                            Colors.white.withValues(alpha: 0.1),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.4),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: isWishing
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+          if (!AppCapabilities.current.isDesktop) ...[
+            const SizedBox(width: 6),
+            // Royal Category Wish Button
+            ValueListenableBuilder<bool>(
+              valueListenable: _isWishingCategory,
+              builder: (context, isWishing, _) {
+                return Tooltip(
+                  message: 'Wish all ${selectedCategory.title}',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      splashColor: Colors.white.withValues(alpha: 0.25),
+                      onTap: isWishing || filteredGroups.isEmpty
+                          ? null
+                          : () => confirmAndWishCategoryGroups(
+                                context: context,
+                                ref: ref,
+                                categoryTitle: selectedCategory.title,
+                                accentColor: selectedCategory.color,
+                                queendomType: 'queenPooja',
+                                groupsToWish: filteredGroups,
+                                isWishingNotifier: _isWishingCategory,
+                                isMounted: () => mounted,
+                                onComplete: () {
+                                  if (mounted && _pendingGroups != null) {
+                                    setState(() {
+                                      _groups = _pendingGroups;
+                                      _pendingGroups = null;
+                                    });
+                                  }
+                                },
                               ),
-                            )
-                          : const Text(
-                              "🙇🏻‍♂️",
-                              style: TextStyle(fontSize: 16),
+                      child: Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.white.withValues(alpha: 0.25),
+                              Colors.white.withValues(alpha: 0.1),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.4),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
                             ),
+                          ],
+                        ),
+                        child: isWishing
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                "🙇🏻‍♂️",
+                                style: TextStyle(fontSize: 16),
+                              ),
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
+          ],
           const SizedBox(width: 8),
           // Royal Search Trigger Icon Button
           Material(
@@ -497,8 +500,10 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
                             itemCount: filteredGroups.length,
                             itemBuilder: (context, index) {
                               final group = filteredGroups[index];
-                              final hasUnseen = currentUserId != null &&
-                                  group.hasUnseenForUser(currentUserId);
+                              final hasUnseen =
+                                  !AppCapabilities.current.isDesktop &&
+                                      currentUserId != null &&
+                                      group.hasUnseenForUser(currentUserId);
                               final subGroups = groups
                                   .where((g) => g.parentGroupId == group.groupId)
                                   .toList();
@@ -734,7 +739,8 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
         });
 
       final cardContent = _buildCardContent(color, sortedSubGroups);
-      final hasActiveAnim = widget.hasUnseen && _opacityAnimation != null;
+      final showUnseen = !AppCapabilities.current.isDesktop && widget.hasUnseen;
+      final hasActiveAnim = showUnseen && _opacityAnimation != null;
 
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -822,24 +828,48 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // ── Top Row: Deity (Tappable to open deity chat) ───────────────
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () {
-              if (!AppCapabilities.current.chatEnabled) {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => GroupGalleryScreen(
-                      groupId: widget.group.groupId,
-                      groupName: widget.group.nameWithPosition,
-                      accentColor: color,
+        // ── Top Row: Deity (Tappable to open deity gallery/chat) ────────────
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapDown: !AppCapabilities.current.chatEnabled
+              ? (details) => showDesktopGroupContextMenu(
+                    context,
+                    globalPosition: details.globalPosition,
+                    group: widget.group,
+                    accentColor: color,
+                    onOpenGallery: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => GroupGalleryScreen(
+                            groupId: widget.group.groupId,
+                            groupName: widget.group.nameWithPosition,
+                            accentColor: color,
+                            initialGroup: widget.group,
+                          ),
+                        ),
+                      );
+                    },
+                  )
+              : null,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                if (!AppCapabilities.current.chatEnabled) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => GroupGalleryScreen(
+                        groupId: widget.group.groupId,
+                        groupName: widget.group.nameWithPosition,
+                        accentColor: color,
+                        initialGroup: widget.group,
+                      ),
                     ),
-                  ),
-                );
-              } else {
+                  );
+                } else {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -871,7 +901,8 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                     fallbackText: widget.group.effectiveLivingPlace,
                     accentColor: color,
                     size: 14.0,
-                    overlayWidget: widget.hasUnseen
+                    overlayWidget: (!AppCapabilities.current.isDesktop &&
+                            widget.hasUnseen)
                         ? Container(
                             width: 9,
                             height: 9,
@@ -884,7 +915,7 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                           )
                         : null,
                   ) ??
-                      (widget.hasUnseen
+                      ((!AppCapabilities.current.isDesktop && widget.hasUnseen)
                           ? Container(
                               width: 12,
                               height: 12,
@@ -928,7 +959,8 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                         fallbackFamily: 'Main',
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: widget.hasUnseen
+                          fontWeight: (!AppCapabilities.current.isDesktop &&
+                                  widget.hasUnseen)
                               ? FontWeight.bold
                               : FontWeight.w600,
                           color: Colors.white,
@@ -1133,11 +1165,16 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                if (!AppCapabilities.current.chatEnabled) ...[
+                  const SizedBox(width: 4),
+                  DesktopEditGroupButton(group: widget.group, color: color),
+                ],
+                const SizedBox(width: 4),
                 Icon(Icons.arrow_forward_ios, size: 14, color: color.withValues(alpha: 0.5)),
               ],
             ),
           ),
+        ),
         ),
 
         // ── Bottom Tray: Horizontal Sub-groups ───────────────────────────
@@ -1182,50 +1219,65 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
     final isFuckToy = subGroup.isFuckToySubGroup;
     final badgeColor = isFuckToy ? const Color(0xFFE040FB) : deityColor;
     final currentUserId = safeCurrentUserId();
-    final hasUnseen =
-        currentUserId != null && subGroup.hasUnseenForUser(currentUserId);
+    final hasUnseen = !AppCapabilities.current.isDesktop &&
+        currentUserId != null &&
+        subGroup.hasUnseenForUser(currentUserId);
     final typeLabel = isFuckToy ? 'Fuck Toy' : 'Wife';
+
+    void openSubGroup() {
+      if (!AppCapabilities.current.chatEnabled) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => GroupGalleryScreen(
+              groupId: subGroup.groupId,
+              groupName: subGroup.nameWithPosition,
+              accentColor: badgeColor,
+              initialGroup: subGroup,
+            ),
+          ),
+        );
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => GroupChatScreen(
+              color: badgeColor,
+              groupPic: subGroup.groupPic,
+              chatBackgroundUrl: subGroup.chatBackgroundUrl,
+              name: subGroup.nameWithPosition,
+              groupId: subGroup.groupId,
+              fcmToken: List<String>.from(subGroup.fcmTokens),
+              membersUid: List<String>.from(subGroup.membersUid),
+              wish: subGroup.wish,
+              queendom: subGroup.queendom,
+              type: chatType,
+            ),
+          ),
+        );
+      }
+    }
 
     return Container(
       margin: const EdgeInsets.only(right: 10),
       width: 64,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            if (!AppCapabilities.current.chatEnabled) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => GroupGalleryScreen(
-                    groupId: subGroup.groupId,
-                    groupName: subGroup.nameWithPosition,
-                    accentColor: badgeColor,
-                  ),
-                ),
-              );
-            } else {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => GroupChatScreen(
-                    color: badgeColor,
-                    groupPic: subGroup.groupPic,
-                    chatBackgroundUrl: subGroup.chatBackgroundUrl,
-                    name: subGroup.nameWithPosition,
-                    groupId: subGroup.groupId,
-                    fcmToken: List<String>.from(subGroup.fcmTokens),
-                    membersUid: List<String>.from(subGroup.membersUid),
-                    wish: subGroup.wish,
-                    queendom: subGroup.queendom,
-                    type: chatType,
-                  ),
-                ),
-              );
-            }
-          },
-          child: Column(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapDown: !AppCapabilities.current.chatEnabled
+            ? (details) => showDesktopGroupContextMenu(
+                  context,
+                  globalPosition: details.globalPosition,
+                  group: subGroup,
+                  accentColor: badgeColor,
+                  onOpenGallery: openSubGroup,
+                )
+            : null,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: openSubGroup,
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Stack(
@@ -1333,6 +1385,7 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
             ],
           ),
         ),
+      ),
       ),
     );
   }

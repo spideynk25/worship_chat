@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/chat_unavailable_screen.dart';
 import 'package:worship_chat/common/widgets/error_screen.dart';
 import 'package:worship_chat/features/auth/screens/forget_password_screen.dart';
@@ -32,8 +33,6 @@ Route<dynamic> generateRoute(RouteSettings settings) {
     AllUserScreen.routeName,
     OneToOneChatScreen.routeName,
     CreateGroupScreen.routeName,
-    ConfirmStatusScreen.routeName,
-    ViewStatusesScreen.routeName,
   };
   if (!AppCapabilities.current.chatEnabled && phoneOnlyRoutes.contains(settings.name)) {
     return page((_) => const ChatUnavailableScreen());
@@ -131,6 +130,9 @@ Route<dynamic> generateRoute(RouteSettings settings) {
       );
 
     case AiAssistantScreen.routeName:
+      if (!AiLiveTaskController.instance.isAiAccessAllowed) {
+        return page((context) => const LoginScreen());
+      }
       return page((context) => const AiAssistantScreen());
 
     default:

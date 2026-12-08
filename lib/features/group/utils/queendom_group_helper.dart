@@ -4,15 +4,158 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
+import 'package:worship_chat/features/group/screens/edit_group_screen.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
+import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/models/group.dart';
+
+/// Returns the normalized queendom category key expected by `EditGroupScreen`
+/// and `GroupRepository.updateGroup`.
+String queendomTypeForGroup(GroupModel group) {
+  if (group.queendom == 'Queen Pooja') return 'queenPooja';
+  if (group.queendom == 'Queen Rashmika') return 'queenRashmika';
+  return 'others';
+}
+
+/// Resolves the theme accent color for [group].
+Color queendomAccentColorForGroup(
+  GroupModel group, {
+  Color fallback = tabColor,
+}) {
+  if (group.queendom == 'Queen Pooja') return const Color(0xFFFFD700);
+  if (group.queendom == 'Queen Rashmika') return const Color(0xFFFF4081);
+  return fallback;
+}
+
+/// Opens [EditGroupScreen] for [group].
+Future<void> openEditGroupScreen(
+  BuildContext context, {
+  required GroupModel group,
+}) {
+  return Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => EditGroupScreen(
+        group: group,
+        type: queendomTypeForGroup(group),
+      ),
+    ),
+  );
+}
+
+/// Compact edit button shown on desktop Queendom group cards.
+class DesktopEditGroupButton extends StatelessWidget {
+  final GroupModel group;
+  final Color color;
+
+  const DesktopEditGroupButton({
+    super.key,
+    required this.group,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Edit Group',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => openEditGroupScreen(context, group: group),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Icon(
+              Icons.edit_outlined,
+              size: 17,
+              color: color.withValues(alpha: 0.85),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop secondary-click context menu offering gallery & edit actions.
+Future<void> showDesktopGroupContextMenu(
+  BuildContext context, {
+  required Offset globalPosition,
+  required GroupModel group,
+  required Color accentColor,
+  required VoidCallback onOpenGallery,
+}) async {
+  final overlay = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+  if (overlay == null) return;
+
+  final action = await showMenu<String>(
+    context: context,
+    color: const Color(0xFF1E1B2E),
+    elevation: 10,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: accentColor.withValues(alpha: 0.35), width: 1),
+    ),
+    position: RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+      Offset.zero & overlay.size,
+    ),
+    items: [
+      PopupMenuItem<String>(
+        value: 'open_gallery',
+        height: 40,
+        child: Row(
+          children: [
+            Icon(Icons.photo_library_outlined, size: 18, color: accentColor),
+            const SizedBox(width: 10),
+            const Flexible(
+              child: Text(
+                'Open Gallery',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontSize: 13.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+      PopupMenuItem<String>(
+        value: 'edit_group',
+        height: 40,
+        child: Row(
+          children: [
+            Icon(Icons.edit_outlined, size: 18, color: accentColor),
+            const SizedBox(width: 10),
+            const Flexible(
+              child: Text(
+                'Edit Group',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontSize: 13.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  if (!context.mounted || action == null) return;
+  if (action == 'open_gallery') {
+    onOpenGallery();
+  } else if (action == 'edit_group') {
+    await openEditGroupScreen(context, group: group);
+  }
+}
 
 /// Helper to navigate directly to a Queendom group chat
 Future<void> navigateToQueendomGroup(
@@ -33,6 +176,22 @@ Future<void> navigateToQueendomGroup(
   } else if (queendom == 'Queen Rashmika') {
     type = "queenRashmika";
     accentColor = const Color(0xFFFF4081);
+  }
+
+  if (!AppCapabilities.current.chatEnabled) {
+    if (context.mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => GroupGalleryScreen(
+            groupId: groupId,
+            groupName: GroupTemplateHelper.getNameWithPosition(name: name),
+            accentColor: accentColor ?? tabColor,
+          ),
+        ),
+      );
+    }
+    return;
   }
 
   // Try fetching complete group model from Firestore
@@ -613,6 +772,9 @@ Future<void> confirmAndWishCategoryGroups({
   required bool Function() isMounted,
   VoidCallback? onComplete,
 }) async {
+  if (AppCapabilities.current.isDesktop) {
+    return;
+  }
   if (groupsToWish.isEmpty) {
     if (context.mounted) {
       showSnackBar(

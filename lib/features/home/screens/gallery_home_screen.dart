@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
@@ -11,6 +12,7 @@ import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
+import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.dart';
 import 'package:worship_chat/features/home/screens/profile_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
@@ -667,6 +669,20 @@ class _GalleryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = group.queendom == 'Queen Pooja' ? Colors.amber : tabColor;
+    void openGallery() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GroupGalleryScreen(
+            groupId: group.groupId,
+            groupName: group.nameWithPosition,
+            accentColor: accent,
+            initialGroup: group,
+          ),
+        ),
+      );
+    }
+
     return Card(
       color: mobileChatBoxColor,
       shape: RoundedRectangleBorder(
@@ -677,54 +693,72 @@ class _GalleryCard extends StatelessWidget {
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => GroupGalleryScreen(
-              groupId: group.groupId,
-              groupName: group.nameWithPosition,
-              accentColor: accent,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapDown: !AppCapabilities.current.chatEnabled
+                ? (details) => showDesktopGroupContextMenu(
+                      context,
+                      globalPosition: details.globalPosition,
+                      group: group,
+                      accentColor: accent,
+                      onOpenGallery: openGallery,
+                    )
+                : null,
+            child: InkWell(
+              onTap: openGallery,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      UserAvatar(url: group.groupPic, radius: 34),
+                      const SizedBox(height: 10),
+                      Text(
+                        group.nameWithPosition,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13.5),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 3.5),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.45),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          '${group.galleryCount} photos',
+                          style: TextStyle(
+                            color: accent,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              UserAvatar(url: group.groupPic, radius: 34),
-              const SizedBox(height: 10),
-              Text(
-                group.nameWithPosition,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: accent.withValues(alpha: 0.45),
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  '${group.galleryCount} photos',
-                  style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+          if (!AppCapabilities.current.chatEnabled)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: DesktopEditGroupButton(group: group, color: accent),
+            ),
+        ],
       ),
     );
   }

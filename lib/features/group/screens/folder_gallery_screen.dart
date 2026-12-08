@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
@@ -12,13 +13,16 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
+import 'package:worship_chat/features/group/services/desktop_media_intake_service.dart';
 import 'package:worship_chat/features/group/services/recent_folders_service.dart';
 import 'package:worship_chat/features/group/widgets/folder_picker_bottom_sheet.dart';
 import 'package:worship_chat/features/group/widgets/gallery_navigation_controls.dart';
@@ -270,6 +274,22 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
   static int _nextZipTaskId = 20300;
   int? _activeZipTaskId;
 
+  StreamSubscription<bool>? _dragHoverSubscription;
+  StreamSubscription<List<String>>? _droppedPathsSubscription;
+  StreamSubscription<void>? _pasteTriggerSubscription;
+  bool _isDragHovering = false;
+  bool _isProcessingIntake = false;
+  bool _acquiredDesktopIntake = false;
+  DateTime? _lastShortcutPasteAt;
+
+  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? true;
+
+  bool get _isWritableDirectoryOpen {
+    final path = _folderPath?.trim();
+    if (path == null || path.isEmpty) return false;
+    return !resolveActualDirectoryPath(path).toLowerCase().endsWith('.zip');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -292,6 +312,168 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
         _loadRecentFolders();
       });
     }
+    if (AppCapabilities.current.isDesktop) {
+      _setupDesktopMediaIntake();
+    }
+  }
+
+  void _setupDesktopMediaIntake() {
+    final intake = DesktopMediaIntakeService.instance;
+    _acquiredDesktopIntake = true;
+    intake.acquireNativePaste();
+    _dragHoverSubscription = intake.dragHoverStream.listen((hovering) {
+      if (!mounted) return;
+      final isActive = hovering && _isCurrentRoute;
+      if (_isDragHovering != isActive) {
+        setState(() => _isDragHovering = isActive);
+      }
+    });
+    _droppedPathsSubscription = intake.droppedPathsStream.listen((paths) {
+      if (!mounted || !_isCurrentRoute) return;
+      if (_isDragHovering) {
+        setState(() => _isDragHovering = false);
+      }
+      _handleDesktopMediaPaths(paths, fromDrop: true);
+    });
+    _pasteTriggerSubscription = intake.pasteTriggerStream.listen((_) {
+      if (!mounted || !_isCurrentRoute) return;
+      _handleDesktopPaste(isShortcut: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _dragHoverSubscription?.cancel();
+    _droppedPathsSubscription?.cancel();
+    _pasteTriggerSubscription?.cancel();
+    if (_acquiredDesktopIntake) {
+      DesktopMediaIntakeService.instance.releaseNativePaste();
+    }
+    super.dispose();
+  }
+
+  Future<void> _handleDesktopPaste({bool isShortcut = false}) async {
+    if (!mounted || !_isCurrentRoute || isEditableTextFocused()) return;
+    final now = DateTime.now();
+    if (_isProcessingIntake) return;
+    if (isShortcut &&
+        _lastShortcutPasteAt != null &&
+        now.difference(_lastShortcutPasteAt!).inMilliseconds < 80) {
+      return;
+    }
+    if (isShortcut) {
+      _lastShortcutPasteAt = now;
+    }
+
+    _isProcessingIntake = true;
+    try {
+      final paths =
+          await DesktopMediaIntakeService.instance.readClipboardMediaPaths();
+      if (!mounted) return;
+      if (paths.isEmpty) {
+        AppSnackBar.show(
+          context,
+          message: 'Clipboard does not contain an image.',
+        );
+        return;
+      }
+      await _processDesktopMediaPaths(paths, fromDrop: false);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _handleDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    if (!mounted || !_isCurrentRoute || _isProcessingIntake) return;
+    _isProcessingIntake = true;
+    try {
+      await _processDesktopMediaPaths(rawPaths, fromDrop: fromDrop);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _processDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    if (fromDrop && rawPaths.length == 1) {
+      final raw = rawPaths.first.trim();
+      final resolved = resolveActualDirectoryPath(raw);
+      if (resolved.isNotEmpty &&
+          (FileSystemEntity.isDirectorySync(resolved) ||
+              (resolved.toLowerCase().endsWith('.zip') &&
+                  File(resolved).existsSync()))) {
+        _loadFolder(resolved);
+        return;
+      }
+    }
+
+    if (!_isWritableDirectoryOpen) {
+      AppSnackBar.show(
+        context,
+        message:
+            'Open a local folder first to add photos (or drop a folder / .zip to open it).',
+      );
+      return;
+    }
+
+    final batch =
+        await DesktopMediaIntakeService.instance.classifyPaths(rawPaths);
+    if (!mounted) return;
+    if (batch.imageFiles.isEmpty) {
+      AppSnackBar.show(
+        context,
+        message: batch.videoFiles.isNotEmpty
+            ? 'Folder Gallery displays photos — video-only drops were skipped.'
+            : (fromDrop
+                  ? 'No supported photos found in dropped files.'
+                  : 'Clipboard does not contain a supported photo.'),
+      );
+      return;
+    }
+
+    final targetDir = Directory(resolveActualDirectoryPath(_folderPath!));
+    final copyResult =
+        await DesktopMediaIntakeService.instance.copyMediaFilesToDirectory(
+      files: batch.imageFiles,
+      targetDir: targetDir,
+    );
+    if (!mounted) return;
+
+    if (copyResult.copiedFiles.isEmpty) {
+      if (copyResult.skippedExistingCount > 0) {
+        AppSnackBar.show(
+          context,
+          message: 'Selected photo(s) are already in $_folderName.',
+        );
+      } else {
+        AppSnackBar.show(
+          context,
+          message: 'Could not import photos into $_folderName.',
+          type: SnackBarType.error,
+        );
+      }
+      return;
+    }
+
+    final refreshed = _scanFolder(_folderPath!);
+    setState(() {
+      _allFiles = refreshed;
+      _shuffledFiles = null;
+      _isShuffled = false;
+    });
+
+    final addedCount = copyResult.copiedFiles.length;
+    AppSnackBar.show(
+      context,
+      message:
+          'Added $addedCount photo${addedCount == 1 ? '' : 's'} to $_folderName',
+      type: SnackBarType.success,
+    );
   }
 
   Future<void> _loadRecentFolders() async {
@@ -1320,8 +1502,9 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
         ? _shuffledFiles!
         : _allFiles;
     final displayFiles = _filterFiles(activeFiles);
+    final isDesktop = AppCapabilities.current.isDesktop;
 
-    return PopScope(
+    Widget scaffold = PopScope(
       canPop: !_isSelectionMode,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -1334,17 +1517,63 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
         appBar: _isSelectionMode
             ? _buildSelectionAppBar(displayFiles)
             : _buildAppBar(displayFiles),
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : _folderPath == null
-                ? _buildNoFolderSelected()
-                : displayFiles.isEmpty
-                    ? _buildEmptyFolder()
-                    : _buildGrid(displayFiles),
+        body: Stack(
+          children: [
+            _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _folderPath == null
+                    ? _buildNoFolderSelected()
+                    : displayFiles.isEmpty
+                        ? _buildEmptyFolder()
+                        : _buildGrid(displayFiles),
+            if (_isDragHovering)
+              DesktopDropOverlay(
+                accentColor: _accent,
+                title: _isWritableDirectoryOpen
+                    ? 'Drop photos to add to $_folderName'
+                    : 'Drop a folder or .zip archive to open',
+                subtitle: _isWritableDirectoryOpen
+                    ? 'Photos will be copied directly into this folder'
+                    : 'Supports folders, .zip archives, and photos',
+              ),
+          ],
+        ),
         bottomNavigationBar:
             _isSelectionMode ? _buildSelectionBottomBar() : null,
       ),
     );
+
+    if (isDesktop) {
+      final isApple = isAppleDesktopPlatform();
+      scaffold = CallbackShortcuts(
+        bindings: {
+          SingleActivator(
+            LogicalKeyboardKey.keyV,
+            meta: isApple,
+            control: !isApple,
+          ): () => _handleDesktopPaste(isShortcut: true),
+          if (displayFiles.isNotEmpty)
+            SingleActivator(
+              LogicalKeyboardKey.keyA,
+              meta: isApple,
+              control: !isApple,
+            ): () {
+              if (!_isSelectionMode) {
+                _enterSelectionMode();
+              }
+              _toggleSelectAll(displayFiles);
+            },
+          if (_isSelectionMode)
+            const SingleActivator(LogicalKeyboardKey.escape): _exitSelectionMode,
+        },
+        child: Focus(
+          autofocus: true,
+          child: scaffold,
+        ),
+      );
+    }
+
+    return scaffold;
   }
 
   PreferredSizeWidget _buildSelectionAppBar(List<File> displayFiles) {
@@ -1519,6 +1748,31 @@ class _FolderGalleryScreenState extends ConsumerState<FolderGalleryScreen> {
               tooltip: 'Shuffle photos',
               onPressed: () => _shuffleImages(_allFiles),
             ),
+        ],
+
+        // ── Desktop Paste & Reveal Actions ───────────────────
+        if (AppCapabilities.current.isDesktop && _isWritableDirectoryOpen) ...[
+          IconButton(
+            icon: const Icon(Icons.content_paste_go_rounded),
+            tooltip: 'Paste photos',
+            onPressed: () => _handleDesktopPaste(),
+          ),
+          IconButton(
+            icon: const Icon(Icons.open_in_new_rounded),
+            tooltip: AppCapabilities.current.platform == TargetPlatform.macOS
+                ? 'Reveal in Finder'
+                : 'Open in Explorer',
+            onPressed: () async {
+              final ok = await PhoneWallpaperService.instance
+                  .revealInFileManager(resolveActualDirectoryPath(_folderPath!));
+              if (!ok && mounted) {
+                AppSnackBar.show(
+                  context,
+                  message: 'Could not open folder in file manager.',
+                );
+              }
+            },
+          ),
         ],
 
         // ── Add folder to multi-shuffle ─────────────────────
@@ -2184,7 +2438,43 @@ class _LocalFullscreenViewerState extends State<_LocalFullscreenViewer> {
     final currentFile = _files[_index];
     final fileName = p.basename(currentFile.path);
 
-    return Scaffold(
+    return DesktopMediaViewerShortcuts(
+      onPrevious: _index > 0
+          ? () => _pageCtrl.previousPage(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+              )
+          : null,
+      onNext: _index < _files.length - 1
+          ? () => _pageCtrl.nextPage(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+              )
+          : null,
+      onToggleFullscreen: () => setState(() => _overlayOn = !_overlayOn),
+      onSlideshow: () {
+        Navigator.pop(context);
+        widget.onSlideshow();
+      },
+      onGoogleLens: () => GoogleLensService.search(
+        context: context,
+        localPath: currentFile.path,
+      ),
+      onWallpaper: () => WallpaperAndWidgetSheet.show(
+        context,
+        photoId: 'loc_${currentFile.path.hashCode}',
+        localPath: currentFile.path,
+        title: fileName,
+        subtitle: widget.folderName,
+      ),
+      onDelete: _confirmAndDeleteCurrentPhoto,
+      onEscape: () => Navigator.pop(context),
+      accentColor: widget.accentColor,
+      helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+        isApple: isAppleDesktopPlatform(),
+        hasBookmark: false,
+      ),
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
@@ -2490,6 +2780,7 @@ class _LocalFullscreenViewerState extends State<_LocalFullscreenViewer> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

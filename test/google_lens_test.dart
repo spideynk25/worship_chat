@@ -297,6 +297,32 @@ void main() {
       tempDir.deleteSync(recursive: true);
     });
 
+    test('search uploads local image and launches browser fallback when WebView is unavailable', () async {
+      final tempDir = Directory.systemTemp.createTempSync('lens_desktop_fb_');
+      final imageFile = File('${tempDir.path}/local_desktop.jpg')
+        ..writeAsBytesSync([255, 216, 255, 217]);
+
+      Uri? launchedUri;
+      final ok = await GoogleLensService.search(
+        localPath: imageFile.path,
+        allowInAppWebViewOverride: false,
+        showFeedback: false,
+        localUploadHandlerOverride: (_) async =>
+            'https://lens.google.com/search?vsrid=desktop999',
+        launchUrlOverride: (uri, _) async {
+          launchedUri = uri;
+          return true;
+        },
+      );
+
+      expect(ok, isTrue);
+      expect(
+        launchedUri?.toString(),
+        'https://lens.google.com/search?vsrid=desktop999',
+      );
+      tempDir.deleteSync(recursive: true);
+    });
+
     testWidgets('GoogleLensIcon renders correctly in multi-color and monochrome', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -585,6 +611,32 @@ void main() {
       expect(find.byTooltip('Search with Google Lens'), findsOneWidget);
       expect(find.byType(GoogleLensIcon), findsOneWidget);
 
+      tempDir.deleteSync(recursive: true);
+    });
+
+    test('search uploads local image and launches browser fallback when WebView is unavailable', () async {
+      final tempDir = Directory.systemTemp.createTempSync('lens_desktop_fb_');
+      final imageFile = File('${tempDir.path}/local_desktop.jpg')
+        ..writeAsBytesSync([255, 216, 255, 217]);
+
+      Uri? launchedUri;
+      final ok = await GoogleLensService.search(
+        localPath: imageFile.path,
+        allowInAppWebViewOverride: false,
+        showFeedback: false,
+        localUploadHandlerOverride: (_) async =>
+            'https://lens.google.com/search?vsrid=desktop999',
+        launchUrlOverride: (uri, _) async {
+          launchedUri = uri;
+          return true;
+        },
+      );
+
+      expect(ok, isTrue);
+      expect(
+        launchedUri?.toString(),
+        'https://lens.google.com/search?vsrid=desktop999',
+      );
       tempDir.deleteSync(recursive: true);
     });
   });

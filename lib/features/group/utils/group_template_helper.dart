@@ -116,9 +116,9 @@ class GroupTemplateHelper {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
-    // Strip living place prefix if present at the start (e.g. PALACE OF, TEMPLE OF, etc.)
+    // Strip living place prefix if present at the start (e.g. PALACE OF, TEMPLE OF, SANCTUARY OF, etc.)
     final stripPrefixRegex = RegExp(
-      r'^(?:DARK\s+|GOLDEN\s+|ROYAL\s+)?(?:PALACE|TEMPLE|SHRINE|SANCTUM|HEAVEN|FORTRESS)\s+(?:OF|of)\s+',
+      r'^(?:DARK\s+|GOLDEN\s+|ROYAL\s+|HOLY\s+|SACRED\s+|DIVINE\s+|GRAND\s+)?(?:PALACE|TEMPLE|SHRINE|SANCTUM|SANCTUARY|HEAVEN|FORTRESS|REALM|KINGDOM|QUEENDOM|ABODE|COURT|HAVEN|EMPIRE|DOMINION|CHAMBER|CITADEL|MANOR|CASTLE|HALL)\s+(?:OF|AT|of|at)\s+',
       caseSensitive: false,
     );
     while (stripPrefixRegex.hasMatch(cleanAfter)) {
@@ -257,11 +257,118 @@ class GroupTemplateHelper {
       );
     }
 
+    final customPositions = List<String>.from(
+      QueendomCustomizationService.instance.state.allPositions,
+    )..sort((a, b) => b.length.compareTo(a.length));
+    for (final pos in customPositions) {
+      final trimmedPos = pos.trim();
+      if (trimmedPos.isEmpty) continue;
+      final token = '${trimmedPos.toUpperCase()} ';
+      final idx = upper.lastIndexOf(token);
+      if (idx != -1 && (idx == 0 || upper[idx - 1] == ' ')) {
+        final deityName =
+            toTitleCase(cleanAfter.substring(idx + token.length).trim());
+        if (deityName.isNotEmpty) {
+          final familyPrefix = cleanAfter.substring(0, idx).trim();
+          return (
+            deityName: deityName,
+            position: trimmedPos,
+            family: familyPrefix.isEmpty
+                ? null
+                : _normalizeParsedFamily(familyPrefix),
+          );
+        }
+      }
+    }
+
     return (
       deityName: toTitleCase(cleanAfter),
       position: null,
       family: null,
     );
+  }
+
+  /// Builds the canonical celebrant display name (with family & position),
+  /// e.g. `"Second Born Celestia Princess Medha Rana"`.
+  static String buildCelebrantDisplayName({
+    String? name,
+    String? position,
+    String? family,
+    String? livingPlace,
+    String? fallbackQueendom,
+    bool isSubGroup = false,
+    String? parentGroupName,
+    String? subGroupType,
+  }) {
+    final trimmedName = (name ?? '').trim();
+    final trimmedPos = (position ?? '').trim();
+    final trimmedFam = (family ?? '').trim();
+    final trimmedPlace = (livingPlace ?? '').trim();
+
+    final rawToParse = trimmedPlace.isNotEmpty ? trimmedPlace : trimmedName;
+    final parsed =
+        rawToParse.isNotEmpty ? parseLivingPlaceWithFamily(rawToParse) : null;
+
+    final effectivePosition =
+        trimmedPos.isNotEmpty ? trimmedPos : parsed?.position;
+    final effectiveFamily =
+        trimmedFam.isNotEmpty ? trimmedFam : parsed?.family;
+
+    String effectiveName = trimmedName;
+    if (effectiveName.isEmpty ||
+        cleanLivingPlace(effectiveName) != effectiveName) {
+      final parsedName = (parsed?.deityName ?? '').trim();
+      if (parsedName.isNotEmpty) {
+        effectiveName = parsedName;
+      }
+    }
+
+    String subject = effectiveName.isNotEmpty
+        ? getNameWithPosition(
+            name: effectiveName,
+            position: effectivePosition,
+            family: effectiveFamily,
+            isSubGroup: isSubGroup,
+            parentGroupName: parentGroupName,
+            subGroupType: subGroupType,
+          ).trim()
+        : '';
+
+    if (subject.isEmpty) {
+      subject = (fallbackQueendom ?? '').trim();
+    }
+    return subject;
+  }
+
+  /// Builds the canonical default birthday event title for a group,
+  /// e.g. `"Second Born Celestia Princess Medha Rana's Birthday"`.
+  static String buildDefaultBirthdayTitle({
+    String? name,
+    String? position,
+    String? family,
+    String? livingPlace,
+    String? fallbackQueendom,
+    bool isSubGroup = false,
+    String? parentGroupName,
+    String? subGroupType,
+  }) {
+    final subject = buildCelebrantDisplayName(
+      name: name,
+      position: position,
+      family: family,
+      livingPlace: livingPlace,
+      fallbackQueendom: fallbackQueendom,
+      isSubGroup: isSubGroup,
+      parentGroupName: parentGroupName,
+      subGroupType: subGroupType,
+    );
+    if (subject.isEmpty) return "Queen's Birthday";
+
+    final lower = subject.toLowerCase();
+    if (lower.endsWith('birthday') || lower.endsWith('bday')) {
+      return subject;
+    }
+    return "$subject's Birthday";
   }
 
   /// Builds the display name with position (e.g. "Queen Pooja", "Princess Krithi", "Wife of Queen Pooja - Samantha", "Fuck Toy of Queen Pooja - Samantha")

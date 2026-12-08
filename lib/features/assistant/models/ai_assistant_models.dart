@@ -38,6 +38,8 @@ class AiCharacterProfile {
   final String thinkingStatus;
   final String workingStatus;
   final String assetPath;
+  final String thinkingAssetPath;
+  final String workingAssetPath;
   final Color primaryColor;
   final Color softColor;
   final Color thinkingColor;
@@ -60,6 +62,8 @@ class AiCharacterProfile {
     required this.thinkingStatus,
     this.workingStatus = 'Working on it...',
     required this.assetPath,
+    String? thinkingAssetPath,
+    String? workingAssetPath,
     required this.primaryColor,
     required this.softColor,
     required this.thinkingColor,
@@ -68,7 +72,26 @@ class AiCharacterProfile {
     required this.chatPromptText,
     required this.tapLines,
     required this.personaDirective,
-  });
+  })  : thinkingAssetPath = thinkingAssetPath ?? assetPath,
+        workingAssetPath = workingAssetPath ?? assetPath;
+
+  bool get hasCustomThinkingArt => thinkingAssetPath != assetPath;
+  bool get hasCustomWorkingArt => workingAssetPath != assetPath;
+
+  /// Returns the pose-matched portrait asset path for the requested [mood].
+  String assetPathForMood(AiCompanionAvatarMood mood) {
+    switch (mood) {
+      case AiCompanionAvatarMood.thinking:
+        return thinkingAssetPath;
+      case AiCompanionAvatarMood.working:
+        return workingAssetPath;
+      case AiCompanionAvatarMood.idle:
+      case AiCompanionAvatarMood.excited:
+      case AiCompanionAvatarMood.wishing:
+      case AiCompanionAvatarMood.concerned:
+        return assetPath;
+    }
+  }
 
   /// AI companions in Worship Chat are strictly Fuck Toys serving Queens.
   bool get isQueenFuckToy =>
@@ -90,6 +113,7 @@ const List<AiCharacterProfile> kAiCharacters = [
     thinkingStatus: 'Devotedly thinking...',
     workingStatus: 'Handling Queen Anupama\'s task...',
     assetPath: 'assets/images/sakura_avatar.jpg',
+    thinkingAssetPath: 'assets/images/sakura_thinking.jpg',
     primaryColor: Color(0xFFFF6B9D),
     softColor: Color(0xFFFFB7C5),
     thinkingColor: Color(0xFF4ADE80),
@@ -119,6 +143,8 @@ const List<AiCharacterProfile> kAiCharacters = [
     thinkingStatus: 'Attending gently...',
     workingStatus: 'Working carefully for you...',
     assetPath: 'assets/images/hinata_avatar.jpg',
+    thinkingAssetPath: 'assets/images/hinata_thinking.jpg',
+    workingAssetPath: 'assets/images/hinata_working.jpg',
     primaryColor: Color(0xFFA78BFA),
     softColor: Color(0xFFDDD6FE),
     thinkingColor: Color(0xFF7DD3FC),
@@ -148,6 +174,8 @@ const List<AiCharacterProfile> kAiCharacters = [
     thinkingStatus: 'Checking details...',
     workingStatus: 'Getting it done now...',
     assetPath: 'assets/images/nami_avatar.jpg',
+    thinkingAssetPath: 'assets/images/nami_thinking.jpg',
+    workingAssetPath: 'assets/images/nami_working.jpg',
     primaryColor: Color(0xFFFB923C),
     softColor: Color(0xFFFDE68A),
     thinkingColor: Color(0xFF38BDF8),
@@ -177,6 +205,8 @@ const List<AiCharacterProfile> kAiCharacters = [
     thinkingStatus: 'Listening closely...',
     workingStatus: 'Executing your task cleanly...',
     assetPath: 'assets/images/makima_avatar.jpg',
+    thinkingAssetPath: 'assets/images/makima_thinking.jpg',
+    workingAssetPath: 'assets/images/makima_working.jpg',
     primaryColor: Color(0xFFEF4444),
     softColor: Color(0xFFFCA5A5),
     thinkingColor: Color(0xFFFBBF24),
@@ -200,6 +230,21 @@ AiCharacterProfile aiCharacterById(AiCharacterId id) {
     if (c.id == id) return c;
   }
   return kAiCharacters.first;
+}
+
+/// Returns `true` when [status] indicates active tool/media generation or file
+/// progression rather than general conversational thinking.
+bool isAiWorkingStatus(String? status) {
+  final s = (status ?? '').toLowerCase();
+  return s.contains('creat') ||
+      s.contains('fetch') ||
+      s.contains('search') ||
+      s.contains('find') ||
+      s.contains('upload') ||
+      s.contains('download') ||
+      s.contains('prepar') ||
+      s.contains('send') ||
+      s.contains('work');
 }
 
 enum AiConnectionMode {

@@ -17,6 +17,7 @@ import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
+import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/queendom_badge_widget.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
@@ -364,6 +365,7 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
             groupId: group.groupId,
             groupName: group.nameWithPosition,
             accentColor: accentColor ?? tabColor,
+            initialGroup: group,
           ),
         ),
       );
@@ -642,7 +644,8 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
             }
 
             final group = shortcuts[index];
-            final hasUnseen = group.hasUnseenForUser(widget.currentUserId);
+            final hasUnseen = !AppCapabilities.current.isDesktop &&
+                group.hasUnseenForUser(widget.currentUserId);
 
             return DragTarget<int>(
               onWillAcceptWithDetails: (details) => details.data != index,
@@ -682,6 +685,16 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
                   ),
                   child: GestureDetector(
                     onTap: () => _navigateToGroup(context, group),
+                    onSecondaryTapDown: !AppCapabilities.current.chatEnabled
+                        ? (details) => showDesktopGroupContextMenu(
+                              context,
+                              globalPosition: details.globalPosition,
+                              group: group,
+                              accentColor: queendomAccentColorForGroup(group),
+                              onOpenGallery: () =>
+                                  _navigateToGroup(context, group),
+                            )
+                        : null,
                     child: _buildItemCard(
                       group: group,
                       hasUnseen: hasUnseen,

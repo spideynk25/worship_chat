@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -90,6 +91,45 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
     }
   }
 
+  Future<void> _applyDesktopWallpaper(DesktopWallpaperStyle style) async {
+    if (_isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _busyMessage = 'Setting desktop wallpaper (${style.label})...';
+    });
+
+    final result = await PhoneWallpaperService.instance.applyDesktopWallpaper(
+      imageUrl: widget.imageUrl,
+      localPath: widget.localPath,
+      style: style,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      _busyMessage = null;
+    });
+
+    if (result.success) {
+      Navigator.pop(context);
+      AppSnackBar.success(
+        context,
+        result.message,
+        title: 'Desktop Wallpaper Updated',
+      );
+    } else {
+      AppSnackBar.error(context, result.message);
+    }
+  }
+
+  Future<void> _revealLocalFile(String path) async {
+    final ok = await PhoneWallpaperService.instance.revealInFileManager(path);
+    if (!mounted) return;
+    if (!ok) {
+      AppSnackBar.error(context, 'Could not reveal file in file manager.');
+    }
+  }
+
   Future<void> _pinToHomeWidget() async {
     if (_isBusy) return;
     setState(() {
@@ -151,6 +191,8 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = AppCapabilities.current.isDesktop;
+    final isMacOS = AppCapabilities.current.platform == TargetPlatform.macOS;
     final cleanLocal = widget.localPath?.trim().replaceFirst('file://', '');
     final hasLocalFile =
         cleanLocal != null && cleanLocal.isNotEmpty && File(cleanLocal).existsSync();
@@ -186,9 +228,11 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Wallpaper & Home Widget',
-                        style: TextStyle(
+                      Text(
+                        isDesktop
+                            ? 'Desktop Wallpaper'
+                            : 'Wallpaper & Home Widget',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -198,7 +242,9 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                       Text(
                         widget.title.isNotEmpty
                             ? widget.title
-                            : 'Personalize your phone screen',
+                            : (isDesktop
+                                  ? 'Personalize your desktop screen'
+                                  : 'Personalize your phone screen'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -247,6 +293,61 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                   ],
                 ),
               ),
+            ] else if (isDesktop) ...[
+              const SizedBox(height: 16),
+              _buildGroupLabel('SET AS DESKTOP WALLPAPER'),
+              const SizedBox(height: 8),
+              _buildCard([
+                _buildActionRow(
+                  icon: Icons.wallpaper_rounded,
+                  color: tabColor,
+                  title: 'Fill Screen (Recommended)',
+                  subtitle: 'Covers your desktop without black bars',
+                  onTap: () =>
+                      _applyDesktopWallpaper(DesktopWallpaperStyle.fill),
+                ),
+                _divider(),
+                _buildActionRow(
+                  icon: Icons.fit_screen_rounded,
+                  color: const Color(0xFF38BDF8),
+                  title: 'Fit to Screen',
+                  subtitle: 'Shows the entire photo inside your display',
+                  onTap: () =>
+                      _applyDesktopWallpaper(DesktopWallpaperStyle.fit),
+                ),
+                _divider(),
+                _buildActionRow(
+                  icon: Icons.aspect_ratio_rounded,
+                  color: const Color(0xFFA78BFA),
+                  title: 'Stretch to Fill',
+                  subtitle: 'Scales axes independently to fill display',
+                  onTap: () =>
+                      _applyDesktopWallpaper(DesktopWallpaperStyle.stretch),
+                ),
+                _divider(),
+                _buildActionRow(
+                  icon: Icons.center_focus_strong_rounded,
+                  color: const Color(0xFFFFD700),
+                  title: 'Center (Actual Size)',
+                  subtitle: 'Keeps native pixel dimensions centered',
+                  onTap: () =>
+                      _applyDesktopWallpaper(DesktopWallpaperStyle.center),
+                ),
+              ]),
+              if (hasLocalFile) ...[
+                const SizedBox(height: 16),
+                _buildGroupLabel('DESKTOP FILE'),
+                const SizedBox(height: 8),
+                _buildCard([
+                  _buildActionRow(
+                    icon: Icons.folder_open_rounded,
+                    color: const Color(0xFF00E676),
+                    title: isMacOS ? 'Reveal in Finder' : 'Show in Explorer',
+                    subtitle: cleanLocal,
+                    onTap: () => _revealLocalFile(cleanLocal),
+                  ),
+                ]),
+              ],
             ] else ...[
               const SizedBox(height: 14),
               Container(

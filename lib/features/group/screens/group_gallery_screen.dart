@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,8 +15,10 @@ import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 import 'package:video_player/video_player.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
@@ -23,14 +27,19 @@ import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/bookmark/widgets/save_to_collection_sheet.dart';
+import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
+import 'package:worship_chat/features/group/services/desktop_media_intake_service.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
+import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/group/services/gallery_media_service.dart';
+import 'package:worship_chat/features/group/widgets/gallery_navigation_controls.dart';
 import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
+import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41,12 +50,14 @@ class GroupGalleryScreen extends ConsumerStatefulWidget {
   final String groupId;
   final String groupName;
   final Color accentColor;
+  final GroupModel? initialGroup;
 
   const GroupGalleryScreen({
     super.key,
     required this.groupId,
     required this.groupName,
     required this.accentColor,
+    this.initialGroup,
   });
 
   @override
@@ -62,12 +73,28 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   List<GroupGalleryImage>? _shuffledImages;
   List<GroupGalleryImage> _currentGalleryImages = [];
   bool _isShuffled = false;
+  GroupModel? _group;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+      _groupDocSubscription;
+  bool _isOpeningEditGroup = false;
+  bool _isDragHovering = false;
+  bool _isProcessingIntake = false;
+  bool _acquiredDesktopIntake = false;
+  StreamSubscription<bool>? _dragHoverSubscription;
+  StreamSubscription<List<String>>? _droppedPathsSubscription;
+  StreamSubscription<void>? _pasteTriggerSubscription;
+  DateTime? _lastShortcutPasteAt;
 
   late TabController _tabController;
   late final AnimationController _fabAnimController;
   late final Animation<double> _fabScaleAnim;
   GroupGalleryController? _lastGalleryController;
   Stream<List<GroupGalleryImage>>? _galleryStream;
+
+  String get _displayGroupName {
+    final liveName = _group?.nameWithPosition.trim() ?? '';
+    return liveName.isNotEmpty ? liveName : widget.groupName;
+  }
 
   Color get _accent {
     final hsl = HSLColor.fromColor(widget.accentColor);
@@ -79,6 +106,24 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   @override
   void initState() {
     super.initState();
+    _group = widget.initialGroup;
+    try {
+      _groupDocSubscription = FirebaseFirestore.instance
+          .collection('groups')
+          .doc(widget.groupId)
+          .snapshots()
+          .listen((doc) {
+        if (!mounted || !doc.exists || doc.data() == null) return;
+        setState(() {
+          _group = GroupModel.fromMap({
+            ...doc.data()!,
+            'groupId': doc.id,
+          });
+        });
+      });
+    } catch (_) {
+      // Skip Firestore group stream when Firebase is not initialized (e.g. widget tests).
+    }
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() {
       if (mounted) setState(() {});
@@ -92,16 +137,116 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       curve: Curves.elasticOut,
     );
     _fabAnimController.forward();
+    if (AppCapabilities.current.isDesktop) {
+      _setupDesktopMediaIntake();
+    }
+  }
+
+  void _setupDesktopMediaIntake() {
+    final intake = DesktopMediaIntakeService.instance;
+    _acquiredDesktopIntake = true;
+    intake.acquireNativePaste();
+    _dragHoverSubscription = intake.dragHoverStream.listen((hovering) {
+      if (!mounted) return;
+      final isActive = hovering && _isCurrentRoute;
+      if (_isDragHovering != isActive) {
+        setState(() => _isDragHovering = isActive);
+      }
+    });
+    _droppedPathsSubscription = intake.droppedPathsStream.listen((paths) {
+      if (!mounted || !_isCurrentRoute) return;
+      if (_isDragHovering) {
+        setState(() => _isDragHovering = false);
+      }
+      _handleDesktopMediaPaths(paths, fromDrop: true);
+    });
+    _pasteTriggerSubscription = intake.pasteTriggerStream.listen((_) {
+      if (!mounted || !_isCurrentRoute) return;
+      _handleDesktopPaste(isShortcut: true);
+    });
   }
 
   @override
   void dispose() {
+    _dragHoverSubscription?.cancel();
+    _droppedPathsSubscription?.cancel();
+    _pasteTriggerSubscription?.cancel();
+    if (_acquiredDesktopIntake) {
+      DesktopMediaIntakeService.instance.releaseNativePaste();
+    }
+    _groupDocSubscription?.cancel();
     _tabController.dispose();
     _fabAnimController.dispose();
     _isUploadingNotifier.dispose();
     _uploadedCountNotifier.dispose();
     _totalToUploadNotifier.dispose();
     super.dispose();
+  }
+
+  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? true;
+
+  bool _isEditableTextFocused() {
+    final focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx == null) return false;
+    if (focusCtx.widget is EditableText) return true;
+    return focusCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Future<GroupModel?> _resolveGroupForEdit({bool preferFresh = false}) async {
+    if (!preferFresh && _group != null) return _group;
+
+    try {
+      final controller = ref.read(groupControllerProvider);
+      for (final key in const ['groups_all', 'groups_pooja', 'groups_rashmika']) {
+        for (final cached in controller.getCachedGroups(key)) {
+          if (cached.groupId == widget.groupId) {
+            if (!preferFresh) return cached;
+            _group = cached;
+          }
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('groups')
+          .doc(widget.groupId)
+          .get();
+      if (doc.exists && doc.data() != null) {
+        return GroupModel.fromMap({
+          ...doc.data()!,
+          'groupId': doc.id,
+        });
+      }
+    } catch (e) {
+      log('Error resolving group for edit: $e');
+    }
+
+    return _group;
+  }
+
+  Future<void> _openEditGroup() async {
+    if (_isOpeningEditGroup) return;
+    setState(() => _isOpeningEditGroup = true);
+    try {
+      final group = await _resolveGroupForEdit();
+      if (!mounted) return;
+      if (group == null) {
+        _snack('Unable to load group details for editing.');
+        return;
+      }
+      _group = group;
+      await openEditGroupScreen(context, group: group);
+      if (!mounted) return;
+      final refreshed = await _resolveGroupForEdit(preferFresh: true);
+      if (mounted && refreshed != null) {
+        setState(() => _group = refreshed);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isOpeningEditGroup = false);
+      }
+    }
   }
 
   // ── Shuffle ───────────────────────────────────────────────────────────────
@@ -136,76 +281,175 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
   // ── Upload ────────────────────────────────────────────────────────────────
 
+  Future<List<File>?> _filterDuplicateImagesIfNeeded(List<File> files) async {
+    if (files.isEmpty || _currentGalleryImages.isEmpty) {
+      return files;
+    }
+
+    final duplicateFiles = <File>[];
+    for (final file in files) {
+      final dup = await DuplicateDetectionService.findDuplicateForLocalFile(
+        file: file,
+        existingImages: _currentGalleryImages,
+      );
+      if (dup != null) {
+        duplicateFiles.add(file);
+      }
+    }
+
+    if (duplicateFiles.isEmpty || !mounted) {
+      return files;
+    }
+
+    final skipDuplicates = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AiAlertDialog(
+        backgroundColor: const Color(0xFF1B1827),
+        accentColor: Colors.orangeAccent,
+        badgeIcon: Icons.copy_rounded,
+        title: const Row(
+          children: [
+            Icon(Icons.copy_rounded, color: Colors.orangeAccent, size: 20),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Duplicate Photos Detected',
+                style: TextStyle(fontSize: 16),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '${duplicateFiles.length} of the ${files.length} selected photos appear to already exist in this gallery.\n\nWould you like to skip uploading them?',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Upload All', style: TextStyle(color: Colors.white54)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _accent,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Skip Duplicates'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return null;
+    if (skipDuplicates == true) {
+      final filtered = files.where((f) => !duplicateFiles.contains(f)).toList();
+      if (filtered.isEmpty) {
+        _snack('All selected photos were duplicates and skipped.');
+        return null;
+      }
+      return filtered;
+    }
+    return files;
+  }
+
+  Future<void> _handleDesktopPaste({bool isShortcut = false}) async {
+    if (!mounted || !_isCurrentRoute || _isEditableTextFocused()) return;
+    final now = DateTime.now();
+    if (_isProcessingIntake) return;
+    if (isShortcut &&
+        _lastShortcutPasteAt != null &&
+        now.difference(_lastShortcutPasteAt!).inMilliseconds < 80) {
+      return;
+    }
+    if (isShortcut) {
+      _lastShortcutPasteAt = now;
+    }
+
+    if (_isUploadingNotifier.value) {
+      _snack('An upload is already in progress.');
+      return;
+    }
+
+    _isProcessingIntake = true;
+    try {
+      final paths =
+          await DesktopMediaIntakeService.instance.readClipboardMediaPaths();
+      if (!mounted) return;
+      if (paths.isEmpty) {
+        _snack('Clipboard does not contain an image or video.');
+        return;
+      }
+      await _processDesktopMediaPaths(paths, fromDrop: false);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _handleDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    if (!mounted || !_isCurrentRoute) return;
+    if (_isProcessingIntake) return;
+    if (_isUploadingNotifier.value) {
+      _snack('An upload is already in progress.');
+      return;
+    }
+
+    _isProcessingIntake = true;
+    try {
+      await _processDesktopMediaPaths(rawPaths, fromDrop: fromDrop);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _processDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    final batch =
+        await DesktopMediaIntakeService.instance.classifyPaths(rawPaths);
+    if (!mounted) return;
+    if (batch.isEmpty) {
+      _snack(
+        fromDrop
+            ? 'No supported photos or videos found in dropped files.'
+            : 'Clipboard does not contain an image or video.',
+      );
+      return;
+    }
+
+    var imagesToUpload = batch.imageFiles;
+    if (imagesToUpload.isNotEmpty) {
+      final filtered = await _filterDuplicateImagesIfNeeded(imagesToUpload);
+      if (!mounted) return;
+      if (filtered == null) {
+        if (batch.videoFiles.isEmpty) return;
+        imagesToUpload = const [];
+      } else {
+        imagesToUpload = filtered;
+      }
+    }
+
+    if (imagesToUpload.isEmpty && batch.videoFiles.isEmpty) return;
+
+    _showMediaUploadBatchSheet(
+      imageFiles: imagesToUpload,
+      videoFiles: batch.videoFiles,
+      unsupportedCount: batch.unsupportedCount,
+    );
+  }
+
   Future<void> _pickImages() async {
     try {
       final picked = await ImagePicker().pickMultiImage();
       if (picked.isEmpty) return;
-      var files = picked.map((x) => File(x.path)).toList();
+      final selected = picked.map((x) => File(x.path)).toList();
+      final filtered = await _filterDuplicateImagesIfNeeded(selected);
+      if (!mounted || filtered == null || filtered.isEmpty) return;
 
-      // Pre-upload Smart Duplicate Check
-      if (_currentGalleryImages.isNotEmpty) {
-        final duplicateFiles = <File>[];
-        for (final file in files) {
-          final dup = await DuplicateDetectionService.findDuplicateForLocalFile(
-            file: file,
-            existingImages: _currentGalleryImages,
-          );
-          if (dup != null) {
-            duplicateFiles.add(file);
-          }
-        }
-
-        if (duplicateFiles.isNotEmpty && mounted) {
-          final skipDuplicates = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AiAlertDialog(
-              backgroundColor: const Color(0xFF1B1827),
-              accentColor: Colors.orangeAccent,
-              badgeIcon: Icons.copy_rounded,
-              title: const Row(
-                children: [
-                  Icon(Icons.copy_rounded, color: Colors.orangeAccent, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Duplicate Photos Detected',
-                      style: TextStyle(fontSize: 16),
-                    ),
-                  ),
-                ],
-              ),
-              content: Text(
-                '${duplicateFiles.length} of the ${files.length} selected photos appear to already exist in this gallery.\n\nWould you like to skip uploading them?',
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Upload All', style: TextStyle(color: Colors.white54)),
-                ),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _accent,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Skip Duplicates'),
-                ),
-              ],
-            ),
-          );
-
-          if (skipDuplicates == true) {
-            files = files.where((f) => !duplicateFiles.contains(f)).toList();
-            if (files.isEmpty) {
-              _snack('All selected photos were duplicates and skipped.');
-              return;
-            }
-          }
-        }
-      }
-
-      _showUploadSheet(files);
+      _showUploadSheet(filtered);
     } catch (e) {
       log('image picker error: $e');
       _snack('Could not open gallery.');
@@ -213,44 +457,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   }
 
   void _showUploadSheet(List<File> files) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _UploadSheet(
-        files: files,
-        accentColor: _accent,
-        onConfirm: () => _startUpload(files),
-        onCancel: () {},
-      ),
-    );
-  }
-
-  Future<void> _startUpload(List<File> files) async {
-    if (files.isEmpty) return;
-    final galleryController = ref.read(groupGalleryControllerProvider);
-    final userData = await ref.read(userDataAuthProvider.future);
-    if (!mounted || userData == null) return;
-
-    _isUploadingNotifier.value = true;
-    _uploadedCountNotifier.value = 0;
-    _totalToUploadNotifier.value = files.length;
-    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
-
-    final count = await galleryController.uploadImages(
-      groupId: widget.groupId,
-      imageFiles: files,
-      uploaderName: userData.name ?? 'Unknown',
-      caption: null,
-      onProgress: (uploaded, total) {
-        _uploadedCountNotifier.value = uploaded;
-      },
-    );
-
-    if (mounted) {
-      _isUploadingNotifier.value = false;
-      _snack(count > 0 ? '✅ $count images uploaded!' : '⚠️ Upload failed.');
-    }
+    _showMediaUploadBatchSheet(imageFiles: files, videoFiles: const []);
   }
 
   Future<void> _pickVideos() async {
@@ -265,44 +472,100 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   }
 
   void _showVideoUploadSheet(List<File> files) {
+    _showMediaUploadBatchSheet(imageFiles: const [], videoFiles: files);
+  }
+
+  void _showMediaUploadBatchSheet({
+    required List<File> imageFiles,
+    required List<File> videoFiles,
+    int unsupportedCount = 0,
+  }) {
+    if (imageFiles.isEmpty && videoFiles.isEmpty) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _UploadSheet(
-        files: files,
+        imageFiles: imageFiles,
+        videoFiles: videoFiles,
+        unsupportedCount: unsupportedCount,
         accentColor: _accent,
-        isVideo: true,
-        onConfirm: () => _startVideoUpload(files),
+        onConfirm: () => _startMediaUploadBatch(
+          imageFiles: imageFiles,
+          videoFiles: videoFiles,
+        ),
         onCancel: () {},
       ),
     );
   }
 
-  Future<void> _startVideoUpload(List<File> files) async {
-    if (files.isEmpty) return;
+  Future<void> _startMediaUploadBatch({
+    required List<File> imageFiles,
+    required List<File> videoFiles,
+  }) async {
+    if (imageFiles.isEmpty && videoFiles.isEmpty) return;
     final galleryController = ref.read(groupGalleryControllerProvider);
     final userData = await ref.read(userDataAuthProvider.future);
     if (!mounted || userData == null) return;
 
+    final totalCount = imageFiles.length + videoFiles.length;
+    final uploaderName = userData.name ?? 'Unknown';
     _isUploadingNotifier.value = true;
     _uploadedCountNotifier.value = 0;
-    _totalToUploadNotifier.value = files.length;
-    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
+    _totalToUploadNotifier.value = totalCount;
+    AiLiveTaskController.instance.setNextTaskTarget(_displayGroupName);
 
-    final count = await galleryController.uploadVideos(
-      groupId: widget.groupId,
-      videoFiles: files,
-      uploaderName: userData.name ?? 'Unknown',
-      caption: null,
-      onProgress: (uploaded, total) {
-        _uploadedCountNotifier.value = uploaded;
-      },
-    );
+    int uploadedImages = 0;
+    int uploadedVideos = 0;
+    try {
+      if (imageFiles.isNotEmpty) {
+        uploadedImages = await galleryController.uploadImages(
+          groupId: widget.groupId,
+          imageFiles: imageFiles,
+          uploaderName: uploaderName,
+          caption: null,
+          onProgress: (uploaded, _) {
+            _uploadedCountNotifier.value = uploaded;
+          },
+        );
+      }
 
-    if (mounted) {
-      _isUploadingNotifier.value = false;
-      _snack(count > 0 ? '✅ $count videos uploaded!' : '⚠️ Video upload failed.');
+      if (mounted && videoFiles.isNotEmpty) {
+        if (imageFiles.isEmpty && _tabController.index != 1) {
+          _tabController.animateTo(1);
+        }
+        uploadedVideos = await galleryController.uploadVideos(
+          groupId: widget.groupId,
+          videoFiles: videoFiles,
+          uploaderName: uploaderName,
+          caption: null,
+          onProgress: (uploaded, _) {
+            _uploadedCountNotifier.value = imageFiles.length + uploaded;
+          },
+        );
+      }
+    } finally {
+      if (mounted) {
+        _isUploadingNotifier.value = false;
+      }
+    }
+
+    if (!mounted) return;
+    final totalUploaded = uploadedImages + uploadedVideos;
+    if (totalUploaded <= 0) {
+      _snack(
+        videoFiles.isNotEmpty && imageFiles.isEmpty
+            ? '⚠️ Video upload failed.'
+            : '⚠️ Upload failed.',
+      );
+    } else if (uploadedImages > 0 && uploadedVideos > 0) {
+      _snack(
+        '✅ $uploadedImages photo${uploadedImages == 1 ? '' : 's'} & $uploadedVideos video${uploadedVideos == 1 ? '' : 's'} uploaded!',
+      );
+    } else if (uploadedVideos > 0) {
+      _snack('✅ $uploadedVideos video${uploadedVideos == 1 ? '' : 's'} uploaded!');
+    } else {
+      _snack('✅ $uploadedImages images uploaded!');
     }
   }
 
@@ -324,7 +587,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
           images: activeImages,
           initialIndex: 0,
           accentColor: _accent,
-          groupName: widget.groupName,
+          groupName: _displayGroupName,
         ),
       ),
     );
@@ -347,7 +610,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Download all ${images.length} photos from ${widget.groupName} as a ZIP archive?',
+              'Download all ${images.length} photos from $_displayGroupName as a ZIP archive?',
               style: const TextStyle(color: Colors.white70, fontSize: 14),
             ),
             const SizedBox(height: 8),
@@ -381,12 +644,12 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   Future<void> _downloadAllAsZip(List<GroupGalleryImage> images) async {
     if (_isDownloadingZip || images.isEmpty) return;
     setState(() => _isDownloadingZip = true);
-    AiLiveTaskController.instance.setNextTaskTarget(widget.groupName);
+    AiLiveTaskController.instance.setNextTaskTarget(_displayGroupName);
     AppSnackBar.liveProgress(context);
 
     try {
       final result = await GalleryMediaService().downloadGalleryAsZip(
-        groupName: widget.groupName,
+        groupName: _displayGroupName,
         images: images,
       );
 
@@ -452,8 +715,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             : videos;
 
         final isVideoTab = _tabController.index == 1;
+        final isDesktop = AppCapabilities.current.isDesktop;
 
-        return PopScope(
+        Widget scaffold = PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _handleBack();
@@ -503,39 +767,157 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
               },
             ),
           ),
-          body: TabBarView(
-            controller: _tabController,
+          body: Stack(
             children: [
-              _GalleryGrid(
-                images: displayPhotos,
-                isVideo: false,
-                groupId: widget.groupId,
-                groupName: widget.groupName,
-                accentColor: _accent,
-                currentUserId: currentUserId,
-                onUpload: _pickImages,
-                onDelete: (id) => ref
-                    .read(groupGalleryControllerProvider)
-                    .deleteImage(widget.groupId, id),
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onSecondaryTapDown: isDesktop
+                    ? (details) => _showDesktopGalleryContextMenu(
+                          details.globalPosition,
+                          isVideoTab: isVideoTab,
+                        )
+                    : null,
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _GalleryGrid(
+                      images: displayPhotos,
+                      isVideo: false,
+                      groupId: widget.groupId,
+                      groupName: _displayGroupName,
+                      accentColor: _accent,
+                      currentUserId: currentUserId,
+                      onUpload: _pickImages,
+                      onPaste: isDesktop ? _handleDesktopPaste : null,
+                      onDelete: (id) => ref
+                          .read(groupGalleryControllerProvider)
+                          .deleteImage(widget.groupId, id),
+                    ),
+                    _GalleryGrid(
+                      images: displayVideos,
+                      isVideo: true,
+                      groupId: widget.groupId,
+                      groupName: _displayGroupName,
+                      accentColor: _accent,
+                      currentUserId: currentUserId,
+                      onUpload: _pickVideos,
+                      onPaste: isDesktop ? _handleDesktopPaste : null,
+                      onDelete: (id) => ref
+                          .read(groupGalleryControllerProvider)
+                          .deleteImage(widget.groupId, id),
+                    ),
+                  ],
+                ),
               ),
-              _GalleryGrid(
-                images: displayVideos,
-                isVideo: true,
-                groupId: widget.groupId,
-                groupName: widget.groupName,
-                accentColor: _accent,
-                currentUserId: currentUserId,
-                onUpload: _pickVideos,
-                onDelete: (id) => ref
-                    .read(groupGalleryControllerProvider)
-                    .deleteImage(widget.groupId, id),
-              ),
+              if (isDesktop && _isDragHovering)
+                DesktopDropOverlay(
+                  accentColor: _accent,
+                  title: 'Drop photos or videos to upload',
+                  subtitle: 'Add directly to $_displayGroupName',
+                ),
             ],
           ),
         ),
         );
+
+        if (isDesktop) {
+          final isApple = isAppleDesktopPlatform();
+          scaffold = CallbackShortcuts(
+            bindings: {
+              SingleActivator(
+                LogicalKeyboardKey.keyV,
+                meta: isApple,
+                control: !isApple,
+              ): () => _handleDesktopPaste(isShortcut: true),
+            },
+            child: Focus(
+              autofocus: true,
+              child: scaffold,
+            ),
+          );
+        }
+
+        return scaffold;
       },
     );
+  }
+
+  Future<void> _showDesktopGalleryContextMenu(
+    Offset globalPosition, {
+    required bool isVideoTab,
+  }) async {
+    final overlay =
+        Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    final action = await showMenu<String>(
+      context: context,
+      color: const Color(0xFF1E1B2E),
+      elevation: 10,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: _accent.withValues(alpha: 0.35), width: 1),
+      ),
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'paste',
+          height: 40,
+          child: Row(
+            children: [
+              Icon(Icons.content_paste_rounded, size: 18, color: _accent),
+              const SizedBox(width: 10),
+              const Flexible(
+                child: Text(
+                  'Paste from Clipboard',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: 13.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'upload',
+          height: 40,
+          child: Row(
+            children: [
+              Icon(
+                isVideoTab
+                    ? Icons.videocam_rounded
+                    : Icons.add_photo_alternate_outlined,
+                size: 18,
+                color: _accent,
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  isVideoTab ? 'Add Videos...' : 'Add Photos...',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (!mounted || action == null) return;
+    if (action == 'paste') {
+      await _handleDesktopPaste();
+    } else if (action == 'upload') {
+      if (isVideoTab) {
+        await _pickVideos();
+      } else {
+        await _pickImages();
+      }
+    }
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -597,7 +979,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             ],
           ),
           Text(
-            widget.groupName,
+            _displayGroupName,
             style: TextStyle(color: Colors.grey[400], fontSize: 12),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -636,6 +1018,35 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             );
           },
         ),
+        if (AppCapabilities.current.isDesktop)
+          IconButton(
+            tooltip: 'Paste from Clipboard',
+            icon: const Icon(
+              Icons.content_paste_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+            onPressed: _handleDesktopPaste,
+          ),
+        if (!AppCapabilities.current.chatEnabled)
+          IconButton(
+            tooltip: 'Edit Group',
+            icon: _isOpeningEditGroup
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      color: _accent,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : const Icon(
+                    Icons.edit_outlined,
+                    color: Colors.white,
+                    size: 21,
+                  ),
+            onPressed: _isOpeningEditGroup ? null : _openEditGroup,
+          ),
       ],
       bottom: PreferredSize(
         preferredSize: Size.fromHeight(hasMedia ? 94.0 : 46.0),
@@ -818,7 +1229,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
                   builder: (_) => DuplicateFinderScreen(
                     initialImages: images,
                     groupId: widget.groupId,
-                    groupName: widget.groupName,
+                    groupName: _displayGroupName,
                     accentColor: _accent,
                   ),
                 ),
@@ -1097,7 +1508,72 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
         .watch(bookmarkControllerProvider)
         .isBookmarked(img.imageUrl);
 
-    return Scaffold(
+    void goPrev() {
+      if (_index > 0) {
+        _pageCtrl.previousPage(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeInOut,
+        );
+      }
+    }
+
+    void goNext() {
+      if (_index < widget.images.length - 1) {
+        _pageCtrl.nextPage(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeInOut,
+        );
+      }
+    }
+
+    return DesktopMediaViewerShortcuts(
+      onPrevious: goPrev,
+      onNext: goNext,
+      onToggleFullscreen: () => setState(() => _overlayOn = !_overlayOn),
+      onBookmark: _toggleBookmark,
+      onSlideshow: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SlideshowScreen(
+            images: widget.images,
+            initialIndex: _index,
+            accentColor: widget.accentColor,
+            groupName: widget.groupName,
+          ),
+        ),
+      ),
+      onGoogleLens: img.isVideo
+          ? null
+          : () => GoogleLensService.search(
+                context: context,
+                imageUrl: img.imageUrl,
+              ),
+      onWallpaper: img.isVideo
+          ? null
+          : () => WallpaperAndWidgetSheet.show(
+                context,
+                photoId: 'gal_${img.imageId}',
+                imageUrl: img.imageUrl,
+                title: (img.caption?.trim().isNotEmpty ?? false)
+                    ? img.caption!.trim()
+                    : widget.groupName,
+                subtitle: 'Queendom Gallery',
+              ),
+      onDelete: () async {
+        final ok = await _confirmDelete();
+        if (ok == true) {
+          await widget.onDelete(img.imageId);
+          if (context.mounted) Navigator.pop(context);
+        }
+      },
+      onEscape: () => Navigator.pop(context),
+      accentColor: widget.accentColor,
+      helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+        isApple: isAppleDesktopPlatform(),
+        hasLens: !img.isVideo,
+        hasWallpaper: !img.isVideo,
+      ),
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
@@ -1124,6 +1600,12 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
             ),
             loadingBuilder: (context, event) =>
                 const Center(child: CircularProgressIndicator()),
+          ),
+
+          GalleryNavigationControls(
+            controller: _pageCtrl,
+            currentIndex: _index,
+            imageCount: widget.images.length,
           ),
 
           // ── Overlay ────────────────────────────────────────────────────
@@ -1436,6 +1918,7 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -1470,29 +1953,63 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _UploadSheet extends StatelessWidget {
-  final List<File> files;
+  final List<File> imageFiles;
+  final List<File> videoFiles;
+  final int unsupportedCount;
   final Color accentColor;
-  final bool isVideo;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
   const _UploadSheet({
-    required this.files,
+    required this.imageFiles,
+    required this.videoFiles,
+    this.unsupportedCount = 0,
     required this.accentColor,
-    this.isVideo = false,
     required this.onConfirm,
     required this.onCancel,
   });
 
+  bool get _hasImages => imageFiles.isNotEmpty;
+  bool get _hasVideos => videoFiles.isNotEmpty;
+  bool get _isMixed => _hasImages && _hasVideos;
+  int get _totalCount => imageFiles.length + videoFiles.length;
+
   @override
   Widget build(BuildContext context) {
+    final previewItems = <({File file, bool isVideo})>[
+      for (final f in imageFiles) (file: f, isVideo: false),
+      for (final f in videoFiles) (file: f, isVideo: true),
+    ];
+
+    final headerTitle = _isMixed
+        ? 'Upload ${imageFiles.length} photo${imageFiles.length == 1 ? '' : 's'} & ${videoFiles.length} video${videoFiles.length == 1 ? '' : 's'}'
+        : _hasVideos
+            ? 'Upload ${videoFiles.length} video${videoFiles.length == 1 ? '' : 's'}'
+            : 'Upload ${imageFiles.length} photo${imageFiles.length == 1 ? '' : 's'}';
+
+    final confirmLabel = _isMixed
+        ? 'Upload $_totalCount Items'
+        : _hasVideos
+            ? 'Upload ${videoFiles.length} Video${videoFiles.length == 1 ? '' : 's'}'
+            : 'Upload ${imageFiles.length} Photo${imageFiles.length == 1 ? '' : 's'}';
+
+    final qualityBadgeText = _isMixed
+        ? 'Media HD'
+        : _hasVideos
+            ? 'Video HD'
+            : 'Original HD';
+
     return AiCompanionBottomSheet(
       avoidKeyboard: true,
       accentColor: accentColor,
-      badgeIcon: isVideo ? Icons.videocam_rounded : Icons.cloud_upload_rounded,
-      cueHint: isVideo
-          ? 'ready to upload selected videos'
-          : 'ready to upload selected photos',
+      badgeIcon: _hasVideos && !_hasImages
+          ? Icons.videocam_rounded
+          : Icons.cloud_upload_rounded,
+      cueHint: _isMixed
+          ? 'ready to upload selected media'
+          : _hasVideos
+              ? 'ready to upload selected videos'
+              : 'ready to upload selected photos',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1502,23 +2019,27 @@ class _UploadSheet extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    isVideo
-                        ? Icons.videocam_rounded
-                        : Icons.photo_library_outlined,
+                    _isMixed
+                        ? Icons.perm_media_rounded
+                        : _hasVideos
+                            ? Icons.videocam_rounded
+                            : Icons.photo_library_outlined,
                     color: accentColor,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    isVideo
-                        ? 'Upload ${files.length} video${files.length == 1 ? '' : 's'}'
-                        : 'Upload ${files.length} photo${files.length == 1 ? '' : 's'}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                  Expanded(
+                    child: Text(
+                      headerTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1533,13 +2054,15 @@ class _UploadSheet extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          isVideo ? Icons.videocam_rounded : Icons.hd_outlined,
+                          _hasVideos && !_hasImages
+                              ? Icons.videocam_rounded
+                              : Icons.hd_outlined,
                           size: 14,
                           color: accentColor,
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          isVideo ? 'Video HD' : 'Original HD',
+                          qualityBadgeText,
                           style: TextStyle(
                             color: accentColor,
                             fontSize: 11,
@@ -1552,14 +2075,28 @@ class _UploadSheet extends StatelessWidget {
                 ],
               ),
             ),
+            if (unsupportedCount > 0) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '$unsupportedCount unsupported file${unsupportedCount == 1 ? '' : 's'} ignored',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11.5),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             SizedBox(
               height: 90,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: files.length,
+                itemCount: previewItems.length,
                 itemBuilder: (context, index) {
+                  final item = previewItems[index];
                   return Container(
                     width: 80,
                     height: 80,
@@ -1573,7 +2110,7 @@ class _UploadSheet extends StatelessWidget {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(9),
-                      child: isVideo
+                      child: item.isVideo
                           ? Container(
                               color: Colors.black54,
                               child: const Center(
@@ -1584,7 +2121,7 @@ class _UploadSheet extends StatelessWidget {
                                 ),
                               ),
                             )
-                          : Image.file(files[index], fit: BoxFit.cover),
+                          : Image.file(item.file, fit: BoxFit.cover),
                     ),
                   );
                 },
@@ -1623,11 +2160,7 @@ class _UploadSheet extends StatelessWidget {
                         onConfirm();
                       },
                       icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                      label: Text(
-                        isVideo
-                            ? 'Upload ${files.length} Video${files.length == 1 ? '' : 's'}'
-                            : 'Upload ${files.length} Photo${files.length == 1 ? '' : 's'}',
-                      ),
+                      label: Text(confirmLabel),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: accentColor,
                         foregroundColor: Colors.white,
@@ -1656,42 +2189,81 @@ class _EmptyGallery extends StatelessWidget {
   final Color accentColor;
   final bool isVideo;
   final VoidCallback onUpload;
+  final VoidCallback? onPaste;
 
   const _EmptyGallery({
     required this.accentColor,
     this.isVideo = false,
     required this.onUpload,
+    this.onPaste,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = AppCapabilities.current.isDesktop;
+    final pasteShortcutLabel =
+        AppCapabilities.current.platform == TargetPlatform.macOS
+            ? '⌘V'
+            : 'Ctrl+V';
+
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            isVideo
-                ? Icons.videocam_outlined
-                : Icons.photo_library_outlined,
-            size: 52,
-            color: accentColor.withValues(alpha: 0.6),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            isVideo ? 'No videos yet' : 'No photos yet',
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              isVideo
+                  ? Icons.videocam_outlined
+                  : Icons.photo_library_outlined,
+              size: 52,
+              color: accentColor.withValues(alpha: 0.6),
             ),
-          ),
-          const SizedBox(height: 28),
-          ElevatedButton(
-            onPressed: onUpload,
-            style: ElevatedButton.styleFrom(backgroundColor: accentColor),
-            child: Text(isVideo ? 'Add Videos' : 'Add Photos'),
-          ),
-        ],
+            const SizedBox(height: 20),
+            Text(
+              isVideo ? 'No videos yet' : 'No photos yet',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+            if (isDesktop) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Drag & drop photos or videos here, or press $pasteShortcutLabel to paste',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.white54,
+                ),
+              ),
+            ],
+            const SizedBox(height: 28),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton(
+                  onPressed: onUpload,
+                  style: ElevatedButton.styleFrom(backgroundColor: accentColor),
+                  child: Text(isVideo ? 'Add Videos' : 'Add Photos'),
+                ),
+                if (isDesktop && onPaste != null)
+                  OutlinedButton.icon(
+                    onPressed: onPaste,
+                    icon: const Icon(Icons.content_paste_rounded, size: 18),
+                    label: const Text('Paste from Clipboard'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: accentColor,
+                      side: BorderSide(color: accentColor.withValues(alpha: 0.6)),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1709,6 +2281,7 @@ class _GalleryGrid extends ConsumerWidget {
   final Color accentColor;
   final String currentUserId;
   final VoidCallback onUpload;
+  final VoidCallback? onPaste;
   final Future<void> Function(String imageId) onDelete;
 
   const _GalleryGrid({
@@ -1719,6 +2292,7 @@ class _GalleryGrid extends ConsumerWidget {
     required this.accentColor,
     required this.currentUserId,
     required this.onUpload,
+    this.onPaste,
     required this.onDelete,
   });
 
@@ -1729,6 +2303,7 @@ class _GalleryGrid extends ConsumerWidget {
         accentColor: accentColor,
         isVideo: isVideo,
         onUpload: onUpload,
+        onPaste: onPaste,
       );
     }
 
@@ -2215,7 +2790,29 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return DesktopMediaViewerShortcuts(
+      onPlayPause: _togglePlay,
+      onToggleFullscreen: () => setState(() => _overlayOn = !_overlayOn),
+      onDelete: () async {
+        final ok = await _confirmDelete();
+        if (ok == true) {
+          await widget.onDelete(widget.video.imageId);
+          if (context.mounted) {
+            Navigator.pop(context);
+          }
+        }
+      },
+      onEscape: () => Navigator.pop(context),
+      accentColor: widget.accentColor,
+      helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+        isApple: isAppleDesktopPlatform(),
+        hasPlayPause: true,
+        hasSlideshow: false,
+        hasBookmark: false,
+        hasLens: false,
+        hasWallpaper: false,
+      ),
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -2359,6 +2956,7 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

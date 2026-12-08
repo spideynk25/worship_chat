@@ -71,36 +71,36 @@ class AiCharacterFaceSpec {
 
 const Map<AiCharacterId, AiCharacterFaceSpec> kAiCharacterFaceSpecs = {
   AiCharacterId.sakura: AiCharacterFaceSpec(
-    leftEyeCenter: Offset(0.436, 0.336),
-    rightEyeCenter: Offset(0.564, 0.336),
-    eyeRadiusX: 0.027,
-    eyeRadiusY: 0.018,
-    leftBrowOuter: Offset(0.402, 0.296),
-    leftBrowPeak: Offset(0.436, 0.289),
-    leftBrowInner: Offset(0.464, 0.296),
-    leftCheekCenter: Offset(0.424, 0.368),
-    mouthCenter: Offset(0.500, 0.428),
-    mouthHalfWidth: 0.028,
-    lidTopColor: Color(0xFFCEBFC8),
-    lidCreaseColor: Color(0xFFB39DA8),
-    lidBottomColor: Color(0xFFD8B5BE),
+    leftEyeCenter: Offset(0.426, 0.264),
+    rightEyeCenter: Offset(0.578, 0.264),
+    eyeRadiusX: 0.025,
+    eyeRadiusY: 0.017,
+    leftBrowOuter: Offset(0.394, 0.236),
+    leftBrowPeak: Offset(0.426, 0.228),
+    leftBrowInner: Offset(0.456, 0.236),
+    leftCheekCenter: Offset(0.424, 0.305),
+    mouthCenter: Offset(0.502, 0.344),
+    mouthHalfWidth: 0.026,
+    lidTopColor: Color(0xFFF6D9D5),
+    lidCreaseColor: Color(0xFFE0B4B0),
+    lidBottomColor: Color(0xFFF3C7C5),
     blushColor: Color(0xFFFF6B9D),
-    browColor: Color(0xFFA56B6E),
+    browColor: Color(0xFF8C535A),
     lashColor: Color(0xFF1A1216),
     irisGlowColor: Color(0xFF86EFAC),
-    cameraZoom: 1.02,
+    cameraZoom: 1.00,
     cameraShiftY: 0.0,
   ),
   AiCharacterId.hinata: AiCharacterFaceSpec(
-    leftEyeCenter: Offset(0.436, 0.324),
-    rightEyeCenter: Offset(0.558, 0.323),
+    leftEyeCenter: Offset(0.428, 0.235),
+    rightEyeCenter: Offset(0.571, 0.235),
     eyeRadiusX: 0.029,
-    eyeRadiusY: 0.020,
-    leftBrowOuter: Offset(0.402, 0.284),
-    leftBrowPeak: Offset(0.436, 0.276),
-    leftBrowInner: Offset(0.466, 0.284),
-    leftCheekCenter: Offset(0.434, 0.360),
-    mouthCenter: Offset(0.497, 0.392),
+    eyeRadiusY: 0.016,
+    leftBrowOuter: Offset(0.396, 0.205),
+    leftBrowPeak: Offset(0.428, 0.197),
+    leftBrowInner: Offset(0.458, 0.205),
+    leftCheekCenter: Offset(0.425, 0.275),
+    mouthCenter: Offset(0.500, 0.312),
     mouthHalfWidth: 0.024,
     lidTopColor: Color(0xFFF5EAE4),
     lidCreaseColor: Color(0xFFDCC3BE),
@@ -109,19 +109,19 @@ const Map<AiCharacterId, AiCharacterFaceSpec> kAiCharacterFaceSpecs = {
     browColor: Color(0xFF282644),
     lashColor: Color(0xFF191628),
     irisGlowColor: Color(0xFFE9D5FF),
-    cameraZoom: 1.02,
+    cameraZoom: 1.00,
     cameraShiftY: 0.0,
   ),
   AiCharacterId.nami: AiCharacterFaceSpec(
-    leftEyeCenter: Offset(0.554, 0.158),
-    rightEyeCenter: Offset(0.658, 0.137),
-    eyeRadiusX: 0.025,
-    eyeRadiusY: 0.019,
-    leftBrowOuter: Offset(0.526, 0.120),
-    leftBrowPeak: Offset(0.554, 0.112),
-    leftBrowInner: Offset(0.582, 0.120),
-    leftCheekCenter: Offset(0.558, 0.194),
-    mouthCenter: Offset(0.610, 0.206),
+    leftEyeCenter: Offset(0.408, 0.250),
+    rightEyeCenter: Offset(0.533, 0.240),
+    eyeRadiusX: 0.024,
+    eyeRadiusY: 0.017,
+    leftBrowOuter: Offset(0.380, 0.218),
+    leftBrowPeak: Offset(0.408, 0.210),
+    leftBrowInner: Offset(0.436, 0.216),
+    leftCheekCenter: Offset(0.415, 0.286),
+    mouthCenter: Offset(0.478, 0.324),
     mouthHalfWidth: 0.024,
     lidTopColor: Color(0xFFF8E6D6),
     lidCreaseColor: Color(0xFFDCBEA8),
@@ -130,20 +130,20 @@ const Map<AiCharacterId, AiCharacterFaceSpec> kAiCharacterFaceSpecs = {
     browColor: Color(0xFF8C4E35),
     lashColor: Color(0xFF1D1310),
     irisGlowColor: Color(0xFFFDE68A),
-    cameraZoom: 1.02,
+    cameraZoom: 1.00,
     cameraShiftY: 0.0,
   ),
   AiCharacterId.makima: AiCharacterFaceSpec(
-    leftEyeCenter: Offset(0.444, 0.295),
-    rightEyeCenter: Offset(0.556, 0.295),
-    eyeRadiusX: 0.026,
-    eyeRadiusY: 0.015,
-    leftBrowOuter: Offset(0.416, 0.264),
-    leftBrowPeak: Offset(0.444, 0.258),
-    leftBrowInner: Offset(0.472, 0.264),
-    leftCheekCenter: Offset(0.448, 0.332),
-    mouthCenter: Offset(0.500, 0.360),
-    mouthHalfWidth: 0.024,
+    leftEyeCenter: Offset(0.436, 0.217),
+    rightEyeCenter: Offset(0.558, 0.218),
+    eyeRadiusX: 0.025,
+    eyeRadiusY: 0.014,
+    leftBrowOuter: Offset(0.406, 0.192),
+    leftBrowPeak: Offset(0.436, 0.186),
+    leftBrowInner: Offset(0.464, 0.192),
+    leftCheekCenter: Offset(0.435, 0.254),
+    mouthCenter: Offset(0.497, 0.289),
+    mouthHalfWidth: 0.023,
     lidTopColor: Color(0xFFEED4C7),
     lidCreaseColor: Color(0xFFD5B1A3),
     lidBottomColor: Color(0xFFEDCAC0),
@@ -151,7 +151,7 @@ const Map<AiCharacterId, AiCharacterFaceSpec> kAiCharacterFaceSpecs = {
     browColor: Color(0xFF753832),
     lashColor: Color(0xFF1B1214),
     irisGlowColor: Color(0xFFFACC15),
-    cameraZoom: 1.02,
+    cameraZoom: 1.00,
     cameraShiftY: 0.0,
   ),
 };
@@ -202,8 +202,8 @@ class AiLiveMotionSample {
         breathWave: 0.0,
         swayWave: 0.0,
         headTiltRad: switch (mood) {
-          AiCompanionAvatarMood.thinking => -0.068,
-          AiCompanionAvatarMood.working => 0.024,
+          AiCompanionAvatarMood.thinking => -0.024,
+          AiCompanionAvatarMood.working => 0.014,
           _ => 0.0,
         },
         offsetXFactor: 0.0,
@@ -247,23 +247,23 @@ class AiLiveMotionSample {
     final (double tiltBias, double tiltAmp, double dyAmp, double scaleAmp) =
         switch (mood) {
       AiCompanionAvatarMood.excited => (
-          0.020,
-          0.048,
-          0.034,
-          0.045 + 0.018 * bounce,
+          0.012,
+          0.024,
+          0.018,
+          0.028 + 0.012 * bounce,
         ),
       AiCompanionAvatarMood.wishing => (
-          0.026,
-          0.038,
-          0.030,
-          0.036 +
-              0.026 *
+          0.016,
+          0.020,
+          0.016,
+          0.024 +
+              0.018 *
                   math.pow(math.max(0.0, math.sin(progress * twoPi * 2)), 4),
         ),
-      AiCompanionAvatarMood.thinking => (-0.075, 0.028, 0.022, 0.028),
-      AiCompanionAvatarMood.working => (0.024, 0.030, 0.032, 0.032 + 0.014 * bounce),
-      AiCompanionAvatarMood.concerned => (0.0, 0.018, 0.020, 0.022),
-      AiCompanionAvatarMood.idle => (0.0, 0.040, 0.028, 0.034),
+      AiCompanionAvatarMood.thinking => (-0.025, 0.014, 0.012, 0.016),
+      AiCompanionAvatarMood.working => (0.014, 0.012, 0.014, 0.018 + 0.008 * bounce),
+      AiCompanionAvatarMood.concerned => (0.0, 0.012, 0.012, 0.014),
+      AiCompanionAvatarMood.idle => (0.0, 0.018, 0.014, 0.020),
     };
 
     final pupilOffset = switch (mood) {
@@ -304,11 +304,12 @@ class AiLiveMotionSample {
   }
 }
 
-/// Renders a live, cropped-and-framed companion portrait with calibrated facial emotions,
-/// periodic blinking, parallax particles, crystalline shimmer sweep, and luminous halo ring.
+/// Renders a live, upper-body companion portrait with mood-matched pose artwork,
+/// rounded arms-visible framing, periodic blinking, and crystalline sweep border.
 class AiCompanionLivePortrait extends StatelessWidget {
   final AiCharacterProfile profile;
   final double size;
+  final double? height;
   final AiCompanionAvatarMood mood;
   final Color ringAccent;
   final double progress;
@@ -323,6 +324,7 @@ class AiCompanionLivePortrait extends StatelessWidget {
     super.key,
     required this.profile,
     required this.size,
+    this.height,
     required this.mood,
     required this.ringAccent,
     required this.progress,
@@ -336,6 +338,10 @@ class AiCompanionLivePortrait extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final portraitHeight = height ?? size;
+    final cornerRadius =
+        (math.min(size, portraitHeight) * 0.24).clamp(6.0, 28.0);
+    final innerRadius = math.max(4.0, cornerRadius - borderWidth * 0.45);
     final spec = faceSpecForCharacter(profile.id);
     final motion = AiLiveMotionSample.evaluate(
       progress: progress,
@@ -344,9 +350,10 @@ class AiCompanionLivePortrait extends StatelessWidget {
       forceRestPose: !animate,
     );
 
+    final activeAssetPath = profile.assetPathForMood(mood);
     final totalZoom = spec.cameraZoom * motion.scaleBoost;
     final panX = motion.offsetXFactor * size;
-    final panY = (spec.cameraShiftY + motion.offsetYFactor) * size;
+    final panY = (spec.cameraShiftY + motion.offsetYFactor) * portraitHeight;
 
     final rigMatrix = Matrix4.identity()
       ..translateByDouble(panX, panY, 0.0, 1.0)
@@ -370,18 +377,37 @@ class AiCompanionLivePortrait extends StatelessWidget {
         moodColor: moodColor,
         mood: mood,
         borderWidth: borderWidth,
+        cornerRadius: cornerRadius,
         reactionProgress: reactionProgress,
       ),
       child: Padding(
         padding: EdgeInsets.all(borderWidth * 0.45),
-        child: ClipOval(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(innerRadius),
           child: SizedBox(
             width: size,
-            height: size,
+            height: portraitHeight,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: Color(0xFF140D26)),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: const Alignment(0.0, -0.15),
+                      radius: 0.92,
+                      colors: [
+                        Color.lerp(
+                          const Color(0xFF1A1432),
+                          profile.primaryColor,
+                          0.16,
+                        )!,
+                        const Color(0xFF120D24),
+                        const Color(0xFF0C0918),
+                      ],
+                      stops: const [0.0, 0.58, 1.0],
+                    ),
+                  ),
+                ),
                 Transform(
                   alignment: Alignment.center,
                   transform: rigMatrix,
@@ -389,12 +415,12 @@ class AiCompanionLivePortrait extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Image.asset(
-                        profile.assetPath,
-                        key: imageKey ?? ValueKey(profile.assetPath),
-                        fit: BoxFit.cover,
+                        activeAssetPath,
+                        key: imageKey ?? ValueKey(activeAssetPath),
+                        fit: BoxFit.contain,
                         alignment: Alignment.center,
                         gaplessPlayback: true,
-                        cacheWidth: (size * 3.2).round().clamp(128, 640),
+                        cacheWidth: (size * 3.2).round().clamp(160, 720),
                         errorBuilder: fallbackBuilder ??
                             (_, _, _) => Container(
                                   color: const Color(0xFF281934),
@@ -419,6 +445,25 @@ class AiCompanionLivePortrait extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Soft edge feather blends 3:4 margins smoothly on square frames.
+                if (size / math.max(1.0, portraitHeight) > 0.85)
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            const Color(0xFF0E0B1D).withValues(alpha: 0.82),
+                            Colors.transparent,
+                            Colors.transparent,
+                            const Color(0xFF0E0B1D).withValues(alpha: 0.82),
+                          ],
+                          stops: const [0.0, 0.16, 0.84, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
                 IgnorePointer(
                   child: CustomPaint(
                     painter: _AiInnerAtmospherePainter(
@@ -427,6 +472,7 @@ class AiCompanionLivePortrait extends StatelessWidget {
                       primaryColor: profile.primaryColor,
                       softColor: profile.softColor,
                       moodColor: moodColor,
+                      cornerRadius: innerRadius,
                       shimmerSweep: motion.shimmerSweep,
                       showParticles: showParticles,
                       animate: animate,
@@ -444,6 +490,7 @@ class AiCompanionLivePortrait extends StatelessWidget {
 }
 
 class _AiFacialExpressionPainter extends CustomPainter {
+  static const double _sourceAspect = 896.0 / 1200.0;
   final AiCharacterFaceSpec spec;
   final AiCharacterProfile profile;
   final AiCompanionAvatarMood mood;
@@ -460,30 +507,53 @@ class _AiFacialExpressionPainter extends CustomPainter {
     required this.reactionProgress,
   });
 
+  Rect _containedImageRect(Size canvasSize) {
+    final w = canvasSize.width;
+    final h = math.max(1.0, canvasSize.height);
+    if (w / h > _sourceAspect) {
+      final imgW = h * _sourceAspect;
+      return Rect.fromLTWH((w - imgW) * 0.5, 0.0, imgW, h);
+    }
+    final imgH = w / _sourceAspect;
+    return Rect.fromLTWH(0.0, (h - imgH) * 0.5, w, imgH);
+  }
+
+  Offset _map(Rect img, Offset norm) =>
+      Offset(img.left + norm.dx * img.width, img.top + norm.dy * img.height);
+
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+    // Dedicated thinking & working pose portraits already depict full eye gaze,
+    // brows, arms, and active task gestures without synthetic face patches.
+    if (mood == AiCompanionAvatarMood.thinking && profile.hasCustomThinkingArt) {
+      return;
+    }
+    if (mood == AiCompanionAvatarMood.working && profile.hasCustomWorkingArt) {
+      return;
+    }
+
+    final img = _containedImageRect(size);
+    final w = img.width;
     final blushAlpha = switch (mood) {
-      AiCompanionAvatarMood.wishing => 0.40,
-      AiCompanionAvatarMood.excited => 0.34,
-      AiCompanionAvatarMood.working => 0.16,
-      AiCompanionAvatarMood.idle => 0.04,
-      AiCompanionAvatarMood.thinking => 0.06,
+      AiCompanionAvatarMood.wishing => 0.34,
+      AiCompanionAvatarMood.excited => 0.28,
+      AiCompanionAvatarMood.working => 0.10,
+      AiCompanionAvatarMood.idle => 0.03,
+      AiCompanionAvatarMood.thinking => 0.04,
       AiCompanionAvatarMood.concerned => 0.02,
     };
 
     if (blushAlpha > 0.05) {
       _paintCheekBlush(
         canvas,
-        Offset(spec.leftCheekCenter.dx * w, spec.leftCheekCenter.dy * h),
+        _map(img, spec.leftCheekCenter),
         w,
         blushAlpha,
         showHatchLines: false,
       );
       _paintCheekBlush(
         canvas,
-        Offset(spec.rightCheekCenter.dx * w, spec.rightCheekCenter.dy * h),
+        _map(img, spec.rightCheekCenter),
         w,
         blushAlpha,
         showHatchLines: false,
@@ -491,23 +561,123 @@ class _AiFacialExpressionPainter extends CustomPainter {
     }
 
     if (mood == AiCompanionAvatarMood.excited) {
-      _paintSmileRadiance(canvas, size);
+      _paintSmileRadiance(canvas, img);
     } else if (mood == AiCompanionAvatarMood.concerned) {
-      _paintConcernedAtmosphere(canvas, size);
+      _paintConcernedAtmosphere(canvas, img);
+    } else if (mood == AiCompanionAvatarMood.working &&
+        !profile.hasCustomWorkingArt) {
+      _paintFocusedWorkHoloScreen(canvas, img);
     }
 
     _paintEyeWithBlinkAndSparkle(
       canvas,
-      size,
+      img,
       centerNorm: spec.leftEyeCenter,
       isLeft: true,
     );
     _paintEyeWithBlinkAndSparkle(
       canvas,
-      size,
+      img,
       centerNorm: spec.rightEyeCenter,
       isLeft: false,
     );
+  }
+
+  void _paintFocusedWorkHoloScreen(Canvas canvas, Rect img) {
+    final screenCenter = _map(img, const Offset(0.50, 0.72));
+    final screenW = img.width * 0.62;
+    final screenH = img.height * 0.24;
+    final screenRect = Rect.fromCenter(
+      center: screenCenter,
+      width: screenW,
+      height: screenH,
+    );
+    final rRect = RRect.fromRectAndRadius(
+      screenRect,
+      Radius.circular(math.max(4.0, screenH * 0.16)),
+    );
+
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF38BDF8).withValues(alpha: 0.36),
+          profile.thinkingColor.withValues(alpha: 0.18),
+          Colors.transparent,
+        ],
+      ).createShader(
+        Rect.fromCenter(
+          center: screenCenter,
+          width: screenW * 1.35,
+          height: screenH * 1.8,
+        ),
+      );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: screenCenter,
+        width: screenW * 1.25,
+        height: screenH * 1.5,
+      ),
+      glowPaint,
+    );
+
+    canvas.drawRRect(
+      rRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            const Color(0xFF0F2942).withValues(alpha: 0.68),
+            const Color(0xFF1A1536).withValues(alpha: 0.62),
+          ],
+        ).createShader(screenRect),
+    );
+    canvas.drawRRect(
+      rRect,
+      Paint()
+        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.82)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (img.width * 0.018).clamp(0.9, 1.8),
+    );
+
+    if (img.width >= 36) {
+      final barMargin = screenW * 0.14;
+      final barY = screenRect.top + screenH * 0.38;
+      final barW = screenW - barMargin * 2;
+      final barH = math.max(2.0, screenH * 0.14);
+      final track = Rect.fromLTWH(
+        screenRect.left + barMargin,
+        barY,
+        barW,
+        barH,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(track, Radius.circular(barH)),
+        Paint()..color = Colors.white.withValues(alpha: 0.18),
+      );
+      final fillFrac = 0.28 + 0.62 * ((math.sin(progress * math.pi * 2) + 1) * 0.5);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(track.left, track.top, barW * fillFrac, barH),
+          Radius.circular(barH),
+        ),
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [Color(0xFF38BDF8), Color(0xFF4ADE80)],
+          ).createShader(track),
+      );
+
+      final linePaint = Paint()
+        ..color = const Color(0xFF7DD3FC).withValues(alpha: 0.72)
+        ..strokeWidth = (barH * 0.5).clamp(0.8, 1.4)
+        ..strokeCap = StrokeCap.round;
+      final lineY = screenRect.top + screenH * 0.72;
+      canvas.drawLine(
+        Offset(track.left, lineY),
+        Offset(track.left + barW * 0.55, lineY),
+        linePaint,
+      );
+    }
   }
 
   void _paintCheekBlush(
@@ -548,9 +718,9 @@ class _AiFacialExpressionPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _paintSmileRadiance(Canvas canvas, Size size) {
-    final mouth = Offset(spec.mouthCenter.dx * size.width, spec.mouthCenter.dy * size.height);
-    final radius = size.width * 0.050;
+  void _paintSmileRadiance(Canvas canvas, Rect img) {
+    final mouth = _map(img, spec.mouthCenter);
+    final radius = img.width * 0.050;
     final paint = Paint()
       ..shader = RadialGradient(
         colors: [
@@ -561,9 +731,9 @@ class _AiFacialExpressionPainter extends CustomPainter {
     canvas.drawCircle(mouth, radius, paint);
   }
 
-  void _paintConcernedAtmosphere(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+  void _paintConcernedAtmosphere(Canvas canvas, Rect img) {
+    final w = img.width;
+    final h = img.height;
 
     // Subtle cool upper mood vignette only (no opaque brow/skin blobs over face art).
     final shadowPaint = Paint()
@@ -574,11 +744,14 @@ class _AiFacialExpressionPainter extends CustomPainter {
           const Color(0xFF1D1536).withValues(alpha: 0.22),
           Colors.transparent,
         ],
-      ).createShader(Rect.fromLTWH(0, h * 0.06, w, h * 0.24));
-    canvas.drawRect(Rect.fromLTWH(0, h * 0.06, w, h * 0.24), shadowPaint);
+      ).createShader(Rect.fromLTWH(img.left, img.top + h * 0.06, w, h * 0.22));
+    canvas.drawRect(
+      Rect.fromLTWH(img.left, img.top + h * 0.06, w, h * 0.22),
+      shadowPaint,
+    );
 
     // Classic delicate anime concern bead well clear of face/hair on upper-right rim
-    final dropCenter = Offset(w * 0.76, h * 0.27);
+    final dropCenter = _map(img, const Offset(0.76, 0.20));
     final dropSize = (w * 0.026).clamp(1.6, 3.6);
     final dropPath = Path()
       ..moveTo(dropCenter.dx, dropCenter.dy - dropSize * 1.15)
@@ -603,14 +776,15 @@ class _AiFacialExpressionPainter extends CustomPainter {
 
   void _paintEyeWithBlinkAndSparkle(
     Canvas canvas,
-    Size size, {
+    Rect img, {
     required Offset centerNorm,
     required bool isLeft,
   }) {
-    final w = size.width;
-    final h = size.height;
-    final cx = centerNorm.dx * w;
-    final cy = centerNorm.dy * h;
+    final w = img.width;
+    final h = img.height;
+    final mappedCenter = _map(img, centerNorm);
+    final cx = mappedCenter.dx;
+    final cy = mappedCenter.dy;
     final rx = spec.eyeRadiusX * w;
     final ry = spec.eyeRadiusY * h;
 
@@ -756,6 +930,7 @@ class _AiInnerAtmospherePainter extends CustomPainter {
   final Color primaryColor;
   final Color softColor;
   final Color moodColor;
+  final double cornerRadius;
   final double shimmerSweep;
   final bool showParticles;
   final bool animate;
@@ -767,6 +942,7 @@ class _AiInnerAtmospherePainter extends CustomPainter {
     required this.primaryColor,
     required this.softColor,
     required this.moodColor,
+    required this.cornerRadius,
     required this.shimmerSweep,
     required this.showParticles,
     required this.animate,
@@ -775,8 +951,10 @@ class _AiInnerAtmospherePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rRect = RRect.fromRectAndRadius(rect, Radius.circular(cornerRadius));
     final center = Offset(size.width * 0.5, size.height * 0.5);
-    final radius = size.width * 0.5;
+    final radius = math.max(size.width, size.height) * 0.58;
 
     // 1. Subtle radial inner rim tint matching current mood
     final rimPaint = Paint()
@@ -785,14 +963,14 @@ class _AiInnerAtmospherePainter extends CustomPainter {
           Colors.transparent,
           Colors.transparent,
           moodColor.withValues(
-            alpha: mood == AiCompanionAvatarMood.idle ? 0.16 : 0.28,
+            alpha: mood == AiCompanionAvatarMood.idle ? 0.14 : 0.24,
           ),
         ],
         stops: const [0.0, 0.72, 1.0],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawCircle(center, radius, rimPaint);
+    canvas.drawRRect(rRect, rimPaint);
 
-    // 2. Crystalline holographic light sweep gliding softly across the circular glass
+    // 2. Crystalline holographic light sweep gliding softly across the glass
     if (animate && shimmerSweep > -0.3 && shimmerSweep < 1.3) {
       final sweepCenter = Offset(
         size.width * shimmerSweep,
@@ -805,8 +983,8 @@ class _AiInnerAtmospherePainter extends CustomPainter {
           end: Alignment.bottomRight,
           colors: [
             Colors.white.withValues(alpha: 0.0),
-            Colors.white.withValues(alpha: 0.11),
-            moodColor.withValues(alpha: 0.08),
+            Colors.white.withValues(alpha: 0.08),
+            moodColor.withValues(alpha: 0.06),
             Colors.white.withValues(alpha: 0.0),
           ],
           stops: const [0.0, 0.44, 0.56, 1.0],
@@ -817,43 +995,33 @@ class _AiInnerAtmospherePainter extends CustomPainter {
             height: bandWidth * 2.4,
           ),
         );
-      canvas.drawCircle(center, radius, beamPaint);
+      canvas.drawRRect(rRect, beamPaint);
     }
 
-    // 3. Drifting floating foreground motes / hearts / work sparks inside the portrait frame
-    if (showParticles && animate) {
-      final moteCount = mood == AiCompanionAvatarMood.wishing ||
-              mood == AiCompanionAvatarMood.excited ||
-              mood == AiCompanionAvatarMood.working
-          ? 7
-          : 5;
+    // 3. Delicate floating motes strictly along the outer dark margins
+    if (showParticles && animate && size.width >= 48) {
+      final moteCount =
+          mood == AiCompanionAvatarMood.wishing ||
+              mood == AiCompanionAvatarMood.excited
+          ? 6
+          : 4;
       for (int i = 0; i < moteCount; i++) {
         final seed = (i * 0.37) % 1.0;
         final driftY = ((progress * 1.0 + seed) % 1.0);
-        final y = size.height * (0.95 - driftY * 0.90);
-        final sideBase = (i.isEven ? 0.14 : 0.86) + ((seed - 0.5) * 0.14);
+        final y = size.height * (0.94 - driftY * 0.88);
+        final sideBase = (i.isEven ? 0.09 : 0.91) + ((seed - 0.5) * 0.06);
         final x = size.width * sideBase +
-            math.sin((progress * math.pi * 2) + i * 1.4) * (size.width * 0.04);
-
-        final distFromCenter = (Offset(x, y) - center).distance;
-        if (distFromCenter < radius * 0.56) continue; // Keep clear of face & upper torso!
+            math.sin((progress * math.pi * 2) + i * 1.4) * (size.width * 0.02);
 
         final fade = math.sin(driftY * math.pi).clamp(0.0, 1.0);
-        final dotR = (size.width * 0.024).clamp(1.1, 3.0);
+        final dotR = (size.width * 0.020).clamp(1.0, 2.6);
 
         if (mood == AiCompanionAvatarMood.wishing && i % 2 == 0) {
           _drawTinyHeart(
             canvas,
             Offset(x, y),
-            dotR * 1.65,
-            softColor.withValues(alpha: 0.78 * fade),
-          );
-        } else if (mood == AiCompanionAvatarMood.working && i.isOdd) {
-          _drawTinySpark(
-            canvas,
-            Offset(x, y),
-            dotR * 1.55,
-            const Color(0xFFFBBF24).withValues(alpha: 0.88 * fade),
+            dotR * 1.5,
+            softColor.withValues(alpha: 0.72 * fade),
           );
         } else {
           canvas.drawCircle(
@@ -861,51 +1029,7 @@ class _AiInnerAtmospherePainter extends CustomPainter {
             dotR,
             Paint()
               ..color = (i.isEven ? softColor : moodColor)
-                  .withValues(alpha: 0.78 * fade),
-          );
-        }
-      }
-
-      if (mood == AiCompanionAvatarMood.thinking) {
-        // Expressive anime thought-bubble triad gliding cleanly in outer top-right perimeter
-        for (int i = 0; i < 3; i++) {
-          final wave = (0.5 + 0.5 * math.sin(progress * math.pi * 2 - i * 0.85))
-              .clamp(0.25, 1.0);
-          final orbCenter = Offset(
-            size.width * (0.76 + i * 0.055),
-            size.height * (0.28 - i * 0.058),
-          );
-          final orbR = (size.width * (0.017 + i * 0.008)).clamp(1.1, 3.8);
-          canvas.drawCircle(
-            orbCenter,
-            orbR,
-            Paint()..color = softColor.withValues(alpha: 0.86 * wave),
-          );
-          canvas.drawCircle(
-            orbCenter,
-            orbR,
-            Paint()
-              ..color = moodColor.withValues(alpha: 0.90 * wave)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = (orbR * 0.34).clamp(0.6, 1.4),
-          );
-        }
-      } else if (mood == AiCompanionAvatarMood.working) {
-        // Crisp counter-rotating inner progression ticks along outer glass rim
-        final tickPaint = Paint()
-          ..color = const Color(0xFFFBBF24).withValues(alpha: 0.72)
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = (size.width * 0.022).clamp(1.2, 2.5);
-        final arcR = radius * 0.92;
-        final baseAngle = progress * math.pi * 2;
-        for (int i = 0; i < 3; i++) {
-          canvas.drawArc(
-            Rect.fromCircle(center: center, radius: arcR),
-            baseAngle + i * (math.pi * 2 / 3),
-            math.pi * 0.24,
-            false,
-            tickPaint,
+                  .withValues(alpha: 0.68 * fade),
           );
         }
       }
@@ -915,20 +1039,11 @@ class _AiInnerAtmospherePainter extends CustomPainter {
     if (reactionProgress > 0.0 && reactionProgress < 0.7) {
       final wave = reactionProgress / 0.7;
       final wavePaint = Paint()
-        ..color = softColor.withValues(alpha: (1.0 - wave) * 0.42)
+        ..color = softColor.withValues(alpha: (1.0 - wave) * 0.36)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = (size.width * 0.045 * (1.0 - wave)).clamp(0.8, 3.2);
-      canvas.drawCircle(center, radius * (0.35 + 0.62 * wave), wavePaint);
+        ..strokeWidth = (size.width * 0.04 * (1.0 - wave)).clamp(0.8, 2.8);
+      canvas.drawCircle(center, radius * (0.32 + 0.55 * wave), wavePaint);
     }
-  }
-
-  void _drawTinySpark(Canvas canvas, Offset c, double s, Color color) {
-    final p = Paint()
-      ..color = color
-      ..strokeWidth = (s * 0.36).clamp(0.8, 1.6)
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(c.dx - s, c.dy), Offset(c.dx + s, c.dy), p);
-    canvas.drawLine(Offset(c.dx, c.dy - s), Offset(c.dx, c.dy + s), p);
   }
 
   void _drawTinyHeart(Canvas canvas, Offset c, double s, Color color) {
@@ -964,6 +1079,7 @@ class _AiSweepRingPainter extends CustomPainter {
   final Color moodColor;
   final AiCompanionAvatarMood mood;
   final double borderWidth;
+  final double cornerRadius;
   final double reactionProgress;
 
   const _AiSweepRingPainter({
@@ -973,19 +1089,27 @@ class _AiSweepRingPainter extends CustomPainter {
     required this.moodColor,
     required this.mood,
     required this.borderWidth,
+    required this.cornerRadius,
     required this.reactionProgress,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
-    final radius = (math.min(size.width, size.height) - borderWidth) * 0.5;
-    final rect = Rect.fromCircle(center: center, radius: radius);
+    final inset = borderWidth * 0.5;
+    final rect = Rect.fromLTWH(
+      inset,
+      inset,
+      math.max(1.0, size.width - borderWidth),
+      math.max(1.0, size.height - borderWidth),
+    );
+    final rRect = RRect.fromRectAndRadius(rect, Radius.circular(cornerRadius));
 
     final angle = progress * math.pi * 2;
     final ringPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = borderWidth + (reactionProgress > 0 ? 0.6 * (1.0 - reactionProgress) : 0.0)
+      ..strokeWidth =
+          borderWidth +
+          (reactionProgress > 0 ? 0.6 * (1.0 - reactionProgress) : 0.0)
       ..shader = SweepGradient(
         transform: GradientRotation(angle),
         colors: [
@@ -998,7 +1122,7 @@ class _AiSweepRingPainter extends CustomPainter {
         stops: const [0.0, 0.32, 0.45, 0.64, 1.0],
       ).createShader(rect);
 
-    canvas.drawCircle(center, radius, ringPaint);
+    canvas.drawRRect(rRect, ringPaint);
   }
 
   @override

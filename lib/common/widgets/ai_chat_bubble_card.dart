@@ -62,6 +62,7 @@ class AiCompanionStateBuilder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final liveCtrl = AiLiveTaskController.instance;
     var hasScope = false;
     try {
       ProviderScope.containerOf(context, listen: false);
@@ -70,25 +71,38 @@ class AiCompanionStateBuilder extends StatelessWidget {
       hasScope = false;
     }
 
-    if (hasScope) {
-      return Consumer(
-        builder: (context, ref, _) {
-          final settings = ref.watch(aiAssistantSettingsProvider);
-          return builder(context, settings.enabled, settings.character);
-        },
-      );
-    }
-
     return ListenableBuilder(
       listenable: Listenable.merge([
-        aiCompanionEnabledNotifier,
-        aiCompanionCharacterNotifier,
+        liveCtrl.authenticatedNotifier,
+        liveCtrl.authScreenOpenNotifier,
       ]),
-      builder: (context, _) => builder(
-        context,
-        aiCompanionEnabledNotifier.value,
-        aiCompanionCharacterNotifier.value,
-      ),
+      builder: (context, _) {
+        final authAllowed = liveCtrl.isAiAccessAllowed;
+        if (hasScope) {
+          return Consumer(
+            builder: (context, ref, _) {
+              final settings = ref.watch(aiAssistantSettingsProvider);
+              return builder(
+                context,
+                settings.enabled && authAllowed,
+                settings.character,
+              );
+            },
+          );
+        }
+
+        return ListenableBuilder(
+          listenable: Listenable.merge([
+            aiCompanionEnabledNotifier,
+            aiCompanionCharacterNotifier,
+          ]),
+          builder: (context, _) => builder(
+            context,
+            aiCompanionEnabledNotifier.value && authAllowed,
+            aiCompanionCharacterNotifier.value,
+          ),
+        );
+      },
     );
   }
 }
@@ -187,7 +201,9 @@ class _AiBubbleProfileAvatarState extends State<AiBubbleProfileAvatar>
                 width: avatarInnerSize,
                 height: avatarInnerSize,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(
+                    (avatarInnerSize * 0.24).clamp(6.0, 28.0),
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: profile.primaryColor.withValues(alpha: 0.36),
@@ -207,7 +223,8 @@ class _AiBubbleProfileAvatarState extends State<AiBubbleProfileAvatar>
                   animate: isAnimating,
                   borderWidth: 1.75,
                   imageKey:
-                      widget.imageKey ?? ValueKey('snackbar_${profile.assetPath}'),
+                      widget.imageKey ??
+                      ValueKey('snackbar_${profile.assetPathForMood(widget.mood)}'),
                   fallbackBuilder: (_, _, _) => Container(
                     color: const Color(0xFF281934),
                     alignment: Alignment.center,

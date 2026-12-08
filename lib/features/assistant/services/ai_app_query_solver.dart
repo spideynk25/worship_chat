@@ -255,6 +255,7 @@ class AiAppQuerySolver {
       ev.title,
       connectedGroupName: resolvedGroupName,
       connectedGroupId: ev.connectedGroupId,
+      description: ev.description,
     );
   }
 
@@ -685,7 +686,7 @@ Worship Chat Complete App Knowledge (A to Z):
             .where((item) => item.daysUntil == 1)
             .toList();
         lines.add(
-          'Events/Birthdays Tomorrow (${DateFormat('MMM d').format(tomorrow)}): ${tomorrowEvents.isEmpty ? 'None (0)' : tomorrowEvents.map((e) => '${e.event.title} [${e.isBirthday ? 'Birthday' : 'Event'}]').join(', ')}',
+          'Events/Birthdays Tomorrow (${DateFormat('MMM d').format(tomorrow)}): ${tomorrowEvents.isEmpty ? 'None (0)' : tomorrowEvents.map((e) => '${TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(e.event)} [${e.isBirthday ? 'Birthday' : 'Event'}]').join(', ')}',
         );
       }
 
@@ -694,7 +695,7 @@ Worship Chat Complete App Knowledge (A to Z):
             .where((item) => item.daysUntil <= 7)
             .toList();
         lines.add(
-          'Next 7 Days Events (${weekEvents.length}): ${weekEvents.isEmpty ? 'None' : weekEvents.map((e) => '${DateFormat('MMM d').format(e.nextDate)}: ${e.event.title}').join('; ')}',
+          'Next 7 Days Events (${weekEvents.length}): ${weekEvents.isEmpty ? 'None' : weekEvents.map((e) => '${DateFormat('MMM d').format(e.nextDate)}: ${TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(e.event)}').join('; ')}',
         );
       }
 

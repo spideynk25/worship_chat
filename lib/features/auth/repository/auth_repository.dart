@@ -14,6 +14,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/screens/login_screen.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
 import 'package:worship_chat/models/user_model.dart';
 
@@ -220,9 +221,13 @@ class AuthRepository {
         log('⚠️ Could not pre-cache user data on login: $e');
       }
 
+      AiLiveTaskController.instance.setAuthenticated(true);
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(
+          settings: const RouteSettings(name: HomeScreen.routeName),
+          builder: (_) => const HomeScreen(),
+        ),
         (_) => false,
       );
     } on FirebaseAuthException catch (e) {
@@ -453,9 +458,13 @@ class AuthRepository {
       }
 
       if (navigateHomeOnComplete && context != null && context.mounted) {
+        AiLiveTaskController.instance.setAuthenticated(true);
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (context) => const HomeScreen()),
+          MaterialPageRoute(
+            settings: const RouteSettings(name: HomeScreen.routeName),
+            builder: (context) => const HomeScreen(),
+          ),
           (route) => false,
         );
       }
@@ -584,9 +593,20 @@ class AuthRepository {
         }
       }
       await auth.signOut();
+      try {
+        if (Hive.isBoxOpen('userBox')) {
+          await Hive.box<UserModel>('userBox').delete('currentUser');
+        }
+      } catch (e) {
+        log('Error clearing Hive user cache on logout: $e');
+      }
+      AiLiveTaskController.instance.setAuthenticated(false);
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (context) => const LoginScreen()),
+        MaterialPageRoute(
+          settings: const RouteSettings(name: LoginScreen.routeName),
+          builder: (context) => const LoginScreen(),
+        ),
         (route) => false,
       );
     } catch (e) {

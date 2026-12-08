@@ -204,6 +204,7 @@ class GoogleLensService {
     @visibleForTesting bool? allowInAppWebViewOverride,
     @visibleForTesting WebViewController Function()? webViewControllerBuilder,
     @visibleForTesting Future<String?> Function(String)? localUploadHandlerOverride,
+    @visibleForTesting Future<bool> Function(Uri, LaunchMode)? launchUrlOverride,
   }) async {
     HapticFeedback.lightImpact();
 
@@ -247,6 +248,8 @@ class GoogleLensService {
       preferExternal: false,
       context: context,
       showFeedback: showFeedback,
+      localUploadHandlerOverride: localUploadHandlerOverride,
+      launchUrlOverride: launchUrlOverride,
     );
   }
 
@@ -257,6 +260,8 @@ class GoogleLensService {
     String? imageUrl,
     String? localPath,
     bool showFeedback = true,
+    @visibleForTesting Future<String?> Function(String)? localUploadHandlerOverride,
+    @visibleForTesting Future<bool> Function(Uri, LaunchMode)? launchUrlOverride,
   }) async {
     final resolved = _resolveSources(imageUrl: imageUrl, localPath: localPath);
     if (!resolved.hasValidLocalFile && !resolved.hasValidRemoteUrl) {
@@ -275,6 +280,8 @@ class GoogleLensService {
       preferExternal: true,
       context: context,
       showFeedback: showFeedback,
+      localUploadHandlerOverride: localUploadHandlerOverride,
+      launchUrlOverride: launchUrlOverride,
     );
   }
 
@@ -328,6 +335,8 @@ class GoogleLensService {
     required bool preferExternal,
     BuildContext? context,
     bool showFeedback = true,
+    Future<String?> Function(String)? localUploadHandlerOverride,
+    Future<bool> Function(Uri, LaunchMode)? launchUrlOverride,
   }) async {
     bool success = false;
 
@@ -345,24 +354,33 @@ class GoogleLensService {
       }
     }
 
-    if (!success && resolvedUrl != null) {
+    var effectiveUrl = resolvedUrl;
+    if (!success &&
+        (effectiveUrl == null || effectiveUrl.isEmpty) &&
+        resolvedPath != null &&
+        resolvedPath.isNotEmpty &&
+        (!Platform.isAndroid || !preferExternal)) {
+      effectiveUrl = await (localUploadHandlerOverride ?? uploadLocalImageForLensUrl)(
+        resolvedPath,
+      );
+    }
+
+    if (!success && effectiveUrl != null && effectiveUrl.isNotEmpty) {
       try {
-        final isAlreadyLensOrSearchUrl = resolvedUrl.contains('lens.google.com') ||
-            resolvedUrl.contains('www.google.com/search');
+        final isAlreadyLensOrSearchUrl = effectiveUrl.contains('lens.google.com') ||
+            effectiveUrl.contains('www.google.com/search');
         final targetUri = Uri.parse(
-          isAlreadyLensOrSearchUrl ? resolvedUrl : buildLensWebUrl(resolvedUrl),
+          isAlreadyLensOrSearchUrl ? effectiveUrl : buildLensWebUrl(effectiveUrl),
         );
-        success = await launchUrl(
+        final launcher = launchUrlOverride ?? ((uri, mode) => launchUrl(uri, mode: mode));
+        success = await launcher(
           targetUri,
-          mode: preferExternal
+          preferExternal
               ? LaunchMode.externalApplication
               : LaunchMode.inAppBrowserView,
         );
         if (!success) {
-          success = await launchUrl(
-            targetUri,
-            mode: LaunchMode.platformDefault,
-          );
+          success = await launcher(targetUri, LaunchMode.platformDefault);
         }
       } catch (e) {
         log('GoogleLensService web url error: $e');

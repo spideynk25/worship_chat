@@ -2,6 +2,7 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,13 @@ export 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 export 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 export 'package:worship_chat/common/widgets/ai_companion_pickers.dart';
 export 'package:worship_chat/common/widgets/custom_snackbar.dart';
+
+DateTime parseFirestoreTimestamp(dynamic raw, {DateTime? fallback}) {
+  if (raw is Timestamp) return raw.toDate();
+  if (raw is DateTime) return raw;
+  if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+  return fallback ?? DateTime.fromMillisecondsSinceEpoch(0);
+}
 
 String? safeCurrentUserId() {
   try {

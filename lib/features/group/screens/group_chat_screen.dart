@@ -26,6 +26,7 @@ import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/group_info_screen.dart';
 import 'package:worship_chat/features/group/services/roleplay_service.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
+import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/widgets/group_bottom_chat_field_widget.dart';
 import 'package:worship_chat/features/group/widgets/group_chat_list_widget.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
@@ -1709,8 +1710,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                 Flexible(
                   child: Text(
                     isToday
-                        ? 'Birthday: ${activeEvent.title} (Today)'
-                        : 'Birthday: ${activeEvent.title} (in $lowestDiff day${lowestDiff > 1 ? 's' : ''})',
+                        ? 'Birthday: ${TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(activeEvent)} (Today)'
+                        : 'Birthday: ${TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(activeEvent)} (in $lowestDiff day${lowestDiff > 1 ? 's' : ''})',
                     style: TextStyle(
                       color: isToday ? const Color(0xFFFFD700) : Colors.white70,
                       fontSize: 11.5,

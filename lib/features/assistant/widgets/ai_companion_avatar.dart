@@ -17,6 +17,7 @@ const Color kCompanionMintGreen = Color(0xFF4ADE80);
 /// calibrated facial expressions, companion-themed aura particles, and thinking rings.
 class AiCompanionAvatar extends StatefulWidget {
   final double size;
+  final double? height;
   final AiCompanionAvatarMood mood;
   final AiCharacterId character;
   final bool showPetals;
@@ -26,6 +27,7 @@ class AiCompanionAvatar extends StatefulWidget {
   const AiCompanionAvatar({
     super.key,
     this.size = 96,
+    this.height,
     this.mood = AiCompanionAvatarMood.idle,
     this.character = AiCharacterId.sakura,
     this.showPetals = true,
@@ -133,7 +135,12 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
   Widget build(BuildContext context) {
     final profile = aiCharacterById(widget.character);
     final size = widget.size;
-    final outerSize = widget.showPetals ? size * 1.24 : size * 1.1;
+    final portraitHeight = widget.height ?? size;
+    final padFactor = widget.showPetals ? 1.24 : 1.1;
+    final outerWidth = size * padFactor;
+    final outerHeight = portraitHeight + size * (padFactor - 1.0);
+    final cornerRadius =
+        (math.min(size, portraitHeight) * 0.24).clamp(6.0, 28.0);
     final accent = _ringColorForMood(widget.mood, profile);
 
     final avatarBody = AnimatedBuilder(
@@ -143,7 +150,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
         final reaction = _reactionController.isAnimating ? _reactionController.value : 0.0;
         final breath = widget.enableAnimation ? math.sin(t * math.pi * 2) : 0.0;
         final floatDy = widget.enableAnimation
-            ? breath * (size * 0.026).clamp(0.8, 3.0)
+            ? breath * (size * 0.024).clamp(0.8, 2.8)
             : 0.0;
         final haloAlpha = widget.mood == AiCompanionAvatarMood.thinking ||
                 widget.mood == AiCompanionAvatarMood.working ||
@@ -158,8 +165,8 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
 
         return RepaintBoundary(
           child: SizedBox(
-            width: outerSize,
-            height: outerSize,
+            width: outerWidth,
+            height: outerHeight,
             child: Stack(
               alignment: Alignment.center,
               clipBehavior: Clip.none,
@@ -170,7 +177,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
                     widget.mood == AiCompanionAvatarMood.wishing ||
                     widget.mood == AiCompanionAvatarMood.concerned)
                   CustomPaint(
-                    size: Size.square(outerSize),
+                    size: Size(outerWidth, outerHeight),
                     painter: _AiCompanionAuraPainter(
                       progress: t,
                       characterId: profile.id,
@@ -186,9 +193,9 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
                   offset: Offset(0, floatDy),
                   child: Container(
                     width: size,
-                    height: size,
+                    height: portraitHeight,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(cornerRadius),
                       boxShadow: [
                         BoxShadow(
                           color: accent.withValues(
@@ -202,6 +209,7 @@ class _AiCompanionAvatarState extends State<AiCompanionAvatar>
                     child: AiCompanionLivePortrait(
                       profile: profile,
                       size: size,
+                      height: portraitHeight,
                       mood: widget.mood,
                       ringAccent: accent,
                       progress: t,
@@ -259,7 +267,18 @@ class _AiCompanionAuraPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final baseRadius = size.width * 0.44;
+    final baseRx = size.width * 0.44;
+    final baseRy = size.height * 0.44;
+    final baseRect = Rect.fromCenter(
+      center: center,
+      width: baseRx * 2,
+      height: baseRy * 2,
+    );
+    final outerRect = Rect.fromCenter(
+      center: center,
+      width: baseRx * 2.1,
+      height: baseRy * 2.1,
+    );
     final isWorking = mood == AiCompanionAvatarMood.working;
     final isThinking = mood == AiCompanionAvatarMood.thinking;
     final isConcerned = mood == AiCompanionAvatarMood.concerned;
@@ -272,14 +291,14 @@ class _AiCompanionAuraPainter extends CustomPainter {
         ..strokeWidth = (size.width * 0.028).clamp(1.8, 3.4);
       final startAngle = progress * math.pi * 2;
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: baseRadius),
+        baseRect,
         startAngle,
         math.pi * 0.85,
         false,
         workPaint,
       );
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: baseRadius * 1.05),
+        outerRect,
         -startAngle * 1.4,
         math.pi * 0.55,
         false,
@@ -296,14 +315,14 @@ class _AiCompanionAuraPainter extends CustomPainter {
 
       final startAngle = progress * math.pi * 2;
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: baseRadius),
+        baseRect,
         startAngle,
         math.pi * 0.72,
         false,
         arcPaint,
       );
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: baseRadius),
+        baseRect,
         startAngle + math.pi,
         math.pi * 0.45,
         false,
@@ -316,10 +335,9 @@ class _AiCompanionAuraPainter extends CustomPainter {
       for (int i = 0; i < particleCount; i++) {
         final angle =
             (progress * math.pi * 2) + (i * math.pi * 2 / particleCount);
-        final orbitR =
-            baseRadius * (0.95 + 0.08 * math.sin(progress * math.pi * 2 + i));
-        final px = center.dx + math.cos(angle) * orbitR;
-        final py = center.dy + math.sin(angle) * orbitR;
+        final pulse = 0.95 + 0.08 * math.sin(progress * math.pi * 2 + i);
+        final px = center.dx + math.cos(angle) * baseRx * pulse;
+        final py = center.dy + math.sin(angle) * baseRy * pulse;
         final alpha =
             (0.45 + 0.35 * math.sin(angle + progress * math.pi)).clamp(
           0.15,
@@ -360,7 +378,7 @@ class _AiCompanionAuraPainter extends CustomPainter {
       oldDelegate.drawPetals != drawPetals;
 }
 
-/// Compact framed circular avatar used inside menu rows, cards, and dashboard pills.
+/// Compact framed upper-body avatar used inside menu rows, cards, and dashboard pills.
 class AiCompanionMiniAvatar extends StatelessWidget {
   final double size;
   final AiCharacterId character;
@@ -376,39 +394,35 @@ class AiCompanionMiniAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final profile = aiCharacterById(character);
-    final spec = faceSpecForCharacter(character);
-    final matrix = Matrix4.identity()
-      ..translateByDouble(0.0, spec.cameraShiftY * size, 0.0, 1.0)
-      ..scaleByDouble(spec.cameraZoom, spec.cameraZoom, 1.0, 1.0);
+    final activeAssetPath = profile.assetPathForMood(mood);
+    final radius = (size * 0.24).clamp(4.0, 12.0);
 
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        color: const Color(0xFF140D26),
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: profile.primaryColor.withValues(alpha: 0.85),
           width: 1.2,
         ),
       ),
-      child: ClipOval(
-        child: Transform(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(math.max(3.0, radius - 1.0)),
+        child: Image.asset(
+          activeAssetPath,
+          key: ValueKey('mini_$activeAssetPath'),
+          fit: BoxFit.contain,
           alignment: Alignment.center,
-          transform: matrix,
-          child: Image.asset(
-            profile.assetPath,
-            key: ValueKey('mini_${profile.assetPath}'),
-            fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => Container(
+            color: const Color(0xFF281934),
             alignment: Alignment.center,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => Container(
-              color: const Color(0xFF281934),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.auto_awesome_rounded,
-                color: profile.softColor,
-                size: size * 0.58,
-              ),
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              color: profile.softColor,
+              size: size * 0.58,
             ),
           ),
         ),

@@ -598,7 +598,7 @@ class _AiCompanionDialogFrameState extends State<AiCompanionDialogFrame>
                           child: Container(
                             padding: const EdgeInsets.all(2.5),
                             decoration: BoxDecoration(
-                              shape: BoxShape.circle,
+                              borderRadius: BorderRadius.circular(14),
                               color: const Color(0xFF141122),
                               boxShadow: [
                                 BoxShadow(

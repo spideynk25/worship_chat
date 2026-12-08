@@ -489,6 +489,69 @@ void main() {
       expect(fakeController.sentMessages.length, equals(1));
       expect(fakeController.sentMessages[0]['type'], equals('queenPooja'));
     });
+
+    testWidgets(
+      'Hides category wish button on macOS and Windows desktop apps',
+      (tester) async {
+        for (final platform in const [
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+        ]) {
+          AppCapabilities.debugOverride = AppCapabilities(
+            platform: platform,
+            isTablet: false,
+          );
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                groupControllerProvider.overrideWithValue(fakeController),
+              ],
+              child: const MaterialApp(
+                home: Scaffold(
+                  body: QueenPoojaQueendomList(),
+                ),
+              ),
+            ),
+          );
+          fakeController.poojaStream.add([testGroup1]);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+
+          expect(find.text('Aura Elixiria Goddesses'), findsOneWidget);
+          expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+          expect(
+            find.byTooltip('Wish all Aura Elixiria Goddesses'),
+            findsNothing,
+          );
+          expect(find.text('🙇🏻‍♂️'), findsNothing);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                groupControllerProvider.overrideWithValue(fakeController),
+              ],
+              child: const MaterialApp(
+                home: Scaffold(
+                  body: QueenRashmikaQueendomList(),
+                ),
+              ),
+            ),
+          );
+          fakeController.rashmikaStream.add([testGroup1]);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+
+          expect(find.text('Aura Elixiria Goddesses'), findsOneWidget);
+          expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+          expect(
+            find.byTooltip('Wish all Aura Elixiria Goddesses'),
+            findsNothing,
+          );
+          expect(find.text('🙇🏻‍♂️'), findsNothing);
+        }
+      },
+    );
   });
 
   group('Category Wish Background Execution & Hive Persistence Tests', () {

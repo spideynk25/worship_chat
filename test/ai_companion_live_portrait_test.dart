@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -445,6 +446,103 @@ void main() {
           screenAvatars.every((a) => a.mood == AiCompanionAvatarMood.working),
           isTrue,
         );
+      },
+    );
+
+    testWidgets(
+      'All companions load waist-up assets in rounded arms-visible framing and ask-AI always resolves thinking even on wish prompts',
+      (tester) async {
+        // 1. Every assetPath, thinkingAssetPath, and workingAssetPath loads cleanly from bundle.
+        for (final character in kAiCharacters) {
+          for (final path in {
+            character.assetPath,
+            character.thinkingAssetPath,
+            character.workingAssetPath,
+          }) {
+            final data = await rootBundle.load(path);
+            expect(data.lengthInBytes, greaterThan(10000), reason: path);
+          }
+          expect(character.hasCustomThinkingArt, isTrue, reason: character.name);
+        }
+
+        // 2. Asking AI anything (even mentioning wishes/birthdays) resolves to thinking.
+        expect(
+          resolveAiCompanionMood(
+            isSending: true,
+            sendingStatus: null,
+          ),
+          AiCompanionAvatarMood.thinking,
+        );
+        expect(
+          resolveAiCompanionMood(
+            isSending: true,
+            sendingStatus: 'Thinking about royal birthday wishes...',
+          ),
+          AiCompanionAvatarMood.thinking,
+        );
+        expect(
+          resolveAiCompanionMood(
+            isSending: true,
+            sendingStatus: 'Creating artwork...',
+          ),
+          AiCompanionAvatarMood.working,
+        );
+
+        // 3. Making progression resolves to working.
+        for (final kind in [
+          AiLiveTaskKind.galleryUpload,
+          AiLiveTaskKind.galleryDownload,
+          AiLiveTaskKind.appUpdate,
+          AiLiveTaskKind.duplicateScan,
+          AiLiveTaskKind.mediaSend,
+          AiLiveTaskKind.generic,
+        ]) {
+          expect(
+            resolveAiCompanionMood(
+              isSending: false,
+              activeTask: AiLiveTaskState(
+                taskId: 1,
+                kind: kind,
+                title: 'Progressing',
+                message: 'Doing task...',
+                progress: 1,
+                maxProgress: 5,
+              ),
+            ),
+            AiCompanionAvatarMood.working,
+          );
+        }
+
+        // 4. Portrait uses ClipRRect + BoxFit.contain (not circular face-only ClipOval).
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AiCompanionAvatar(
+                size: 128,
+                height: 168,
+                character: AiCharacterId.sakura,
+                mood: AiCompanionAvatarMood.thinking,
+                enableAnimation: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(ClipOval), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(AiCompanionLivePortrait),
+            matching: find.byType(ClipRRect),
+          ),
+          findsOneWidget,
+        );
+        final img = tester.widget<Image>(find.byType(Image).first);
+        expect(img.fit, BoxFit.contain);
+        final asset = img.image is ResizeImage
+            ? (img.image as ResizeImage).imageProvider as AssetImage
+            : img.image as AssetImage;
+        expect(asset.assetName, 'assets/images/sakura_thinking.jpg');
       },
     );
   });

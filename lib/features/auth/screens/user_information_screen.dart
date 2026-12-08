@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/app_media_picker_sheet.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 
 class UserInformationScreen extends ConsumerStatefulWidget {
@@ -15,7 +16,8 @@ class UserInformationScreen extends ConsumerStatefulWidget {
       _UserInformationScreenState();
 }
 
-class _UserInformationScreenState extends ConsumerState<UserInformationScreen> {
+class _UserInformationScreenState extends ConsumerState<UserInformationScreen>
+    with AiAuthLockMixin {
   final TextEditingController nameController = TextEditingController();
   File? image;
   String? selectedImageUrl;

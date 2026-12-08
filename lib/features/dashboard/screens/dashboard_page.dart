@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:developer';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
@@ -15,19 +20,58 @@ import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
 import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
+import 'package:worship_chat/features/dashboard/widgets/desktop_media_target_sheet.dart';
 import 'package:worship_chat/features/dashboard/widgets/event_shortcuts_widget.dart';
+import 'package:worship_chat/features/dashboard/widgets/recent_gallery_photos_section.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/dashboard/widgets/todo_page.dart';
+import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
+import 'package:worship_chat/features/group/services/desktop_media_intake_service.dart';
+import 'package:worship_chat/features/status/controller/status_controller.dart';
+import 'package:worship_chat/features/status/widgets/status_stories_strip.dart';
 import 'package:worship_chat/models/bookmark_model.dart';
+import 'package:worship_chat/models/group.dart';
+import 'package:worship_chat/models/group_gallery_image.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
-  const DashboardPage({super.key});
+  /// Tracks whether the Dashboard tab is currently the visible Home tab so
+  /// desktop drag-and-drop / paste only intercepts when Dashboard is focused.
+  static final ValueNotifier<bool> activeDashboardNotifier =
+      ValueNotifier<bool>(true);
+
+  /// Optional test overrides to inject status/gallery content without Firebase.
+  @visibleForTesting
+  final List<Map<String, dynamic>>? overrideStatuses;
+
+  @visibleForTesting
+  final List<GroupModel>? overrideGalleryGroups;
+
+  @visibleForTesting
+  final List<GroupGalleryImage>? overrideGalleryImages;
+
+  const DashboardPage({
+    super.key,
+    this.overrideStatuses,
+    this.overrideGalleryGroups,
+    this.overrideGalleryImages,
+  });
 
   @override
   ConsumerState<DashboardPage> createState() => _DashboardPageState();
 }
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
+  final GlobalKey<RecentGalleryPhotosSectionState> _recentGalleryKey =
+      GlobalKey<RecentGalleryPhotosSectionState>();
+
+  StreamSubscription<bool>? _dragHoverSubscription;
+  StreamSubscription<List<String>>? _droppedPathsSubscription;
+  StreamSubscription<void>? _pasteTriggerSubscription;
+  bool _isDragHovering = false;
+  bool _isProcessingIntake = false;
+  bool _acquiredDesktopIntake = false;
+  DateTime? _lastShortcutPasteAt;
+
   String get currentUserId {
     try {
       return FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -37,6 +81,171 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   }
   bool _imagesPreloaded = false;
   bool _imageLoadFailed = false;
+
+  bool get _isDashboardIntakeActive =>
+      mounted &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      DashboardPage.activeDashboardNotifier.value;
+
+  @override
+  void initState() {
+    super.initState();
+    DashboardPage.activeDashboardNotifier.addListener(_onDashboardTabActivityChanged);
+    if (AppCapabilities.current.isDesktop) {
+      _setupDesktopMediaIntake();
+    }
+  }
+
+  void _onDashboardTabActivityChanged() {
+    if (!mounted) return;
+    if (!DashboardPage.activeDashboardNotifier.value && _isDragHovering) {
+      setState(() => _isDragHovering = false);
+    }
+    _syncDesktopPasteRegistration();
+  }
+
+  void _setupDesktopMediaIntake() {
+    final intake = DesktopMediaIntakeService.instance;
+    _syncDesktopPasteRegistration();
+    _dragHoverSubscription = intake.dragHoverStream.listen((hovering) {
+      if (!mounted) return;
+      final isActive = hovering && _isDashboardIntakeActive;
+      if (_isDragHovering != isActive) {
+        setState(() => _isDragHovering = isActive);
+      }
+    });
+    _droppedPathsSubscription = intake.droppedPathsStream.listen((paths) {
+      if (!_isDashboardIntakeActive) return;
+      if (_isDragHovering) {
+        setState(() => _isDragHovering = false);
+      }
+      _handleDesktopMediaPaths(paths, fromDrop: true);
+    });
+    _pasteTriggerSubscription = intake.pasteTriggerStream.listen((_) {
+      if (!_isDashboardIntakeActive) return;
+      _handleDesktopPaste(isShortcut: true);
+    });
+  }
+
+  void _syncDesktopPasteRegistration() {
+    final shouldAcquire =
+        AppCapabilities.current.isDesktop &&
+        DashboardPage.activeDashboardNotifier.value;
+    if (shouldAcquire && !_acquiredDesktopIntake) {
+      _acquiredDesktopIntake = true;
+      DesktopMediaIntakeService.instance.acquireNativePaste();
+    } else if (!shouldAcquire && _acquiredDesktopIntake) {
+      _acquiredDesktopIntake = false;
+      DesktopMediaIntakeService.instance.releaseNativePaste();
+    }
+  }
+
+  @override
+  void dispose() {
+    DashboardPage.activeDashboardNotifier.removeListener(_onDashboardTabActivityChanged);
+    _dragHoverSubscription?.cancel();
+    _droppedPathsSubscription?.cancel();
+    _pasteTriggerSubscription?.cancel();
+    if (_acquiredDesktopIntake) {
+      _acquiredDesktopIntake = false;
+      DesktopMediaIntakeService.instance.releaseNativePaste();
+    }
+    super.dispose();
+  }
+
+  Future<void> _handleDesktopPaste({bool isShortcut = false}) async {
+    if (!_isDashboardIntakeActive || isEditableTextFocused()) return;
+    final now = DateTime.now();
+    if (_isProcessingIntake) return;
+    if (isShortcut &&
+        _lastShortcutPasteAt != null &&
+        now.difference(_lastShortcutPasteAt!).inMilliseconds < 80) {
+      return;
+    }
+    if (isShortcut) {
+      _lastShortcutPasteAt = now;
+    }
+
+    _isProcessingIntake = true;
+    try {
+      final paths =
+          await DesktopMediaIntakeService.instance.readClipboardMediaPaths();
+      if (!mounted) return;
+      if (paths.isEmpty) {
+        AppSnackBar.show(
+          context,
+          message: 'Clipboard does not contain an image or video.',
+        );
+        return;
+      }
+      await _processDesktopMediaPaths(paths, fromDrop: false);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _handleDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    if (!_isDashboardIntakeActive || _isProcessingIntake) return;
+    _isProcessingIntake = true;
+    try {
+      await _processDesktopMediaPaths(rawPaths, fromDrop: fromDrop);
+    } finally {
+      _isProcessingIntake = false;
+    }
+  }
+
+  Future<void> _processDesktopMediaPaths(
+    List<String> rawPaths, {
+    required bool fromDrop,
+  }) async {
+    if (fromDrop && rawPaths.length == 1) {
+      final raw = rawPaths.first.trim();
+      final singlePath = raw.startsWith('file://')
+          ? (Uri.tryParse(raw)?.toFilePath() ?? raw)
+          : raw;
+      if (singlePath.isNotEmpty &&
+          (FileSystemEntity.isDirectorySync(singlePath) ||
+              (singlePath.toLowerCase().endsWith('.zip') &&
+                  File(singlePath).existsSync()))) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => FolderGalleryScreen(
+              initialFolderPath: singlePath,
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    final batch =
+        await DesktopMediaIntakeService.instance.classifyPaths(rawPaths);
+    if (!mounted) return;
+    if (batch.isEmpty) {
+      AppSnackBar.show(
+        context,
+        message: fromDrop
+            ? 'No supported photos or videos found in dropped files.'
+            : 'Clipboard does not contain an image or video.',
+      );
+      return;
+    }
+
+    await DesktopMediaTargetSheet.show(
+      context,
+      imageFiles: batch.imageFiles,
+      videoFiles: batch.videoFiles,
+      unsupportedCount: batch.unsupportedCount,
+      overrideGroups: widget.overrideGalleryGroups,
+    );
+    if (mounted) {
+      unawaited(_recentGalleryKey.currentState?.refresh());
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -76,6 +285,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
       ref.invalidate(todosStreamProvider);
       ref.invalidate(todoStatsProvider);
 
+      if (!AppCapabilities.current.chatEnabled) {
+        ref.invalidate(statusStreamProvider);
+        await _recentGalleryKey.currentState?.refresh();
+      }
+
       // Preload images again if previously failed
       if (_imageLoadFailed) {
         await _preloadImages();
@@ -89,39 +303,90 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: tabColor,
-      backgroundColor: const Color(0xFF1B1528),
-      onRefresh: _handleRefresh,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Banner: hero + stickers + action pills overlaid ──────────
-            _BannerSection(
-              imageLoadFailed: _imageLoadFailed,
-              currentUserId: currentUserId,
+    final showDashboardSocialAndGallery = !AppCapabilities.current.chatEnabled;
+    final isDesktop = AppCapabilities.current.isDesktop;
+
+    Widget content = Stack(
+      children: [
+        RefreshIndicator(
+          color: tabColor,
+          backgroundColor: const Color(0xFF1B1528),
+          onRefresh: _handleRefresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ── Banner: hero + stickers + action pills overlaid ──────────
+                _BannerSection(
+                  imageLoadFailed: _imageLoadFailed,
+                  currentUserId: currentUserId,
+                ),
 
-            // ── Today's Birthday Celebrations Slideshow (Active on birthdays) ──
-            const TodayBirthdaysSlideshowWidget(),
+                // ── Today's Birthday Celebrations Slideshow (Active on birthdays) ──
+                const TodayBirthdaysSlideshowWidget(),
 
-            // ── Birthday & Event Shortcuts ────────────────────────────────
-            const SizedBox(height: 24),
-            const EventShortcutsWidget(),
+                // ── Status / Stories strip on desktop & tablet dashboards ────
+                if (showDashboardSocialAndGallery) ...[
+                  const SizedBox(height: 20),
+                  StatusStoriesStrip(
+                    currentUserUid: currentUserId,
+                    showSectionHeader: true,
+                    showBottomDivider: false,
+                    overrideStatuses: widget.overrideStatuses,
+                  ),
+                ],
 
-            // ── Recent bookmarks ──────────────────────────────────────────
-            const SizedBox(height: 24),
-            _RecentBookmarks(currentUserId: currentUserId),
+                // ── Birthday & Event Shortcuts ────────────────────────────────
+                const SizedBox(height: 24),
+                const EventShortcutsWidget(),
 
-            const SizedBox(height: 36),
-          ],
+                // ── Recently added gallery photos on desktop & tablet dashboards ─
+                if (showDashboardSocialAndGallery) ...[
+                  const SizedBox(height: 24),
+                  RecentGalleryPhotosSection(
+                    key: _recentGalleryKey,
+                    currentUserId: currentUserId,
+                    overrideGroups: widget.overrideGalleryGroups,
+                    overrideImages: widget.overrideGalleryImages,
+                  ),
+                ],
+
+                // ── Recent bookmarks ──────────────────────────────────────────
+                const SizedBox(height: 24),
+                _RecentBookmarks(currentUserId: currentUserId),
+
+                const SizedBox(height: 36),
+              ],
+            ),
+          ),
         ),
-      ),
+        if (_isDragHovering)
+          const DesktopDropOverlay(
+            accentColor: tabColor,
+            title: 'Drop photos, videos, or a folder',
+            subtitle: 'Upload to any Queendom gallery, post Status, or browse folder',
+          ),
+      ],
     );
+
+    if (isDesktop) {
+      final isApple = isAppleDesktopPlatform();
+      content = CallbackShortcuts(
+        bindings: {
+          SingleActivator(
+            LogicalKeyboardKey.keyV,
+            meta: isApple,
+            control: !isApple,
+          ): () => _handleDesktopPaste(isShortcut: true),
+        },
+        child: content,
+      );
+    }
+
+    return content;
   }
 }
 

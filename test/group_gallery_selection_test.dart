@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
+import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/repository/group_gallery_repository.dart';
+import 'package:worship_chat/features/group/screens/edit_group_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
+import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
 class FakeGroupGallerySelectionRepo extends Fake
@@ -46,6 +49,22 @@ class FakeGroupGallerySelectionRepo extends Fake
     String? caption,
     void Function(int uploaded, int total)? onProgress,
   }) async => videoFiles.length;
+}
+
+class FakeGroupCtrlForGalleryEdit extends Fake implements GroupController {
+  final List<GroupModel> cachedGroups;
+  FakeGroupCtrlForGalleryEdit(this.cachedGroups);
+
+  @override
+  List<GroupModel> getCachedGroups(String category) => cachedGroups;
+
+  @override
+  Future<List<int>> getTakenPriorities({
+    required String queendom,
+    required String position,
+    String? excludeGroupId,
+  }) async =>
+      const [];
 }
 
 void main() {
@@ -283,6 +302,99 @@ void main() {
       expect(find.byIcon(Icons.shuffle_rounded), findsOneWidget);
 
       await streamController.close();
+    },
+  );
+
+  testWidgets(
+    'GroupGalleryScreen shows Edit Group action on desktop and opens EditGroupScreen',
+    (tester) async {
+      addTearDown(() => AppCapabilities.debugOverride = null);
+      final testGroup = GroupModel(
+        senderId: 'user1',
+        name: 'Shilpa Shetty',
+        groupId: 'group_test_1',
+        lastMessage: 'All Hail',
+        groupPic: '',
+        membersUid: const ['user1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        position: 'Golden Blossom Goddess',
+        family: 'None',
+        priority: 1,
+        order: 1,
+        livingPlace: 'GOLDEN SANCTUM OF GOLDEN BLOSSOM GODDESS SHILPA SHETTY',
+        wish: 'All Hail Golden Blossom Goddess Shilpa Shetty',
+      );
+
+      final fakeRepo = FakeGroupGallerySelectionRepo(Stream.value(testPhotos));
+      final galleryController = GroupGalleryController(repository: fakeRepo);
+      final groupController = FakeGroupCtrlForGalleryEdit([testGroup]);
+
+      // Hidden on mobile phone
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            groupGalleryControllerProvider.overrideWithValue(galleryController),
+            groupControllerProvider.overrideWithValue(groupController),
+          ],
+          child: const MaterialApp(
+            home: GroupGalleryScreen(
+              groupId: 'group_test_1',
+              groupName: 'Golden Blossom Goddess Shilpa Shetty',
+              accentColor: Color(0xFFFFD700),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Edit Group'), findsNothing);
+
+      // Visible on macOS & Windows and navigates to EditGroupScreen via cache resolution
+      for (final platform in const [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      ]) {
+        AppCapabilities.debugOverride = AppCapabilities(
+          platform: platform,
+          isTablet: false,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              groupGalleryControllerProvider
+                  .overrideWithValue(galleryController),
+              groupControllerProvider.overrideWithValue(groupController),
+            ],
+            child: const MaterialApp(
+              home: GroupGalleryScreen(
+                groupId: 'group_test_1',
+                groupName: 'Golden Blossom Goddess Shilpa Shetty',
+                accentColor: Color(0xFFFFD700),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Edit Group'), findsOneWidget);
+        await tester.tap(find.byTooltip('Edit Group'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EditGroupScreen), findsOneWidget);
+        expect(find.text('Edit Group'), findsOneWidget);
+        expect(find.text('Shilpa Shetty'), findsOneWidget);
+
+        // Pop back cleanly
+        final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
+        await widgetsAppState.didPopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(EditGroupScreen), findsNothing);
+      }
     },
   );
 }

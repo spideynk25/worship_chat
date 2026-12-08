@@ -41,7 +41,7 @@ class GroupController {
     bool? isSubGroup,
     String? subGroupType,
   }) async {
-    groupRepository.updateGroup(
+    return groupRepository.updateGroup(
       context,
       groupId,
       name,

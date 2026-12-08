@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/models/user_model.dart';
 
 /// Semantic category for live in-app progression bubbles.
 enum AiLiveTaskKind {
@@ -243,6 +247,35 @@ AiLiveTaskKind inferAiLiveTaskKind(String title, {AiLiveTaskKind? explicit}) {
   return AiLiveTaskKind.generic;
 }
 
+/// Canonical avatar expression resolver: uses [AiCompanionAvatarMood.thinking]
+/// while asking the AI anything (unless active media work is executing) and
+/// [AiCompanionAvatarMood.working] (or [AiCompanionAvatarMood.wishing] for
+/// active wish deliveries) while making any task progression.
+AiCompanionAvatarMood resolveAiCompanionMood({
+  required bool isSending,
+  String? sendingStatus,
+  AiLiveTaskState? activeTask,
+  bool isExcited = false,
+}) {
+  if (activeTask != null && activeTask.isError) {
+    return AiCompanionAvatarMood.concerned;
+  }
+  if (activeTask != null && !activeTask.isCompleted) {
+    return activeTask.kind == AiLiveTaskKind.wish
+        ? AiCompanionAvatarMood.wishing
+        : AiCompanionAvatarMood.working;
+  }
+  if (isSending) {
+    return isAiWorkingStatus(sendingStatus)
+        ? AiCompanionAvatarMood.working
+        : AiCompanionAvatarMood.thinking;
+  }
+  if (activeTask?.isCompleted == true || isExcited) {
+    return AiCompanionAvatarMood.excited;
+  }
+  return AiCompanionAvatarMood.idle;
+}
+
 /// Global coordinator bridging [BackgroundTaskService] / repositories with both
 /// floating near-profile chat bubbles and [AppSnackBar].
 class AiLiveTaskController {
@@ -273,6 +306,13 @@ class AiLiveTaskController {
     false,
   );
 
+  /// Tracks whether the user has completed authentication and is allowed to access AI.
+  final ValueNotifier<bool> authenticatedNotifier = ValueNotifier<bool>(true);
+
+  /// Tracks whether any unauthenticated auth/landing screen is currently mounted.
+  final ValueNotifier<bool> authScreenOpenNotifier = ValueNotifier<bool>(false);
+
+  int _authScreenDepth = 0;
   int _bottomSnackBarCount = 0;
   String? _pendingTargetLabel;
   Timer? _toastAutoHideTimer;
@@ -481,10 +521,69 @@ class AiLiveTaskController {
     bottomSnackBarVisibleNotifier.value = false;
   }
 
+  void setAuthenticated(bool value) {
+    if (authenticatedNotifier.value == value) return;
+    _runSafe(() {
+      if (authenticatedNotifier.value != value) {
+        authenticatedNotifier.value = value;
+      }
+      if (!value) {
+        clearAll();
+        floatingOverlayVisibleNotifier.value = false;
+      }
+    });
+  }
+
+  void enterAuthScreen() {
+    _authScreenDepth += 1;
+    _runSafe(() {
+      if (_authScreenDepth > 0 && !authScreenOpenNotifier.value) {
+        authScreenOpenNotifier.value = true;
+      }
+    });
+  }
+
+  void exitAuthScreen() {
+    if (_authScreenDepth > 0) {
+      _authScreenDepth -= 1;
+    }
+    _runSafe(() {
+      final shouldBeOpen = _authScreenDepth > 0;
+      if (authScreenOpenNotifier.value != shouldBeOpen) {
+        authScreenOpenNotifier.value = shouldBeOpen;
+      }
+    });
+  }
+
+  /// Returns `true` only when no auth screen is active and authentication has succeeded.
+  bool get isAiAccessAllowed {
+    if (!authenticatedNotifier.value || authScreenOpenNotifier.value) {
+      return false;
+    }
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user != null) {
+          return user.emailVerified;
+        }
+        if (Hive.isBoxOpen('userBox')) {
+          return Hive.box<UserModel>('userBox').get('currentUser') != null;
+        }
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @visibleForTesting
   void resetForTests() {
     clearAll();
     floatingOverlayVisibleNotifier.value = false;
+    _authScreenDepth = 0;
+    authScreenOpenNotifier.value = false;
+    authenticatedNotifier.value = true;
   }
 
   SchedulerPhase? _safeSchedulerPhase() {
@@ -520,5 +619,22 @@ class AiLiveTaskController {
         bottomSnackBarVisibleNotifier.value = visible;
       }
     });
+  }
+}
+
+/// Locks AI Companion access and floating overlay whenever any authentication
+/// or landing screen is active in the widget tree.
+mixin AiAuthLockMixin<T extends StatefulWidget> on State<T> {
+  @override
+  void initState() {
+    super.initState();
+    AiLiveTaskController.instance.setAuthenticated(false);
+    AiLiveTaskController.instance.enterAuthScreen();
+  }
+
+  @override
+  void dispose() {
+    AiLiveTaskController.instance.exitAuthScreen();
+    super.dispose();
   }
 }

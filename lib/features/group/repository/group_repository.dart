@@ -96,7 +96,7 @@ class GroupRepository {
     }
   }
 
-  void updateGroup(
+  Future<void> updateGroup(
     BuildContext context,
     String groupId,
     String name,

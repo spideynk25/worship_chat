@@ -11,6 +11,7 @@ import 'package:worship_chat/features/assistant/widgets/ai_companion_chat_compon
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_media_widgets.dart';
+import 'package:worship_chat/features/auth/screens/login_screen.dart';
 
 class AiAssistantScreen extends ConsumerStatefulWidget {
   static const String routeName = '/ai-assistant';
@@ -129,52 +130,11 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     }
   }
 
-  bool _isWorkingStatus(String? status) {
-    final s = (status ?? '').toLowerCase();
-    return s.contains('creat') ||
-        s.contains('fetch') ||
-        s.contains('search') ||
-        s.contains('upload') ||
-        s.contains('download') ||
-        s.contains('prepar') ||
-        s.contains('send') ||
-        s.contains('work');
-  }
-
-  AiCompanionAvatarMood _resolveMood(
-    bool isSending, {
-    List<AiChatMessage> messages = const [],
-    String? sendingStatus,
-    AiLiveTaskState? activeTask,
-  }) {
-    if (activeTask != null && activeTask.isError) {
-      return AiCompanionAvatarMood.concerned;
-    }
-    if (activeTask != null && !activeTask.isCompleted) {
-      return activeTask.kind == AiLiveTaskKind.wish
-          ? AiCompanionAvatarMood.wishing
-          : AiCompanionAvatarMood.working;
-    }
-    if (isSending) {
-      if (_isWorkingStatus(sendingStatus)) {
-        return AiCompanionAvatarMood.working;
-      }
-      if (messages.isNotEmpty) {
-        final lastContent = messages.last.content.toLowerCase();
-        if (lastContent.contains('wish') || lastContent.contains('birthday')) {
-          return AiCompanionAvatarMood.wishing;
-        }
-      }
-      return AiCompanionAvatarMood.thinking;
-    }
-    if (activeTask?.isCompleted == true || _isExcited) {
-      return AiCompanionAvatarMood.excited;
-    }
-    return AiCompanionAvatarMood.idle;
-  }
-
   @override
   Widget build(BuildContext context) {
+    if (!AiLiveTaskController.instance.isAiAccessAllowed) {
+      return const LoginScreen();
+    }
     final characterId = ref.watch(
       aiAssistantSettingsProvider.select((s) => s.character),
     );
@@ -190,11 +150,11 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     return ValueListenableBuilder<AiLiveTaskState?>(
       valueListenable: AiLiveTaskController.instance.activeTaskNotifier,
       builder: (context, activeTask, _) {
-        final mood = _resolveMood(
-          state.isSending,
-          messages: state.messages,
+        final mood = resolveAiCompanionMood(
+          isSending: state.isSending,
           sendingStatus: state.sendingStatus,
           activeTask: activeTask,
+          isExcited: _isExcited,
         );
         return _buildScaffold(
           context,
@@ -481,8 +441,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
             alignment: Alignment.center,
             children: [
               Container(
-                width: 146,
-                height: 146,
+                width: 158,
+                height: 196,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
@@ -494,7 +454,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 ),
               ),
               AiCompanionAvatar(
-                size: 124,
+                size: 128,
+                height: 168,
                 mood: mood,
                 character: profile.id,
                 showPetals: true,

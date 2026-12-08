@@ -135,12 +135,12 @@ Future<void> main() async {
       Hive.registerAdapter(GroupChatMessageModelAdapter());
       Hive.registerAdapter(GroupGalleryImageAdapter());
       await _safeOpenHiveBox<UserModel>('userBox');
+      await _safeOpenHiveBox('status_cache');
       if (AppCapabilities.current.chatEnabled) {
         await _safeOpenHiveBox('messages');
         await _safeOpenHiveBox('contacts_cache');
         await _safeOpenHiveBox('roleplay_settings');
         await _safeOpenHiveBox('displayImage');
-        await _safeOpenHiveBox('status_cache');
         unawaited(LocationService.instance.resumeActiveLiveLocationTracking());
         unawaited(RoleplayService.instance.restoreActiveSessions());
       }
@@ -178,6 +178,7 @@ Future<void> main() async {
         }
       }
 
+      AiCompanionOverlayController.instance.setAuthenticated(false);
       runApp(ProviderScope(child: MyApp(initialChatScreen: initialChatScreen)));
     },
     (Object error, StackTrace stack) {
@@ -425,7 +426,8 @@ class _RootGateState extends State<RootGate> {
       final cachedUser = Hive.isBoxOpen('userBox')
           ? Hive.box<UserModel>('userBox').get('currentUser')
           : null;
-      if ((user != null && user.emailVerified) || cachedUser != null) {
+      if ((user != null && user.emailVerified) ||
+          (user == null && cachedUser != null)) {
         return const HomeScreen();
       }
       return AppCapabilities.current.chatEnabled
@@ -443,6 +445,7 @@ class _RootGateState extends State<RootGate> {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _watchdogTimer?.cancel();
+    AiCompanionOverlayController.instance.setAuthenticated(target is HomeScreen);
     AiCompanionOverlayController.instance.setBootGateActive(false);
     FirebaseNotificationService.isAppReady = true;
     unawaited(
@@ -517,7 +520,8 @@ class _RootGateState extends State<RootGate> {
           : null;
 
       final bool isLocallyAuthenticated =
-          (user != null && user.emailVerified) || cachedUser != null;
+          (user != null && user.emailVerified) ||
+          (user == null && cachedUser != null);
 
       if (isLocallyAuthenticated) {
         if (user != null) {

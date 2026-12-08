@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
@@ -182,7 +183,9 @@ class _QueendomSearchViewState extends State<QueendomSearchView> {
 
     // 4. Quick flags
     List<GroupModel> finalResults = familyFiltered;
-    if (_unseenOnly && currentUserId != null) {
+    if (!AppCapabilities.current.isDesktop &&
+        _unseenOnly &&
+        currentUserId != null) {
       finalResults = finalResults
           .where((g) => g.hasUnseenForUser(currentUserId))
           .toList();
@@ -707,16 +710,17 @@ class _QueendomSearchViewState extends State<QueendomSearchView> {
           ),
 
           // Unread toggle chip
-          _buildToggleChip(
-            label: 'Has Unseen',
-            icon: Icons.mark_chat_unread_rounded,
-            isActive: _unseenOnly,
-            activeColor: Colors.redAccent,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _unseenOnly = !_unseenOnly);
-            },
-          ),
+          if (!AppCapabilities.current.isDesktop)
+            _buildToggleChip(
+              label: 'Has Unseen',
+              icon: Icons.mark_chat_unread_rounded,
+              isActive: _unseenOnly,
+              activeColor: Colors.redAccent,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _unseenOnly = !_unseenOnly);
+              },
+            ),
 
           // Has sub-groups toggle chip
           _buildToggleChip(
@@ -888,7 +892,7 @@ class _QueendomSearchViewState extends State<QueendomSearchView> {
   Widget _buildResultsStatusBar(int matchCount, int totalTextMatches) {
     final hasFilters = _selectedCategoryIndex != null ||
         _selectedFamily != null ||
-        _unseenOnly ||
+        (!AppCapabilities.current.isDesktop && _unseenOnly) ||
         _hasSubGroupsOnly;
 
     return Container(
@@ -993,8 +997,9 @@ class _QueendomSearchViewState extends State<QueendomSearchView> {
         final subGroups = widget.allGroups
             .where((g) => g.parentGroupId == group.groupId)
             .toList();
-        final hasUnseen =
-            currentUserId != null && group.hasUnseenForUser(currentUserId);
+        final hasUnseen = !AppCapabilities.current.isDesktop &&
+            currentUserId != null &&
+            group.hasUnseenForUser(currentUserId);
         final cardColor =
             _getCategoryColor(group.position, widget.realmThemeColor);
         final matchedSubGroupInfo =

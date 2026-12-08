@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 
 typedef GoogleLensWebViewControllerBuilder = WebViewController Function();
 typedef GoogleLensLocalUploadHandler = Future<String?> Function(String filePath);
@@ -337,8 +338,21 @@ class _GoogleLensScreenState extends State<GoogleLensScreen> {
   @override
   Widget build(BuildContext context) {
     final showProgressBar = _isUploadingLocal || (_isPageLoading && _progress < 1.0);
+    final isApple = isAppleDesktopPlatform();
+    final mod = isApple ? 'Cmd' : 'Ctrl';
 
-    return PopScope(
+    return DesktopMediaViewerShortcuts(
+      onPrevious: _canGoBack ? () => unawaited(_stepBackInWebView()) : null,
+      onNext: _canGoForward ? () => unawaited(_stepForwardInWebView()) : null,
+      onReload: () => unawaited(_reload()),
+      onEscape: () => unawaited(_handleSystemBack()),
+      accentColor: _accentCyan,
+      helpEntries: [
+        const DesktopShortcutEntry(keys: 'Left / Right', description: 'Navigate web history'),
+        DesktopShortcutEntry(keys: '$mod+R', description: 'Reload results'),
+        const DesktopShortcutEntry(keys: 'Esc', description: 'Back or close Google Lens'),
+      ],
+      child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -483,6 +497,7 @@ class _GoogleLensScreenState extends State<GoogleLensScreen> {
           top: false,
           child: _buildBody(),
         ),
+      ),
       ),
     );
   }

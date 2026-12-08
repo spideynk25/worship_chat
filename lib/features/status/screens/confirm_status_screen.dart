@@ -3,11 +3,11 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
+import 'package:worship_chat/features/group/services/gallery_media_service.dart';
 import 'package:worship_chat/features/status/controller/status_controller.dart';
 
 class ConfirmStatusScreen extends ConsumerStatefulWidget {
@@ -80,10 +80,10 @@ class _ConfirmStatusScreenState extends ConsumerState<ConfirmStatusScreen> {
 
   Future<void> _pickMorePhotos() async {
     try {
-      final pickedList = await ImagePicker().pickMultiImage(imageQuality: 90);
+      final pickedList = await GalleryMediaService().pickImages();
       if (pickedList.isNotEmpty && mounted) {
         setState(() {
-          _files.addAll(pickedList.map((x) => File(x.path)));
+          _files.addAll(pickedList);
         });
       }
     } catch (e) {

@@ -14,8 +14,10 @@
 	<string>6.0</string>
 	<key>FirebaseMessagingAutoInitEnabled</key>
 	<false/>
+	<key>CFBundleDisplayName</key>
+	<string>Worship Chat</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>Worship Chat</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/auth/widgets/auth_form_viewport.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 
@@ -13,7 +14,8 @@ class ForgetPasswordScreen extends ConsumerStatefulWidget {
       _ForgetPasswordScreenState();
 }
 
-class _ForgetPasswordScreenState extends ConsumerState<ForgetPasswordScreen> {
+class _ForgetPasswordScreenState extends ConsumerState<ForgetPasswordScreen>
+    with AiAuthLockMixin {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _emailController = TextEditingController();
 

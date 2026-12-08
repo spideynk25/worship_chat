@@ -5,8 +5,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_view/photo_view.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
@@ -348,11 +350,81 @@ class _SlideshowScreenState extends State<SlideshowScreen>
     });
   }
 
+  GroupGalleryImage? get _activeSinglePhoto {
+    if (_maximizedPhoto != null) return _maximizedPhoto;
+    if (_mode != MultiGalleryMode.sameSlide && _playlist.isNotEmpty) {
+      return _playlist[_currentIndex.clamp(0, _playlist.length - 1)];
+    }
+    return null;
+  }
+
+  void _toggleOverlayVisibility() {
+    if (_overlayOn) {
+      _overlayHideTimer?.cancel();
+      setState(() => _overlayOn = false);
+    } else {
+      _showOverlay();
+    }
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    final activePhoto = _activeSinglePhoto;
+    final activeGroupName = activePhoto != null
+        ? (widget.groupNamesMap?[activePhoto.groupId] ?? widget.groupName)
+        : widget.groupName;
+    final activeIsNet = activePhoto != null &&
+        (activePhoto.imageUrl.startsWith('http://') ||
+            activePhoto.imageUrl.startsWith('https://'));
+    final shortcutEntries = DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+      isApple: isAppleDesktopPlatform(),
+      hasPlayPause: true,
+      hasSlideshow: false,
+      hasBookmark: false,
+      hasDelete: false,
+      hasLens: activePhoto != null,
+      hasWallpaper: activePhoto != null && !activePhoto.isVideo,
+    );
+
+    return DesktopMediaViewerShortcuts(
+      onPrevious: _maximizedPhoto == null ? _previous : null,
+      onNext: _maximizedPhoto == null ? _advance : null,
+      onPlayPause: _maximizedPhoto == null ? _togglePlay : null,
+      onToggleFullscreen:
+          _maximizedPhoto == null ? _toggleOverlayVisibility : null,
+      onGoogleLens: activePhoto == null
+          ? null
+          : () => GoogleLensService.search(
+                context: context,
+                imageUrl: activeIsNet ? activePhoto.imageUrl : null,
+                localPath: activeIsNet ? null : activePhoto.imageUrl,
+              ),
+      onWallpaper: (activePhoto == null || activePhoto.isVideo)
+          ? null
+          : () => WallpaperAndWidgetSheet.show(
+                context,
+                photoId: 'ss_${activePhoto.imageId}',
+                imageUrl: activeIsNet ? activePhoto.imageUrl : null,
+                localPath: activeIsNet ? null : activePhoto.imageUrl,
+                title: (activePhoto.caption?.trim().isNotEmpty ?? false)
+                    ? activePhoto.caption!.trim()
+                    : (activeGroupName.isNotEmpty
+                          ? activeGroupName
+                          : 'Worship Slideshow'),
+                subtitle: 'Slideshow',
+              ),
+      onEscape: () {
+        if (_maximizedPhoto != null) {
+          _minimizePhoto();
+        } else {
+          Navigator.pop(context);
+        }
+      },
+      helpEntries: shortcutEntries,
+      accentColor: widget.accentColor,
+      child: PopScope(
       canPop: _maximizedPhoto == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -428,6 +500,7 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                   ],
                 ),
               ),
+      ),
       ),
     );
   }
@@ -1151,6 +1224,28 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                     // Speed menu
                     _SpeedMenu(
                         current: _intervalSeconds, onSelect: _setSpeed),
+
+                    if (AppCapabilities.current.isDesktop)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.keyboard_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        tooltip: 'Keyboard shortcuts (?)',
+                        onPressed: () => DesktopShortcutHelpDialog.show(
+                          context,
+                          entries: DesktopMediaViewerShortcuts
+                              .defaultMediaViewerHelp(
+                            isApple: isAppleDesktopPlatform(),
+                            hasPlayPause: true,
+                            hasSlideshow: false,
+                            hasBookmark: false,
+                            hasDelete: false,
+                          ),
+                          accentColor: widget.accentColor,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1320,7 +1415,32 @@ class PhotoLightboxViewer extends StatelessWidget {
           )
         : FileImage(File(photo.imageUrl)) as ImageProvider;
 
-    return Scaffold(
+    return DesktopMediaViewerShortcuts(
+      onGoogleLens: () => GoogleLensService.search(
+        context: context,
+        imageUrl: isNetwork ? photo.imageUrl : null,
+        localPath: isNetwork ? null : photo.imageUrl,
+      ),
+      onWallpaper: () => WallpaperAndWidgetSheet.show(
+        context,
+        photoId: 'ss_${photo.imageId}',
+        imageUrl: isNetwork ? photo.imageUrl : null,
+        localPath: isNetwork ? null : photo.imageUrl,
+        title: (photo.caption?.trim().isNotEmpty ?? false)
+            ? photo.caption!.trim()
+            : (groupName.isNotEmpty ? groupName : 'Worship Slideshow'),
+        subtitle: 'Slideshow',
+      ),
+      onEscape: () => Navigator.pop(context),
+      accentColor: accentColor,
+      helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
+        isApple: isAppleDesktopPlatform(),
+        hasSlideshow: false,
+        hasFullscreen: false,
+        hasBookmark: false,
+        hasDelete: false,
+      ),
+      child: Scaffold(
       backgroundColor: Colors.black.withValues(alpha: 0.96),
       body: Stack(
         fit: StackFit.expand,
@@ -1455,6 +1575,7 @@ class PhotoLightboxViewer extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

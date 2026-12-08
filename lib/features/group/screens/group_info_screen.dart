@@ -7,6 +7,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
+import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/create_sub_group_screen.dart';
 import 'package:worship_chat/features/group/screens/edit_group_screen.dart';
@@ -390,7 +391,7 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                         icon: Icons.cake_rounded,
                         label: 'Birthday',
                         value:
-                            '${connectedBirthday.title} ($celebrationText)',
+                            '${TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(connectedBirthday)} ($celebrationText)',
                         accentColor: _accentColor,
                         trailing: isToday
                             ? Container(
@@ -864,7 +865,7 @@ void showGroupInfoBirthdayDetailsModal({
               ),
               const SizedBox(height: 14),
               Text(
-                event.title,
+                TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,

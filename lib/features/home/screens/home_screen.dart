@@ -6,7 +6,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:worship_chat/colors.dart';
@@ -17,8 +16,10 @@ import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/home/widgets/desktop_command_palette.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
@@ -70,6 +71,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Stream<List<Event>>? _eventsStream;
   bool _initialShareProcessed = false;
   bool _isShareScreenOpen = false;
+  bool _isCommandPaletteOpen = false;
   AuthController? _authController;
   bool _isActiveInTree = true;
 
@@ -107,9 +109,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     HomeScreen._mountedCount++;
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleHomeHardwareKey);
     final count = _screens.length;
     final defaultIndex = AppCapabilities.current.chatEnabled ? 1 : 0;
     _selectedIndex = (widget.initialIndex ?? defaultIndex).clamp(0, count - 1);
+    DashboardPage.activeDashboardNotifier.value = _selectedIndex == 0;
     _pageController = PageController(initialPage: _selectedIndex);
     _eventsStream =
         ref.read(eventRepositoryProvider).eventsStream().asBroadcastStream();
@@ -239,6 +243,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (HomeScreen._mountedCount > 0) {
       HomeScreen._mountedCount--;
     }
+    if (HomeScreen._mountedCount == 0) {
+      DashboardPage.activeDashboardNotifier.value = true;
+    }
     FirebaseNotificationService.pendingUpdateNotificationNotifier
         .removeListener(_onPendingUpdateNotification);
     AppUpdateService.instance.setNativeUpdateTapHandler(null);
@@ -250,8 +257,125 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _pageController.dispose();
     _shareSubscription?.cancel();
     _userSubscription?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleHomeHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  List<String> get _activeTabLabels => AppCapabilities.current.chatEnabled
+      ? const ['Home', 'Chats', 'Pooja', 'Rashmika']
+      : const ['Home', 'Pooja', 'Rashmika'];
+
+  bool _handleHomeHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (!mounted || !_isActiveInTree) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+
+    final keyboard = HardwareKeyboard.instance;
+    final isApple = isAppleDesktopPlatform();
+    final isModPressed = isApple
+        ? keyboard.isMetaPressed
+        : keyboard.isControlPressed;
+    if (!isModPressed || keyboard.isAltPressed) return false;
+
+    if (event.logicalKey == LogicalKeyboardKey.keyK) {
+      unawaited(_openCommandPalette());
+      return true;
+    }
+
+    if (_isCommandPaletteOpen) return false;
+
+    final tabIndex = switch (event.logicalKey) {
+      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => 0,
+      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 => 1,
+      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => 2,
+      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 => 3,
+      _ => -1,
+    };
+    if (tabIndex >= 0 && tabIndex < _screens.length) {
+      _onItemTapped(tabIndex);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _openCommandPalette() async {
+    if (!mounted || _isCommandPaletteOpen) return;
+    _isCommandPaletteOpen = true;
+    try {
+      await DesktopCommandPalette.show(
+        context,
+        tabLabels: _activeTabLabels,
+        onSelectTab: _onItemTapped,
+      );
+    } finally {
+      _isCommandPaletteOpen = false;
+    }
+  }
+
+  Widget _buildDesktopQuickJumpButton(BuildContext context) {
+    final shortcutLabel = isAppleDesktopPlatform() ? '⌘K' : 'Ctrl+K';
+    return Tooltip(
+      message: 'Quick Jump Command Palette ($shortcutLabel)',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('desktop_command_palette_trigger'),
+          onTap: _openCommandPalette,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.14),
+                width: 0.9,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  size: 15,
+                  color: Colors.white.withValues(alpha: 0.78),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Jump',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.8),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5.5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tabColor.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    shortcutLabel,
+                    style: const TextStyle(
+                      color: Color(0xFFFF82B2),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -290,6 +414,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     setState(() {
       _selectedIndex = index;
     });
+    DashboardPage.activeDashboardNotifier.value = index == 0;
     if (_pageController.hasClients) {
       _pageController.jumpToPage(index);
     }
@@ -301,6 +426,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       setState(() {
         _selectedIndex = index;
       });
+      DashboardPage.activeDashboardNotifier.value = index == 0;
     }
   }
 
@@ -515,6 +641,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         event.title,
         connectedGroupName: event.connectedGroupName,
         connectedGroupId: event.connectedGroupId,
+        description: event.description,
       );
       if (name.isNotEmpty && seenNames.add(name.toLowerCase())) {
         birthdayWishes.add('Happy Birthday $name');
@@ -641,25 +768,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       ),
               ),
               const SizedBox(width: 10),
-              if (!isChatEnabled)
-                IconButton(
-                  tooltip: 'Bookmarks',
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.only(right: 4),
-                  constraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 34,
-                  ),
-                  icon: const Icon(
-                    Icons.bookmark_outline_rounded,
-                    color: Colors.white70,
-                    size: 20,
-                  ),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const BookmarkScreen()),
-                  ),
-                ),
+              if (AppCapabilities.current.isDesktop &&
+                  MediaQuery.sizeOf(context).width >= 480) ...[
+                _buildDesktopQuickJumpButton(context),
+                const SizedBox(width: 8),
+              ],
               _buildProfileMenuButton(
                 displayName: displayName,
                 displayUserName: displayUserName,
@@ -935,6 +1048,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
             ),
+            if (AppCapabilities.current.isDesktop)
+              _buildMenuActionItem(
+                icon: Icons.search_rounded,
+                color: const Color(0xFFFF82B2),
+                title: isAppleDesktopPlatform() ? 'Quick Jump (⌘K)' : 'Quick Jump (Ctrl+K)',
+                onTap: () => Future.microtask(_openCommandPalette),
+              ),
             if (isChatEnabled)
               _buildMenuActionItem(
                 icon: Icons.group_add_rounded,
@@ -1568,34 +1688,6 @@ class _HomeScreenSideNavRail extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 12),
-            // Royal Crest badge at top of rail
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [tabColor, accentOrange],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: tabColor.withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: FaIcon(
-                  FontAwesomeIcons.crown,
-                  size: 20,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
             Expanded(
               child: ListView.separated(
                 itemCount: navItems.length,

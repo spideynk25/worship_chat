@@ -59,9 +59,19 @@ class AiCompanionOverlayController {
   /// rendered above the active route.
   bool get isOverlayCurrentlyVisible =>
       _mountedOverlayActive &&
+      AiLiveTaskController.instance.isAiAccessAllowed &&
       !bootGateActive.value &&
       !hideForRoute.value &&
       !aiScreenOpen.value;
+
+  void setAuthenticated(bool value) =>
+      AiLiveTaskController.instance.setAuthenticated(value);
+
+  void enterAuthScreen() => AiLiveTaskController.instance.enterAuthScreen();
+
+  void exitAuthScreen() => AiLiveTaskController.instance.exitAuthScreen();
+
+  bool get canAccessAi => AiLiveTaskController.instance.isAiAccessAllowed;
 
   void setOverlayActive(bool active) {
     _mountedOverlayActive = active;
@@ -267,20 +277,8 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
   final ValueNotifier<AiCompanionAvatarMood> _taskMoodNotifier =
       ValueNotifier<AiCompanionAvatarMood>(AiCompanionAvatarMood.idle);
 
-  AiCompanionAvatarMood _computeTaskMood(AiLiveTaskState? task) {
-    if (task != null && task.isError) {
-      return AiCompanionAvatarMood.concerned;
-    }
-    if (task != null && !task.isCompleted) {
-      return task.kind == AiLiveTaskKind.wish
-          ? AiCompanionAvatarMood.wishing
-          : AiCompanionAvatarMood.working;
-    }
-    if (task?.isCompleted == true) {
-      return AiCompanionAvatarMood.excited;
-    }
-    return AiCompanionAvatarMood.idle;
-  }
+  AiCompanionAvatarMood _computeTaskMood(AiLiveTaskState? task) =>
+      resolveAiCompanionMood(isSending: false, activeTask: task);
 
   @override
   void initState() {
@@ -431,9 +429,11 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
     final settings = ref.watch(aiAssistantSettingsProvider);
     final aiEnabled = settings.enabled;
     final profile = aiCharacterById(settings.character);
-    final isSending = ref.watch(
-      aiAssistantProvider.select((s) => s.isSending),
+    final sendingSnapshot = ref.watch(
+      aiAssistantProvider.select((s) => (s.isSending, s.sendingStatus)),
     );
+    final isSending = sendingSnapshot.$1;
+    final sendingStatus = sendingSnapshot.$2;
 
     ref.listen<bool>(
       aiAssistantSettingsProvider.select((s) => s.enabled),
@@ -492,15 +492,25 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
         ctrl.bootGateActive,
         ctrl.hideForRoute,
         ctrl.aiScreenOpen,
+        liveCtrl.authenticatedNotifier,
+        liveCtrl.authScreenOpenNotifier,
       ]),
       builder: (context, _) {
         final visible = aiEnabled &&
+            liveCtrl.isAiAccessAllowed &&
             !ctrl.bootGateActive.value &&
             !ctrl.hideForRoute.value &&
             !ctrl.aiScreenOpen.value;
         ctrl.setOverlayActive(visible);
         liveCtrl.setFloatingOverlayVisible(visible && !_isExpanded);
         if (!visible) {
+          if (_isExpanded) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _isExpanded) {
+                setState(() => _isExpanded = false);
+              }
+            });
+          }
           return const SizedBox.shrink();
         }
 
@@ -594,6 +604,7 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
                   spanY: spanY,
                   isDragging: isDragging,
                   isSending: isSending,
+                  sendingStatus: sendingStatus,
                   profile: profile,
                   dialogAnchor: dialogAnchor,
                   activeToast: activeToast,
@@ -636,6 +647,7 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
     required double spanY,
     required bool isDragging,
     required bool isSending,
+    required String? sendingStatus,
     required AiCharacterProfile profile,
     AiDialogAnchorState? dialogAnchor,
     AiFloatingToastState? activeToast,
@@ -698,7 +710,9 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
                         taskMood == AiCompanionAvatarMood.concerned
                     ? taskMood
                     : isSending
-                        ? AiCompanionAvatarMood.thinking
+                        ? (isAiWorkingStatus(sendingStatus)
+                            ? AiCompanionAvatarMood.working
+                            : AiCompanionAvatarMood.thinking)
                         : activeToast != null
                             ? activeToast.mood
                             : taskMood != AiCompanionAvatarMood.idle
@@ -737,7 +751,7 @@ class _AiCompanionFloatingOverlayState extends ConsumerState<AiCompanionFloating
               width: _avatarSize,
               height: _avatarSize,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(14),
                 color: isDialogDocked ? const Color(0xFF141122) : null,
                 boxShadow: [
                   BoxShadow(
@@ -1319,32 +1333,16 @@ class _AiCompanionExpandedAssistSheetState
           screenHint,
           character: characterId,
         );
-        final activeTask = AiLiveTaskController.instance.activeTaskNotifier.value;
-        final statusLower = (state.sendingStatus ?? '').toLowerCase();
-        final isWorkingAction = (activeTask != null &&
-                !activeTask.isCompleted &&
-                !activeTask.isError &&
-                activeTask.kind != AiLiveTaskKind.wish) ||
-            (state.isSending &&
-                (statusLower.contains('creat') ||
-                    statusLower.contains('fetch') ||
-                    statusLower.contains('search') ||
-                    statusLower.contains('upload') ||
-                    statusLower.contains('download') ||
-                    statusLower.contains('work')));
-        final mood = activeTask != null && activeTask.isError
-            ? AiCompanionAvatarMood.concerned
-            : isWorkingAction
-                ? AiCompanionAvatarMood.working
-                : (activeTask != null &&
-                        !activeTask.isCompleted &&
-                        activeTask.kind == AiLiveTaskKind.wish)
-                    ? AiCompanionAvatarMood.wishing
-                    : state.isSending
-                        ? AiCompanionAvatarMood.thinking
-                        : AiCompanionAvatarMood.idle;
+        return ValueListenableBuilder<AiLiveTaskState?>(
+          valueListenable: AiLiveTaskController.instance.activeTaskNotifier,
+          builder: (context, activeTask, _) {
+            final mood = resolveAiCompanionMood(
+              isSending: state.isSending,
+              sendingStatus: state.sendingStatus,
+              activeTask: activeTask,
+            );
 
-        return Material(
+            return Material(
           type: MaterialType.transparency,
           child: Stack(
             children: [
@@ -1475,6 +1473,8 @@ class _AiCompanionExpandedAssistSheetState
               ),
             ],
           ),
+        );
+          },
         );
       },
     );
@@ -1667,7 +1667,8 @@ class _AiCompanionExpandedAssistSheetState
           mainAxisSize: MainAxisSize.min,
           children: [
             AiCompanionAvatar(
-              size: 72,
+              size: 78,
+              height: 102,
               mood: AiCompanionAvatarMood.idle,
               character: profile.id,
               showPetals: true,

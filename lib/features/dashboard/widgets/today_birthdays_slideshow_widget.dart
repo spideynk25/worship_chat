@@ -13,8 +13,11 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
+import 'package:worship_chat/features/group/utils/group_template_helper.dart';
+import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/queendom_badge_widget.dart';
+import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
@@ -53,7 +56,7 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
   }
 
   static bool _hasRoleOrTitle(String lowerText) {
-    return lowerText.contains('queen') ||
+    if (lowerText.contains('queen') ||
         lowerText.contains('goddess') ||
         lowerText.contains('princess') ||
         lowerText.contains('angel') ||
@@ -74,16 +77,268 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
         lowerText.contains('third born') ||
         lowerText.contains('empress') ||
         lowerText.contains('lady') ||
-        lowerText.contains('priestess');
+        lowerText.contains('priestess')) {
+      return true;
+    }
+    for (final pos
+        in QueendomCustomizationService.instance.state.allPositions) {
+      final token = pos.trim().toLowerCase();
+      if (token.length >= 3 && lowerText.contains(token)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Looks up a [GroupModel] by [groupId] across all keys in Hive `groups_cache`.
+  static GroupModel? findCachedGroupById(String? groupId) {
+    final trimmedId = groupId?.trim() ?? '';
+    if (trimmedId.isEmpty) return null;
+    try {
+      if (!Hive.isBoxOpen('groups_cache')) return null;
+      final box = Hive.box('groups_cache');
+      for (final key in box.keys) {
+        final val = box.get(key);
+        if (val is List) {
+          for (final item in val) {
+            if (item is Map) {
+              final map = Map<String, dynamic>.from(item);
+              if (map['groupId'] == trimmedId) {
+                return GroupModel.fromMap(map);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Resolves the connected group's profile picture from [event.connectedGroupPic]
+  /// or any UID-scoped list cached in Hive `groups_cache`.
+  static String? resolveConnectedGroupPic(Event event) {
+    final direct = event.connectedGroupPic?.trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    final cachedPic = findCachedGroupById(event.connectedGroupId)?.groupPic.trim() ?? '';
+    return cachedPic.isNotEmpty ? cachedPic : null;
+  }
+
+  /// Populates empty (or stale generic Queen) title and description controllers
+  /// when a user connects [group] inside a Calendar/Shortcut event dialog.
+  static void applyGroupDefaultsToEventControllers({
+    required GroupModel? group,
+    required TextEditingController titleController,
+    required TextEditingController descriptionController,
+    bool replaceStaleQueenTitle = false,
+  }) {
+    if (group == null) return;
+    final defaultTitle = GroupTemplateHelper.buildDefaultBirthdayTitle(
+      name: group.name,
+      position: group.position,
+      family: group.family,
+      livingPlace: group.livingPlace,
+      fallbackQueendom: group.queendom,
+      isSubGroup: group.isSubGroup,
+      parentGroupName: group.parentGroupName,
+      subGroupType: group.subGroupType,
+    );
+    final displayName = group.effectiveLivingPlace.isNotEmpty
+        ? group.effectiveLivingPlace
+        : (group.nameWithPosition.isNotEmpty
+            ? group.nameWithPosition
+            : group.name);
+    final currentTitle = titleController.text.trim();
+    final queenKey = genericQueenTitleKey(currentTitle);
+    final isStaleQueen = replaceStaleQueenTitle &&
+        queenKey != null &&
+        !isQueenSelfIdentity(displayName, queenKey);
+
+    if (currentTitle.isEmpty || isStaleQueen) {
+      titleController.text = defaultTitle;
+    }
+    if (descriptionController.text.trim().isEmpty && displayName.isNotEmpty) {
+      descriptionController.text = 'Celebration for $displayName';
+    }
+  }
+
+  /// Extracts a group/living-place name from default birthday descriptions
+  /// such as `"Celebration for PALACE OF SECOND BORN CELESTIA PRINCESS MEDHA RANA"`.
+  static String? extractGroupNameFromDescription(String? description) {
+    final trimmed = description?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final match = RegExp(
+      r'^(?:celebration\s+for|celebrating)\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    final extracted = match?.group(1)?.trim() ?? '';
+    return extracted.isNotEmpty ? extracted : null;
+  }
+
+  /// Returns `'pooja'` or `'rashmika'` when [title] is one of the generic
+  /// queendom-level placeholders `"Queen Pooja's Birthday"` / `"Queen Rashmika's Birthday"`.
+  static String? genericQueenTitleKey(String title) {
+    final normalized = title
+        .trim()
+        .toLowerCase()
+        .replaceAll('’', "'")
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized == "queen pooja's birthday" ||
+        normalized == 'queen pooja birthday' ||
+        normalized == "queen pooja's bday" ||
+        normalized == 'queen pooja bday') {
+      return 'pooja';
+    }
+    if (normalized == "queen rashmika's birthday" ||
+        normalized == 'queen rashmika birthday' ||
+        normalized == "queen rashmika's bday" ||
+        normalized == 'queen rashmika bday') {
+      return 'rashmika';
+    }
+    return null;
+  }
+
+  /// Returns true when [candidate] represents Queen Pooja / Queen Rashmika herself
+  /// rather than another deity/princess/goddess/angel under their queendom.
+  static bool isQueenSelfIdentity(String candidate, String queenKey) {
+    final cleaned = cleanLivingPlace(candidate).trim().toLowerCase();
+    if (cleaned.isEmpty) return false;
+    bool hasOtherRole = cleaned.contains('princess') ||
+        cleaned.contains('goddess') ||
+        cleaned.contains('angel') ||
+        cleaned.contains('enchantress') ||
+        cleaned.contains('elfwitch') ||
+        cleaned.contains('wife') ||
+        cleaned.contains('toy') ||
+        cleaned.contains('demi') ||
+        cleaned.contains('blossom') ||
+        cleaned.contains('empress') ||
+        cleaned.contains('lady') ||
+        cleaned.contains('priestess');
+    if (!hasOtherRole) {
+      for (final pos
+          in QueendomCustomizationService.instance.state.allPositions) {
+        final token = pos.trim().toLowerCase();
+        if (token.length >= 3 && token != 'queen' && cleaned.contains(token)) {
+          hasOtherRole = true;
+          break;
+        }
+      }
+    }
+    if (hasOtherRole) return false;
+    return cleaned.contains(queenKey);
+  }
+
+  /// Resolves the celebrant candidate group hint for an [Event], returning the
+  /// cached group (if available) and best raw group/living-place string.
+  static ({GroupModel? cachedGroup, String? groupHint}) _resolveEventGroupHint(
+    Event event, {
+    GroupModel? cachedGroup,
+  }) {
+    final resolvedCached =
+        cachedGroup ?? findCachedGroupById(event.connectedGroupId);
+    final connName = event.connectedGroupName?.trim();
+    final descGroup = extractGroupNameFromDescription(event.description);
+
+    if (resolvedCached != null &&
+        resolvedCached.nameWithPosition.trim().isNotEmpty) {
+      return (
+        cachedGroup: resolvedCached,
+        groupHint: resolvedCached.nameWithPosition.trim(),
+      );
+    }
+
+    final bestRaw = (connName != null &&
+            connName.isNotEmpty &&
+            _hasRoleOrTitle(connName.toLowerCase()))
+        ? connName
+        : (descGroup != null &&
+                descGroup.isNotEmpty &&
+                _hasRoleOrTitle(descGroup.toLowerCase()))
+            ? descGroup
+            : ((connName != null && connName.isNotEmpty)
+                ? connName
+                : descGroup);
+    return (cachedGroup: resolvedCached, groupHint: bestRaw);
+  }
+
+  /// Returns true when [event.title] is a stale generic `"Queen Pooja's Birthday"`
+  /// or `"Queen Rashmika's Birthday"` placeholder attached to a different celebrant.
+  static bool isGenericQueenPlaceholderForOtherGroup(
+    Event event, {
+    GroupModel? cachedGroup,
+  }) {
+    final queenKey = genericQueenTitleKey(event.title);
+    if (queenKey == null) return false;
+    final hint =
+        _resolveEventGroupHint(event, cachedGroup: cachedGroup).groupHint;
+    if (hint == null || hint.trim().isEmpty) return false;
+    return !isQueenSelfIdentity(hint, queenKey);
+  }
+
+  static String _buildNormalizedCelebrantName(
+    String candidate, {
+    GroupModel? cachedGroup,
+    String? connectedGroupName,
+    String? description,
+  }) {
+    if (cachedGroup != null) {
+      final fromCached = GroupTemplateHelper.buildCelebrantDisplayName(
+        name: cachedGroup.name,
+        position: cachedGroup.position,
+        family: cachedGroup.family,
+        livingPlace: cachedGroup.livingPlace,
+        fallbackQueendom: cachedGroup.queendom,
+        isSubGroup: cachedGroup.isSubGroup,
+        parentGroupName: cachedGroup.parentGroupName,
+        subGroupType: cachedGroup.subGroupType,
+      );
+      if (fromCached.isNotEmpty) return fromCached;
+    }
+
+    final descGroup = extractGroupNameFromDescription(description);
+    final connGroup = connectedGroupName?.trim();
+    final livingPlaceHint = (connGroup != null &&
+            connGroup.isNotEmpty &&
+            _hasRoleOrTitle(connGroup.toLowerCase()))
+        ? connGroup
+        : (descGroup != null && descGroup.isNotEmpty
+            ? descGroup
+            : (connGroup != null && connGroup.isNotEmpty
+                ? connGroup
+                : candidate));
+    final plainNameHint = (connGroup != null &&
+            connGroup.isNotEmpty &&
+            cleanLivingPlace(connGroup) == connGroup &&
+            !_hasRoleOrTitle(connGroup.toLowerCase()))
+        ? connGroup
+        : null;
+
+    final built = GroupTemplateHelper.buildCelebrantDisplayName(
+      name: plainNameHint,
+      livingPlace: livingPlaceHint,
+    );
+    return built.isNotEmpty ? built : cleanLivingPlace(candidate);
   }
 
   /// Resolves the best display name (with role/position) for a connected group
-  /// using cached group metadata when [connectedGroupName] is absent or missing a role.
+  /// using cached group metadata or [description] when [connectedGroupName] is
+  /// absent or missing a role.
   static String? resolveConnectedGroupName({
     String? connectedGroupName,
     String? connectedGroupId,
+    String? description,
   }) {
     final trimmedName = connectedGroupName?.trim();
+    final descGroup = extractGroupNameFromDescription(description);
+    final cachedGroup = findCachedGroupById(connectedGroupId);
+    final cachedName = cachedGroup?.nameWithPosition.trim();
+
+    if (cachedName != null &&
+        cachedName.isNotEmpty &&
+        _hasRoleOrTitle(cachedName.toLowerCase())) {
+      return cachedName;
+    }
+
     if (trimmedName != null &&
         trimmedName.isNotEmpty &&
         _hasRoleOrTitle(trimmedName.toLowerCase())) {
@@ -91,52 +346,88 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
       return cleaned.isNotEmpty ? cleaned : trimmedName;
     }
 
-    if (connectedGroupId != null && connectedGroupId.trim().isNotEmpty) {
-      try {
-        if (Hive.isBoxOpen('groups_cache')) {
-          final box = Hive.box('groups_cache');
-          for (final key in box.keys) {
-            final val = box.get(key);
-            if (val is List) {
-              for (final item in val) {
-                if (item is Map) {
-                  final map = Map<String, dynamic>.from(item);
-                  if (map['groupId'] == connectedGroupId) {
-                    final grp = GroupModel.fromMap(map);
-                    final withPos = grp.nameWithPosition.trim();
-                    if (withPos.isNotEmpty) {
-                      return withPos;
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      } catch (_) {}
+    if (descGroup != null &&
+        descGroup.isNotEmpty &&
+        _hasRoleOrTitle(descGroup.toLowerCase())) {
+      final cleaned = cleanLivingPlace(descGroup);
+      return cleaned.isNotEmpty ? cleaned : descGroup;
     }
 
-    return (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : null;
+    if (cachedName != null && cachedName.isNotEmpty) {
+      return cachedName;
+    }
+
+    if (trimmedName != null && trimmedName.isNotEmpty) {
+      final cleaned = cleanLivingPlace(trimmedName);
+      return cleaned.isNotEmpty ? cleaned : trimmedName;
+    }
+
+    if (descGroup != null && descGroup.isNotEmpty) {
+      final cleaned = cleanLivingPlace(descGroup);
+      return cleaned.isNotEmpty ? cleaned : descGroup;
+    }
+
+    return null;
   }
 
   /// Formats a birthday event title for UI display, enriching bare names with the
-  /// connected deity's role/position when available (e.g. "Keerthy's Birthday" -> "Eternal Goddess Keerthy's Birthday").
+  /// connected deity's role/position when available (e.g. "Keerthy's Birthday" ->
+  /// "Eternal Goddess Keerthy's Birthday") and replacing stale generic Queen
+  /// placeholders that belong to another celebrant.
   static String formatBirthdayEventTitle(Event event) {
     final title = event.title.trim();
     if (title.isEmpty) return title;
     final lowerTitle = title.toLowerCase();
     final isBday = lowerTitle.contains('birth') || lowerTitle.contains('bday');
-    if (!isBday || _hasRoleOrTitle(lowerTitle)) {
+    if (!isBday) return title;
+
+    final cachedGroup = findCachedGroupById(event.connectedGroupId);
+    if (isGenericQueenPlaceholderForOtherGroup(
+      event,
+      cachedGroup: cachedGroup,
+    )) {
+      if (cachedGroup != null) {
+        return GroupTemplateHelper.buildDefaultBirthdayTitle(
+          name: cachedGroup.name,
+          position: cachedGroup.position,
+          family: cachedGroup.family,
+          livingPlace: cachedGroup.livingPlace,
+          fallbackQueendom: cachedGroup.queendom,
+          isSubGroup: cachedGroup.isSubGroup,
+          parentGroupName: cachedGroup.parentGroupName,
+          subGroupType: cachedGroup.subGroupType,
+        );
+      }
+      final resolvedGroup = resolveConnectedGroupName(
+        connectedGroupName: event.connectedGroupName,
+        connectedGroupId: event.connectedGroupId,
+        description: event.description,
+      );
+      if (resolvedGroup != null && resolvedGroup.isNotEmpty) {
+        final celebrant = _buildNormalizedCelebrantName(
+          resolvedGroup,
+          connectedGroupName: event.connectedGroupName,
+          description: event.description,
+        );
+        if (celebrant.isNotEmpty) {
+          return "$celebrant's Birthday";
+        }
+      }
+    }
+
+    if (_hasRoleOrTitle(lowerTitle)) {
       return title;
     }
     final resolvedGroup = resolveConnectedGroupName(
       connectedGroupName: event.connectedGroupName,
       connectedGroupId: event.connectedGroupId,
+      description: event.description,
     );
     final celebrantWithRole = extractCelebrantName(
       title,
       connectedGroupName: resolvedGroup,
       connectedGroupId: event.connectedGroupId,
+      description: event.description,
     );
     if (celebrantWithRole.isNotEmpty &&
         _hasRoleOrTitle(celebrantWithRole.toLowerCase())) {
@@ -152,10 +443,12 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
     String title, {
     String? connectedGroupName,
     String? connectedGroupId,
+    String? description,
   }) {
     final effectiveGroupName = resolveConnectedGroupName(
       connectedGroupName: connectedGroupName,
       connectedGroupId: connectedGroupId,
+      description: description,
     );
     final trimmed = title.trim();
     if (trimmed.isEmpty) {
@@ -164,6 +457,25 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
         return cleanedGrp.isNotEmpty ? cleanedGrp : effectiveGroupName.trim();
       }
       return 'Celebrant';
+    }
+
+    final queenKey = genericQueenTitleKey(trimmed);
+    if (queenKey != null) {
+      final cachedGroup = findCachedGroupById(connectedGroupId);
+      final candidate = (cachedGroup != null &&
+              cachedGroup.nameWithPosition.trim().isNotEmpty)
+          ? cachedGroup.nameWithPosition.trim()
+          : (effectiveGroupName ??
+              extractGroupNameFromDescription(description) ??
+              '');
+      if (candidate.isNotEmpty && !isQueenSelfIdentity(candidate, queenKey)) {
+        return _buildNormalizedCelebrantName(
+          candidate,
+          cachedGroup: cachedGroup,
+          connectedGroupName: connectedGroupName,
+          description: description,
+        );
+      }
     }
 
     final lower = trimmed.toLowerCase();
@@ -434,11 +746,13 @@ class _TodayBirthdaysSlideshowWidgetState
     String title, {
     String? connectedGroupName,
     String? connectedGroupId,
+    String? description,
   }) =>
       TodayBirthdaysSlideshowWidget.extractCelebrantName(
         title,
         connectedGroupName: connectedGroupName,
         connectedGroupId: connectedGroupId,
+        description: description,
       );
 
   void _openFullSlideshow(
@@ -453,6 +767,7 @@ class _TodayBirthdaysSlideshowWidgetState
       celebrant.title,
       connectedGroupName: celebrant.connectedGroupName,
       connectedGroupId: celebrant.connectedGroupId,
+      description: celebrant.description,
     );
 
     if (galleryList.isNotEmpty) {
@@ -1001,6 +1316,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
           widget.event.title,
           connectedGroupName: widget.event.connectedGroupName,
           connectedGroupId: widget.event.connectedGroupId,
+          description: widget.event.description,
         );
     final shortWish = 'Happy Birthday, $celebrantName! 🎂✨';
     if (widget.event.connectedGroupId != null) {
@@ -1010,6 +1326,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
         name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
               connectedGroupName: widget.event.connectedGroupName,
               connectedGroupId: widget.event.connectedGroupId,
+              description: widget.event.description,
             ) ??
             celebrantName,
         groupPic: widget.event.connectedGroupPic,
@@ -1033,12 +1350,18 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
           widget.event.title,
           connectedGroupName: widget.event.connectedGroupName,
           connectedGroupId: widget.event.connectedGroupId,
+          description: widget.event.description,
         );
     final shortWish = 'Happy Birthday, $celebrantName! 🎂✨';
     final queendomType = QueendomBadgeHelper.detectQueendom(
       queendom: widget.event.connectedQueendom,
-      name: widget.event.connectedGroupName,
-      title: widget.event.title,
+      name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
+            connectedGroupName: widget.event.connectedGroupName,
+            connectedGroupId: widget.event.connectedGroupId,
+            description: widget.event.description,
+          ) ??
+          widget.event.connectedGroupName,
+      title: TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(widget.event),
     );
 
     return GestureDetector(
@@ -1349,6 +1672,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
           widget.event.title,
           connectedGroupName: widget.event.connectedGroupName,
           connectedGroupId: widget.event.connectedGroupId,
+          description: widget.event.description,
         );
     final shortWish = 'Happy Birthday, $celebrantName! 🎂✨';
     if (widget.event.connectedGroupId != null) {
@@ -1358,6 +1682,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
         name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
               connectedGroupName: widget.event.connectedGroupName,
               connectedGroupId: widget.event.connectedGroupId,
+              description: widget.event.description,
             ) ??
             celebrantName,
         groupPic: widget.event.connectedGroupPic,
@@ -1381,34 +1706,30 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
           widget.event.title,
           connectedGroupName: widget.event.connectedGroupName,
           connectedGroupId: widget.event.connectedGroupId,
+          description: widget.event.description,
         );
     final shortWish = 'Happy Birthday, $celebrantName! 🎂✨';
     final queendomType = QueendomBadgeHelper.detectQueendom(
       queendom: widget.event.connectedQueendom,
-      name: widget.event.connectedGroupName,
-      title: widget.event.title,
+      name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
+            connectedGroupName: widget.event.connectedGroupName,
+            connectedGroupId: widget.event.connectedGroupId,
+            description: widget.event.description,
+          ) ??
+          widget.event.connectedGroupName,
+      title: TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(widget.event),
     );
     final lowerTitle = widget.event.title.toLowerCase();
     final lowerName = celebrantName.toLowerCase();
     final isQueen = lowerName.contains('queen') ||
-        (lowerTitle.contains('queen') &&
-            !lowerName.contains('angel') &&
-            !lowerName.contains('enchantress') &&
-            !lowerName.contains('elfwitch') &&
-            !lowerName.contains('goddess') &&
-            !lowerName.contains('princess')) ||
-        (lowerTitle.contains('pooja') &&
-            !lowerName.contains('angel') &&
-            !lowerName.contains('enchantress') &&
-            !lowerName.contains('elfwitch') &&
-            !lowerName.contains('goddess') &&
-            !lowerName.contains('princess')) ||
-        (lowerTitle.contains('rashmika') &&
-            !lowerName.contains('angel') &&
-            !lowerName.contains('enchantress') &&
-            !lowerName.contains('elfwitch') &&
-            !lowerName.contains('goddess') &&
-            !lowerName.contains('princess'));
+        (!TodayBirthdaysSlideshowWidget._hasRoleOrTitle(lowerName) &&
+            TodayBirthdaysSlideshowWidget.genericQueenTitleKey(
+                  widget.event.title,
+                ) ==
+                null &&
+            (lowerTitle.contains('queen') ||
+                lowerTitle.contains('pooja') ||
+                lowerTitle.contains('rashmika')));
 
     final isDarkAngel = lowerName.contains('dark angel') ||
         lowerName.contains('angel') ||
@@ -1437,22 +1758,21 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
       celebrationCategory = 'BIRTHDAY CELEBRATION';
     }
 
-    final String? categoryAsset;
-    if (isQueen) {
-      categoryAsset = 'assets/emojis/queen.png';
-    } else if (isDarkAngel) {
-      categoryAsset = 'assets/emojis/dark_angel.png';
-    } else if (isEnchantress) {
-      categoryAsset = 'assets/emojis/enchantress.png';
-    } else if (isElfwitch) {
-      categoryAsset = 'assets/emojis/elfwitch.png';
-    } else if (isGoddess) {
-      categoryAsset = 'assets/emojis/goddess.png';
-    } else if (isPrincess) {
-      categoryAsset = 'assets/emojis/first_born_princess.png';
-    } else {
-      categoryAsset = null;
-    }
+    final String? categoryAsset =
+        QueendomEmblemHelper.getAssetFromLivingPlace(celebrantName) ??
+            (isQueen
+                ? 'assets/emojis/queen.png'
+                : isDarkAngel
+                    ? 'assets/emojis/dark_angel.png'
+                    : isEnchantress
+                        ? 'assets/emojis/enchantress.png'
+                        : isElfwitch
+                            ? 'assets/emojis/elfwitch.png'
+                            : isGoddess
+                                ? 'assets/emojis/goddess.png'
+                                : isPrincess
+                                    ? 'assets/emojis/first_born_princess.png'
+                                    : null);
 
     return GestureDetector(
       onLongPress: _navigateToGroup,

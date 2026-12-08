@@ -229,6 +229,7 @@ class RecentGalleryPhotosSectionState
           groupId: group.groupId,
           groupName: group.nameWithPosition,
           accentColor: accent,
+          initialGroup: group,
         ),
       ),
     );
@@ -242,34 +243,39 @@ class RecentGalleryPhotosSectionState
       return _buildSection(context, groups, null);
     }
 
-    final controller = ref.watch(groupControllerProvider);
-    final customization = ref.watch(queendomCustomizationProvider);
-    final cachedPooja = controller.getCachedGroups('groups_pooja');
-    final cachedRashmika = controller.getCachedGroups('groups_rashmika');
-    final cachedGroups = [...cachedPooja, ...cachedRashmika];
+    try {
+      final controller = ref.watch(groupControllerProvider);
+      final customization = ref.watch(queendomCustomizationProvider);
+      final cachedPooja = controller.getCachedGroups('groups_pooja');
+      final cachedRashmika = controller.getCachedGroups('groups_rashmika');
+      final cachedGroups = [...cachedPooja, ...cachedRashmika];
 
-    if (_mergedStream == null || !identical(_lastGroupController, controller)) {
-      _lastGroupController = controller;
-      _mergedStream = Rx.combineLatest2<List<GroupModel>, List<GroupModel>,
-          List<GroupModel>>(
-        controller.getQueenPoojaStream(),
-        controller.getQueenRashmikaStream(),
-        (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
-      ).asBroadcastStream();
+      if (_mergedStream == null ||
+          !identical(_lastGroupController, controller)) {
+        _lastGroupController = controller;
+        _mergedStream = Rx.combineLatest2<List<GroupModel>, List<GroupModel>,
+            List<GroupModel>>(
+          controller.getQueenPoojaStream(),
+          controller.getQueenRashmikaStream(),
+          (poojaGroups, rashmikaGroups) => [...poojaGroups, ...rashmikaGroups],
+        ).asBroadcastStream();
+      }
+
+      return StreamBuilder<List<GroupModel>>(
+        initialData: cachedGroups.isNotEmpty ? cachedGroups : null,
+        stream: _mergedStream,
+        builder: (context, snapshot) {
+          final groups = snapshot.data ?? cachedGroups;
+          if (groups.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          _scheduleSyncForGroups(groups);
+          return _buildSection(context, groups, customization);
+        },
+      );
+    } catch (_) {
+      return const SizedBox.shrink();
     }
-
-    return StreamBuilder<List<GroupModel>>(
-      initialData: cachedGroups.isNotEmpty ? cachedGroups : null,
-      stream: _mergedStream,
-      builder: (context, snapshot) {
-        final groups = snapshot.data ?? cachedGroups;
-        if (groups.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        _scheduleSyncForGroups(groups);
-        return _buildSection(context, groups, customization);
-      },
-    );
   }
 
   Widget _buildSection(

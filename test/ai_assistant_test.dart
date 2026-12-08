@@ -8,8 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
+import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/services/ai_action_parser.dart';
 import 'package:worship_chat/features/assistant/services/ai_app_query_solver.dart';
@@ -17,6 +20,10 @@ import 'package:worship_chat/features/assistant/services/ai_assistant_service.da
 import 'package:worship_chat/features/assistant/services/ai_context_service.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
+import 'package:worship_chat/features/auth/screens/forget_password_screen.dart';
+import 'package:worship_chat/features/auth/screens/login_screen.dart';
+import 'package:worship_chat/features/auth/screens/register_screen.dart';
+import 'package:worship_chat/features/landing/screens/landing_screen.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
@@ -1662,6 +1669,116 @@ Checking details now.
       expect(chitchatErr.isError, isTrue);
       expect(chitchatErr.modelUsed, isNull);
     });
+
+    testWidgets(
+      'AI floating overlay, route, and snackbars stay locked on Login, Sign Up, Forgot Password, and Landing until authentication succeeds',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          AiLiveTaskController.instance.resetForTests();
+          AiCompanionOverlayController.instance.resetForTests();
+        });
+
+        // 1. Unauthenticated startup state hides AI overlay and blocks AiAssistantScreen route
+        AiCompanionOverlayController.instance.resetForTests();
+        AiLiveTaskController.instance.setAuthenticated(false);
+
+        final navKey = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('auth_login_gate'),
+            child: MaterialApp(
+              navigatorKey: navKey,
+              navigatorObservers: [AiCompanionRouteObserver()],
+              onGenerateRoute: generateRoute,
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const LoginScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byKey(const Key('ai_floating_avatar_button')), findsNothing);
+
+        // Auth-screen error snackbars use plain non-AI styling (no companion avatar).
+        final loginCtx = tester.element(find.byType(LoginScreen));
+        AppSnackBar.error(loginCtx, 'Invalid credentials');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(AiBubbleProfileAvatar), findsNothing);
+        expect(find.text('Invalid credentials'), findsOneWidget);
+
+        // Directly requesting /ai-assistant while unauthenticated redirects to LoginScreen.
+        navKey.currentState!.pushNamed(AiAssistantScreen.routeName);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AiAssistantScreen), findsNothing);
+        expect(find.byType(LoginScreen), findsWidgets);
+
+        // 2. Navigating to Sign Up / Forgot Password / Landing via unnamed routes keeps AI hidden.
+        for (final screen in const [
+          RegisterScreen(),
+          ForgetPasswordScreen(),
+          LandingScreen(),
+        ]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey('auth_${screen.runtimeType}'),
+              child: MaterialApp(
+                builder: (context, child) => AiCompanionFloatingOverlay(
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                home: screen,
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(
+            find.byKey(const Key('ai_floating_avatar_button')),
+            findsNothing,
+          );
+        }
+
+        // 3. Once authentication succeeds on an authenticated home screen, AI unlocks.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('auth_home_unlocked'),
+            child: MaterialApp(
+              navigatorKey: navKey,
+              navigatorObservers: [AiCompanionRouteObserver()],
+              onGenerateRoute: generateRoute,
+              builder: (context, child) => AiCompanionFloatingOverlay(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const Scaffold(body: Center(child: Text('Authenticated Home'))),
+            ),
+          ),
+        );
+        AiLiveTaskController.instance.setAuthenticated(true);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(
+          find.byKey(const Key('ai_floating_avatar_button')),
+          findsOneWidget,
+        );
+
+        navKey.currentState!.pushNamed(AiAssistantScreen.routeName);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AiAssistantScreen), findsOneWidget);
+      },
+    );
   });
 }
 

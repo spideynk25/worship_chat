@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
 import 'dart:ui';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +11,9 @@ import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/utils/utils.dart' show parseFirestoreTimestamp;
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -80,7 +81,10 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    final user = FirebaseAuth.instance.currentUser;
+    User? user;
+    try {
+      user = FirebaseAuth.instance.currentUser;
+    } catch (_) {}
     _currentUserUid = user?.uid ?? '';
     _currentUserName = user?.displayName ?? 'Unknown';
 
@@ -826,8 +830,9 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                               const SizedBox(height: 1),
                               Text(
                                 _formatTimeAgo(
-                                  (currentStatus['timeCreated'] as Timestamp)
-                                      .toDate(),
+                                  parseFirestoreTimestamp(
+                                    currentStatus['timeCreated'],
+                                  ),
                                 ),
                                 style: const TextStyle(
                                   color: Colors.white60,
@@ -962,6 +967,7 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
     final status = widget.statuses[_currentIndex];
     final ownerName = (status['userName'] as String?) ?? 'Contact';
     final firstName = ownerName.trim().split(' ').first;
+    final canReplyInChat = AppCapabilities.current.chatEnabled;
 
     return StreamBuilder<Map<String, dynamic>>(
       stream: ref.read(statusControllerProvider).getLikesStream(statusId),
@@ -974,105 +980,114 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ── Quick emoji reactions carousel ─────────────────────────
-            SizedBox(
-              height: 40,
-              child: Center(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: _quickEmojis.map((emoji) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () => _sendQuickReaction(emoji),
-                            borderRadius: BorderRadius.circular(20),
-                            child: ClipRRect(
+            if (canReplyInChat) ...[
+              // ── Quick emoji reactions carousel ─────────────────────────
+              SizedBox(
+                height: 40,
+                child: Center(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: _quickEmojis.map((emoji) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => _sendQuickReaction(emoji),
                               borderRadius: BorderRadius.circular(20),
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                                child: Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.12),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.20),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: BackdropFilter(
+                                  filter:
+                                      ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.20),
+                                      ),
                                     ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    emoji,
-                                    style: const TextStyle(fontSize: 19),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      emoji,
+                                      style: const TextStyle(fontSize: 19),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            // ── Bottom action pill row: Reply pill + Like button ──────
+              const SizedBox(height: 10),
+            ],
+            // ── Bottom action pill row: Reply pill (mobile) + Like button ──────
             Row(
+              mainAxisAlignment: canReplyInChat
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.end,
               children: [
-                // ── Reply pill ───────────────────────────────────────
-                Expanded(
-                  child: GestureDetector(
-                    onTap: _openReply,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(30),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 11,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(30),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.22),
+                if (canReplyInChat) ...[
+                  // ── Reply pill ───────────────────────────────────────
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: _openReply,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(30),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.reply_rounded,
-                                color: Colors.white70,
-                                size: 18,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(30),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.22),
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Reply to $firstName...',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.reply_rounded,
+                                  color: Colors.white70,
+                                  size: 18,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Reply to $firstName...',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
+                  const SizedBox(width: 10),
+                ],
                 // ── Like button ──────────────────────────────────────
                 GestureDetector(
                   onTap: _handleLike,

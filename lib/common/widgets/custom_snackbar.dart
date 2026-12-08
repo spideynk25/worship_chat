@@ -157,6 +157,9 @@ class AppSnackBar {
   }
 
   static bool _isAiCompanionEnabled(BuildContext context) {
+    if (!AiLiveTaskController.instance.isAiAccessAllowed) {
+      return false;
+    }
     try {
       return ProviderScope.containerOf(context, listen: false)
           .read(aiAssistantSettingsProvider)

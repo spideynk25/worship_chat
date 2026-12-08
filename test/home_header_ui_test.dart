@@ -116,6 +116,9 @@ void main() {
     expect(hero.child, isA<UserAvatar>());
     expect((hero.child as UserAvatar).radius, 25);
 
+    expect(find.byIcon(Icons.bookmark_outline_rounded), findsNothing);
+    expect(find.byTooltip('Bookmarks'), findsNothing);
+
     // Tapping profile opens popup menu cleanly.
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pump();

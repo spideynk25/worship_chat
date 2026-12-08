@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
@@ -312,6 +313,12 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                           );
                           setDialogState(() {
                             selectedQueendomGroup = group;
+                            TodayBirthdaysSlideshowWidget
+                                .applyGroupDefaultsToEventControllers(
+                              group: group,
+                              titleController: titleController,
+                              descriptionController: descriptionController,
+                            );
                           });
                         },
                         child: Container(
@@ -467,7 +474,9 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
   }
 
   void _showEditEventDialog(Event event) {
-    final titleController = TextEditingController(text: event.title);
+    final titleController = TextEditingController(
+      text: TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event),
+    );
     final descriptionController = TextEditingController(text: event.description);
     DateTime selectedDate = event.date;
     TimeOfDay selectedTime = event.time;
@@ -738,6 +747,13 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                               connectedGroupPic = group.groupPic;
                               connectedQueendom = group.queendom;
                               groupDisconnected = false;
+                              TodayBirthdaysSlideshowWidget
+                                  .applyGroupDefaultsToEventControllers(
+                                group: group,
+                                titleController: titleController,
+                                descriptionController: descriptionController,
+                                replaceStaleQueenTitle: true,
+                              );
                             });
                           }
                         },
@@ -1004,11 +1020,17 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
             ),
           ],
         ),
-        content: Text(
-          event.isRecurring
-              ? 'Are you sure you want to delete this recurring celebration ("${event.title}")? It will be removed from all years.'
-              : 'Are you sure you want to delete "${event.title}"?',
-          style: const TextStyle(color: Colors.white70),
+        content: Builder(
+          builder: (_) {
+            final displayTitle =
+                TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event);
+            return Text(
+              event.isRecurring
+                  ? 'Are you sure you want to delete this recurring celebration ("$displayTitle")? It will be removed from all years.'
+                  : 'Are you sure you want to delete "$displayTitle"?',
+              style: const TextStyle(color: Colors.white70),
+            );
+          },
         ),
         actions: [
           TextButton(
@@ -1702,10 +1724,8 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
   }
 
   String? _resolveConnectedGroupPic(Event event) {
-    if (event.connectedGroupPic != null &&
-        event.connectedGroupPic!.trim().isNotEmpty) {
-      return event.connectedGroupPic!.trim();
-    }
+    final shared = TodayBirthdaysSlideshowWidget.resolveConnectedGroupPic(event);
+    if (shared != null && shared.isNotEmpty) return shared;
     if (event.connectedGroupId != null &&
         event.connectedGroupId!.trim().isNotEmpty) {
       try {
@@ -1746,12 +1766,19 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
   }
 
   Widget _buildEventCard(Event event, EventController controller) {
-    final isBirthday = event.title.toLowerCase().contains('birth') ||
-        event.title.toLowerCase().contains('bday');
+    final displayTitle =
+        TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event);
+    final isBirthday = displayTitle.toLowerCase().contains('birth') ||
+        displayTitle.toLowerCase().contains('bday');
     final queendomType = QueendomBadgeHelper.detectQueendom(
       queendom: event.connectedQueendom,
-      name: event.connectedGroupName,
-      title: event.title,
+      name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
+            connectedGroupName: event.connectedGroupName,
+            connectedGroupId: event.connectedGroupId,
+            description: event.description,
+          ) ??
+          event.connectedGroupName,
+      title: displayTitle,
     );
     final groupPicUrl = _resolveConnectedGroupPic(event);
 
@@ -2029,19 +2056,21 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (event.connectedGroupId != null) ...[
+                    if (!AppCapabilities.current.isDesktop &&
+                        event.connectedGroupId != null) ...[
                       InkWell(
                         onTap: () {
                           final resolvedName = TodayBirthdaysSlideshowWidget
                               .resolveConnectedGroupName(
                             connectedGroupName: event.connectedGroupName,
                             connectedGroupId: event.connectedGroupId,
+                            description: event.description,
                           );
                           navigateToQueendomGroup(
                             context,
                             groupId: event.connectedGroupId!,
                             name: resolvedName ?? 'Queendom Group',
-                            groupPic: event.connectedGroupPic,
+                            groupPic: groupPicUrl ?? event.connectedGroupPic,
                             queendom: event.connectedQueendom,
                           );
                         },

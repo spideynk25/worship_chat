@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
@@ -56,6 +57,7 @@ void main() {
             'currentIndex': mockNativeCurrentIndex,
           };
         case 'setWallpaper':
+        case 'setDesktopWallpaper':
           if (mockWallpaperErrorCode != null) {
             throw PlatformException(
               code: mockWallpaperErrorCode!,
@@ -63,6 +65,8 @@ void main() {
             );
           }
           return mockWallpaperSuccess;
+        case 'revealInFileManager':
+          return true;
         default:
           return null;
       }
@@ -329,6 +333,37 @@ void main() {
       expect(errorResult.success, isFalse);
       expect(errorResult.message, contains('Simulated wallpaper failure'));
     });
+    test('PhoneWallpaperService applies desktop wallpaper on macOS/Windows and reveals local files', () async {
+      final local = createSampleImageFile('desktop_wall.png');
+
+      final desktopService = PhoneWallpaperService(
+        isAndroidOverride: false,
+        isDesktopOverride: true,
+        tempDirOverride: () async => tempDir,
+      );
+
+      final result = await desktopService.applyDesktopWallpaper(
+        localPath: local.path,
+        style: DesktopWallpaperStyle.fit,
+      );
+      expect(result.success, isTrue);
+      expect(result.message, contains('Fit to Screen'));
+
+      final unsupportedService = PhoneWallpaperService(
+        isAndroidOverride: false,
+        isDesktopOverride: false,
+      );
+      final unsupported = await unsupportedService.applyDesktopWallpaper(
+        localPath: local.path,
+      );
+      expect(unsupported.success, isFalse);
+
+      expect(await desktopService.revealInFileManager(local.path), isTrue);
+      expect(
+        await desktopService.revealInFileManager('${tempDir.path}/missing.png'),
+        isFalse,
+      );
+    });
   });
 
   group('Wallpaper & Widget UI Tests', () {
@@ -423,6 +458,36 @@ void main() {
       expect(find.byType(HomeWidgetSettingsScreen), findsOneWidget);
       expect(find.text('SYNC SOURCE'), findsOneWidget);
       expect(find.text('WIDGET PREFERENCES'), findsOneWidget);
+    });
+
+    testWidgets('WallpaperAndWidgetSheet shows desktop wallpaper & Reveal options on macOS/Windows', (tester) async {
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.macOS,
+        isTablet: false,
+      );
+      addTearDown(() => AppCapabilities.debugOverride = null);
+
+      final sample = createSampleImageFile('mac_wall.jpg');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WallpaperAndWidgetSheet(
+              photoId: 'mac_1',
+              localPath: sample.path,
+              title: 'Desktop Portrait',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Desktop Wallpaper'), findsOneWidget);
+      expect(find.text('SET AS DESKTOP WALLPAPER'), findsOneWidget);
+      expect(find.text('Fill Screen (Recommended)'), findsOneWidget);
+      expect(find.text('Fit to Screen'), findsOneWidget);
+      expect(find.text('Reveal in Finder'), findsOneWidget);
+      expect(find.text('Pin Photo to Home Widget'), findsNothing);
+      expect(find.text('Crop to Screen Before Applying'), findsNothing);
     });
   });
 }

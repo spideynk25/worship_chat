@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
@@ -318,6 +319,12 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                           );
                           setDialogState(() {
                             selectedQueendomGroup = group;
+                            TodayBirthdaysSlideshowWidget
+                                .applyGroupDefaultsToEventControllers(
+                              group: group,
+                              titleController: titleController,
+                              descriptionController: descriptionController,
+                            );
                           });
                         },
                         child: Container(
@@ -899,10 +906,8 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
   }
 
   String? _resolveConnectedGroupPic(Event event) {
-    if (event.connectedGroupPic != null &&
-        event.connectedGroupPic!.trim().isNotEmpty) {
-      return event.connectedGroupPic!.trim();
-    }
+    final shared = TodayBirthdaysSlideshowWidget.resolveConnectedGroupPic(event);
+    if (shared != null && shared.isNotEmpty) return shared;
     if (event.connectedGroupId != null &&
         event.connectedGroupId!.trim().isNotEmpty) {
       try {
@@ -946,12 +951,19 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
       badgeColor = accentOrange;
     }
 
-    final isBirthday = event.title.toLowerCase().contains('birth') ||
-        event.title.toLowerCase().contains('bday');
+    final displayTitle =
+        TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(event);
+    final isBirthday = displayTitle.toLowerCase().contains('birth') ||
+        displayTitle.toLowerCase().contains('bday');
     final queendomType = QueendomBadgeHelper.detectQueendom(
       queendom: event.connectedQueendom,
-      name: event.connectedGroupName,
-      title: event.title,
+      name: TodayBirthdaysSlideshowWidget.resolveConnectedGroupName(
+            connectedGroupName: event.connectedGroupName,
+            connectedGroupId: event.connectedGroupId,
+            description: event.description,
+          ) ??
+          event.connectedGroupName,
+      title: displayTitle,
     );
     final groupPicUrl = _resolveConnectedGroupPic(event);
 
@@ -1212,19 +1224,21 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                       ),
                     ),
                     const Spacer(),
-                    if (event.connectedGroupId != null)
+                    if (!AppCapabilities.current.isDesktop &&
+                        event.connectedGroupId != null)
                       InkWell(
                         onTap: () {
                           final resolvedName = TodayBirthdaysSlideshowWidget
                               .resolveConnectedGroupName(
                             connectedGroupName: event.connectedGroupName,
                             connectedGroupId: event.connectedGroupId,
+                            description: event.description,
                           );
                           navigateToQueendomGroup(
                             context,
                             groupId: event.connectedGroupId!,
                             name: resolvedName ?? 'Queendom Group',
-                            groupPic: event.connectedGroupPic,
+                            groupPic: groupPicUrl ?? event.connectedGroupPic,
                             queendom: event.connectedQueendom,
                           );
                         },
