@@ -4,21 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
-
-Uint8List? _convertRasterBytesToPng(Uint8List rawBytes) {
-  try {
-    final decoded = img.decodeImage(rawBytes);
-    if (decoded == null) return null;
-    final baked = img.bakeOrientation(decoded);
-    return Uint8List.fromList(img.encodePng(baked));
-  } catch (_) {
-    return null;
-  }
-}
+import 'package:worship_chat/common/utils/utils.dart';
 
 /// Classified local media items dropped or pasted into a desktop gallery.
 class DesktopMediaBatch {
@@ -49,19 +38,7 @@ class DesktopMediaIntakeService {
   static const String channelName = 'worship_chat/desktop_media_intake';
   static const MethodChannel _channel = MethodChannel(channelName);
 
-  static const Set<String> imageExtensions = {
-    '.jpg',
-    '.jpeg',
-    '.png',
-    '.webp',
-    '.gif',
-    '.bmp',
-    '.tif',
-    '.tiff',
-    '.heic',
-    '.heif',
-    '.avif',
-  };
+  static const Set<String> imageExtensions = supportedExternalImageExtensions;
 
   static const Set<String> videoExtensions = {
     '.mp4',
@@ -75,11 +52,8 @@ class DesktopMediaIntakeService {
     '.m4v',
   };
 
-  static const Set<String> _convertibleImageExtensions = {
-    '.bmp',
-    '.tif',
-    '.tiff',
-  };
+  static const Set<String> _convertibleImageExtensions =
+      convertibleRasterImageExtensions;
 
   final StreamController<bool> _dragHoverController =
       StreamController<bool>.broadcast();
@@ -203,21 +177,14 @@ class DesktopMediaIntakeService {
       for (final line in rawText.split(RegExp(r'[\r\n]+'))) {
         final trimmed = line.trim();
         if (trimmed.isEmpty) continue;
-        final unquoted = (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-                (trimmed.startsWith("'") && trimmed.endsWith("'"))
-            ? trimmed.substring(1, trimmed.length - 1).trim()
-            : trimmed;
-        String resolvedPath = unquoted;
-        if (unquoted.startsWith('file://')) {
-          final uri = Uri.tryParse(unquoted);
-          if (uri != null && uri.scheme == 'file') {
-            resolvedPath = uri.toFilePath();
+        final normalizedPath = normalizeExternalFilePath(trimmed);
+        if (normalizedPath.isEmpty) continue;
+        final ext = p.extension(normalizedPath).toLowerCase();
+        if ((isImageExtension(ext) || isVideoExtension(ext))) {
+          final file = File(normalizedPath);
+          if (file.existsSync() && file.lengthSync() > 0) {
+            candidates.add(normalizedPath);
           }
-        }
-        final ext = p.extension(resolvedPath).toLowerCase();
-        if ((isImageExtension(ext) || isVideoExtension(ext)) &&
-            File(resolvedPath).existsSync()) {
-          candidates.add(resolvedPath);
         }
       }
       return candidates;
@@ -269,53 +236,71 @@ class DesktopMediaIntakeService {
     }
 
     for (final raw in rawPaths) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) continue;
-      final filePath = trimmed.startsWith('file://')
-          ? (Uri.tryParse(trimmed)?.toFilePath() ?? trimmed)
-          : trimmed;
+      final filePath = normalizeExternalFilePath(raw);
+      if (filePath.isEmpty) continue;
 
       if (FileSystemEntity.isDirectorySync(filePath)) {
         scanDirectory(Directory(filePath), 0);
-      } else if (File(filePath).existsSync()) {
-        addCandidateFile(filePath);
+      } else {
+        final file = File(filePath);
+        if (file.existsSync() && file.lengthSync() > 0) {
+          addCandidateFile(filePath);
+        } else if (file.existsSync()) {
+          unsupportedCount++;
+        }
       }
     }
 
-    final images = <File>[];
+    final images = List<File?>.filled(expandedFilePaths.length, null);
     final videos = <File>[];
-    Directory? intakeTempDir;
+    final convertibleIndices = <int>[];
 
-    for (final path in expandedFilePaths) {
+    for (var i = 0; i < expandedFilePaths.length; i++) {
+      final path = expandedFilePaths[i];
       final ext = p.extension(path).toLowerCase();
       if (isVideoExtension(ext)) {
         videos.add(File(path));
       } else if (isImageExtension(ext)) {
         if (_convertibleImageExtensions.contains(ext)) {
-          try {
-            final rawBytes = await File(path).readAsBytes();
-            final pngBytes = await compute(_convertRasterBytesToPng, rawBytes);
-            if (pngBytes != null && pngBytes.isNotEmpty) {
-              intakeTempDir ??= await _resolveIntakeTempDir();
-              final pngFile = File(
-                p.join(intakeTempDir.path, 'media_${const Uuid().v4()}.png'),
-              );
-              await pngFile.writeAsBytes(pngBytes, flush: true);
-              images.add(pngFile);
-              continue;
-            }
-          } catch (e) {
-            log('Failed converting $path to PNG, falling back to original: $e');
-          }
+          convertibleIndices.add(i);
+        } else {
+          images[i] = File(path);
         }
-        images.add(File(path));
       } else {
         unsupportedCount++;
       }
     }
 
+    if (convertibleIndices.isNotEmpty) {
+      final intakeTempDir = await _resolveIntakeTempDir();
+      const batchSize = 4;
+      for (var start = 0; start < convertibleIndices.length; start += batchSize) {
+        final end = (start + batchSize).clamp(0, convertibleIndices.length);
+        final chunk = convertibleIndices.sublist(start, end);
+        await Future.wait(
+          chunk.map((idx) async {
+            final path = expandedFilePaths[idx];
+            try {
+              final pngBytes = await compute(convertRasterImageFileToPng, path);
+              if (pngBytes != null && pngBytes.isNotEmpty) {
+                final pngFile = File(
+                  p.join(intakeTempDir.path, 'media_${const Uuid().v4()}.png'),
+                );
+                await pngFile.writeAsBytes(pngBytes, flush: false);
+                images[idx] = pngFile;
+                return;
+              }
+            } catch (e) {
+              log('Failed converting $path to PNG, falling back to original: $e');
+            }
+            images[idx] = File(path);
+          }),
+        );
+      }
+    }
+
     return DesktopMediaBatch(
-      imageFiles: images,
+      imageFiles: images.whereType<File>().toList(),
       videoFiles: videos,
       unsupportedCount: unsupportedCount,
     );

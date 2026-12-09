@@ -14,6 +14,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
@@ -409,20 +410,39 @@ class _RecentGalleryPhotosScreenState
                         ),
                       ],
                     )
-                  : GridView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        crossAxisSpacing: 6,
-                        mainAxisSpacing: 6,
-                        childAspectRatio: 0.85,
-                      ),
-                      itemCount: active.length,
-                      itemBuilder: (context, index) {
+                  : DesktopConstrainedBody(
+                      maxWidth: 1460,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isWide =
+                              DesktopLayout.isWideViewport(context, minWidth: 720);
+                          final cols = isWide
+                              ? DesktopLayout.gridColumnsForWidth(
+                                  constraints.maxWidth,
+                                  targetTileWidth: 205,
+                                  minCount: 3,
+                                  maxCount: 7,
+                                )
+                              : 3;
+                          return GridView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: EdgeInsets.fromLTRB(
+                              isWide ? 20 : 10,
+                              isWide ? 16 : 10,
+                              isWide ? 20 : 10,
+                              24,
+                            ),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: cols,
+                              crossAxisSpacing: isWide ? 10 : 6,
+                              mainAxisSpacing: isWide ? 10 : 6,
+                              childAspectRatio: 0.85,
+                            ),
+                            itemCount: active.length,
+                            itemBuilder: (context, index) {
                         final img = active[index];
                         final group = groupsMap[img.groupId];
                         final accent =
@@ -571,6 +591,9 @@ class _RecentGalleryPhotosScreenState
                           ),
                         );
                       },
+                          );
+                        },
+                      ),
                     ),
             ),
           ),

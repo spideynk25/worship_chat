@@ -21,6 +21,7 @@ import 'package:worship_chat/features/chat/widgets/delete_message_dialog.dart';
 import 'package:worship_chat/features/chat/widgets/chat_power_ups.dart';
 import 'package:worship_chat/features/chat/widgets/media_group_widget.dart';
 import 'package:worship_chat/features/chat/widgets/sender_message_card.dart';
+import 'package:worship_chat/features/chat/widgets/smooth_swipe_to_reply.dart';
 import 'package:worship_chat/models/one_to_one_message_model.dart';
 import 'package:worship_chat/features/chat/widgets/my_message_card.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
@@ -1105,27 +1106,40 @@ class _ChatRowWidget extends ConsumerWidget {
         caption: firstMsg.text,
       );
 
+      void handleReply() {
+        onMessageSwipe(
+          firstMsg.text,
+          row.isMyMessage,
+          firstMsg.messageType,
+          _extractUrl(firstMsg.fileMessageData),
+        );
+      }
+
       return Column(
         children: [
           if (row.showDateSeparator) _buildDateSeparator(firstMsg.timeSent),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: row.isMyMessage
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      groupWidget,
-                      _buildProfileAvatar(currentUserProfilePic, true),
-                    ],
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _buildProfileAvatar(receiverProfilePic, false),
-                      groupWidget,
-                    ],
-                  ),
+          SmoothSwipeToReply(
+            onLeftSwipe: row.isMyMessage ? handleReply : null,
+            onRightSwipe: row.isMyMessage ? null : handleReply,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: row.isMyMessage
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        groupWidget,
+                        _buildProfileAvatar(currentUserProfilePic, true),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _buildProfileAvatar(receiverProfilePic, false),
+                        groupWidget,
+                      ],
+                    ),
+            ),
           ),
         ],
       );

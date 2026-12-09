@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gallery_saver_plus/gallery_saver.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
@@ -18,6 +17,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
@@ -69,6 +69,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   final ValueNotifier<bool> _isUploadingNotifier = ValueNotifier(false);
   final ValueNotifier<int> _uploadedCountNotifier = ValueNotifier(0);
   final ValueNotifier<int> _totalToUploadNotifier = ValueNotifier(0);
+  final ValueNotifier<String?> _intakeStatusNotifier = ValueNotifier(null);
 
   List<GroupGalleryImage>? _shuffledImages;
   List<GroupGalleryImage> _currentGalleryImages = [];
@@ -180,6 +181,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     _isUploadingNotifier.dispose();
     _uploadedCountNotifier.dispose();
     _totalToUploadNotifier.dispose();
+    _intakeStatusNotifier.dispose();
     super.dispose();
   }
 
@@ -286,16 +288,11 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       return files;
     }
 
-    final duplicateFiles = <File>[];
-    for (final file in files) {
-      final dup = await DuplicateDetectionService.findDuplicateForLocalFile(
-        file: file,
-        existingImages: _currentGalleryImages,
-      );
-      if (dup != null) {
-        duplicateFiles.add(file);
-      }
-    }
+    final duplicateFiles =
+        await DuplicateDetectionService.findDuplicatesForLocalFiles(
+      files: files,
+      existingImages: _currentGalleryImages,
+    );
 
     if (duplicateFiles.isEmpty || !mounted) {
       return files;
@@ -342,7 +339,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
     if (!mounted) return null;
     if (skipDuplicates == true) {
-      final filtered = files.where((f) => !duplicateFiles.contains(f)).toList();
+      final dupPaths = duplicateFiles.map((f) => f.path).toSet();
+      final filtered =
+          files.where((f) => !dupPaths.contains(f.path)).toList();
       if (filtered.isEmpty) {
         _snack('All selected photos were duplicates and skipped.');
         return null;
@@ -371,16 +370,19 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     }
 
     _isProcessingIntake = true;
+    _intakeStatusNotifier.value = 'Reading clipboard...';
     try {
       final paths =
           await DesktopMediaIntakeService.instance.readClipboardMediaPaths();
       if (!mounted) return;
       if (paths.isEmpty) {
+        _intakeStatusNotifier.value = null;
         _snack('Clipboard does not contain an image or video.');
         return;
       }
       await _processDesktopMediaPaths(paths, fromDrop: false);
     } finally {
+      _intakeStatusNotifier.value = null;
       _isProcessingIntake = false;
     }
   }
@@ -400,6 +402,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     try {
       await _processDesktopMediaPaths(rawPaths, fromDrop: fromDrop);
     } finally {
+      _intakeStatusNotifier.value = null;
       _isProcessingIntake = false;
     }
   }
@@ -408,10 +411,13 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     List<String> rawPaths, {
     required bool fromDrop,
   }) async {
+    _intakeStatusNotifier.value =
+        fromDrop ? 'Preparing dropped media...' : 'Preparing pasted media...';
     final batch =
         await DesktopMediaIntakeService.instance.classifyPaths(rawPaths);
     if (!mounted) return;
     if (batch.isEmpty) {
+      _intakeStatusNotifier.value = null;
       _snack(
         fromDrop
             ? 'No supported photos or videos found in dropped files.'
@@ -432,6 +438,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       }
     }
 
+    _intakeStatusNotifier.value = null;
     if (imagesToUpload.isEmpty && batch.videoFiles.isEmpty) return;
 
     _showMediaUploadBatchSheet(
@@ -443,9 +450,8 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
   Future<void> _pickImages() async {
     try {
-      final picked = await ImagePicker().pickMultiImage();
-      if (picked.isEmpty) return;
-      final selected = picked.map((x) => File(x.path)).toList();
+      final selected = await GalleryMediaService().pickImages();
+      if (selected.isEmpty) return;
       final filtered = await _filterDuplicateImagesIfNeeded(selected);
       if (!mounted || filtered == null || filtered.isEmpty) return;
 
@@ -815,6 +821,63 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
                   title: 'Drop photos or videos to upload',
                   subtitle: 'Add directly to $_displayGroupName',
                 ),
+              if (isDesktop)
+                ValueListenableBuilder<String?>(
+                  valueListenable: _intakeStatusNotifier,
+                  builder: (context, status, _) {
+                    if (status == null) return const SizedBox.shrink();
+                    return Positioned(
+                      top: 14,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xEE181426),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: _accent.withValues(alpha: 0.45),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 12,
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _accent,
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Text(
+                                  status,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -1123,6 +1186,114 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   }
 
   Widget _buildActionBar(List<GroupGalleryImage> images) {
+    final isWideDesktop = AppCapabilities.current.isDesktop &&
+        MediaQuery.sizeOf(context).width >= 900;
+
+    if (isWideDesktop) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 10),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _buildDesktopToolbarPill(
+                icon: Icon(
+                  Icons.shuffle_rounded,
+                  color: _isShuffled ? _accent : Colors.white70,
+                  size: 17,
+                ),
+                label: _isShuffled ? 'Multi-Shuffle' : 'Shuffle',
+                isActive: _isShuffled,
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  _shuffleImages(images);
+                },
+              ),
+              if (_isShuffled) ...[
+                const SizedBox(width: 8),
+                _buildDesktopToolbarPill(
+                  icon: const Icon(
+                    Icons.format_list_numbered_rounded,
+                    color: Colors.white70,
+                    size: 17,
+                  ),
+                  label: 'Restore Order',
+                  onPressed: _restoreOrder,
+                ),
+              ],
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
+                icon: const Icon(
+                  Icons.auto_awesome_motion_rounded,
+                  color: Colors.white70,
+                  size: 17,
+                ),
+                label: 'Multi-Gallery',
+                onPressed: () => MultiGalleryShuffleSheet.show(
+                  context,
+                  initialGroupId: widget.groupId,
+                  accentColor: _accent,
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
+                icon: const Icon(
+                  Icons.slideshow_rounded,
+                  color: Colors.white70,
+                  size: 17,
+                ),
+                label: 'Slideshow',
+                onPressed: () => _startSlideshow(images),
+              ),
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
+                icon: _isDownloadingZip
+                    ? SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          color: _accent,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.download_rounded,
+                        color: Colors.white70,
+                        size: 17,
+                      ),
+                label: 'Export ZIP',
+                onPressed:
+                    _isDownloadingZip ? null : () => _showDownloadZipDialog(images),
+              ),
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
+                icon: const Icon(
+                  Icons.copy_rounded,
+                  color: Colors.white70,
+                  size: 17,
+                ),
+                label: 'Duplicates',
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DuplicateFinderScreen(
+                        initialImages: images,
+                        groupId: widget.groupId,
+                        groupName: _displayGroupName,
+                        accentColor: _accent,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
       child: Row(
@@ -1237,6 +1408,57 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopToolbarPill({
+    required Widget icon,
+    required String label,
+    required VoidCallback? onPressed,
+    bool isActive = false,
+  }) {
+    return MouseRegion(
+      cursor: onPressed != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onPressed,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: isActive
+                  ? _accent.withValues(alpha: 0.22)
+                  : Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isActive
+                    ? _accent.withValues(alpha: 0.6)
+                    : Colors.white.withValues(alpha: 0.13),
+                width: 1,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isActive ? Colors.white : Colors.white70,
+                    fontSize: 12,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2121,7 +2343,16 @@ class _UploadSheet extends StatelessWidget {
                                 ),
                               ),
                             )
-                          : Image.file(item.file, fit: BoxFit.cover),
+                          : Image.file(
+                              item.file,
+                              fit: BoxFit.cover,
+                              cacheWidth: 200,
+                              filterQuality: FilterQuality.medium,
+                              errorBuilder: (_, _, _) => const Icon(
+                                Icons.image_outlined,
+                                color: Colors.white38,
+                              ),
+                            ),
                     ),
                   );
                 },
@@ -2307,59 +2538,46 @@ class _GalleryGrid extends ConsumerWidget {
       );
     }
 
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 80,
-          ),
-          sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 0,
-              mainAxisSpacing: 0,
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final useDesktopGrid = screenWidth >= DesktopLayout.compactRailBreakpoint;
+    final desktopHorizontalPad = useDesktopGrid ? 24.0 : 0.0;
+    final availableWidth =
+        (screenWidth - desktopHorizontalPad * 2).clamp(320.0, 1500.0);
+    final gridCrossAxisCount = useDesktopGrid
+        ? DesktopLayout.gridColumnsForWidth(
+            availableWidth,
+            targetTileWidth: 205,
+            minCount: 3,
+            maxCount: 7,
+          )
+        : 3;
+    final gridSpacing = useDesktopGrid ? 10.0 : 0.0;
+
+    return DesktopConstrainedBody(
+      maxWidth: 1500,
+      child: CustomScrollView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              desktopHorizontalPad,
+              useDesktopGrid ? 18 : 0,
+              desktopHorizontalPad,
+              MediaQuery.paddingOf(context).bottom + 80,
             ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final img = images[index];
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (img.isVideo) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => _FullscreenVideoViewer(
-                            video: img,
-                            accentColor: accentColor,
-                            currentUserId: currentUserId,
-                            groupName: groupName,
-                            groupId: groupId,
-                            onDelete: onDelete,
-                          ),
-                        ),
-                      );
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => _FullscreenViewer(
-                            images: images,
-                            initialIndex: index,
-                            accentColor: accentColor,
-                            currentUserId: currentUserId,
-                            groupName: groupName,
-                            groupId: groupId,
-                            onDelete: onDelete,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  onLongPress: () {
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: gridCrossAxisCount,
+                crossAxisSpacing: gridSpacing,
+                mainAxisSpacing: gridSpacing,
+                childAspectRatio: useDesktopGrid ? 0.92 : 1.0,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final img = images[index];
+                  void openOptionsSheet() {
                     showAiModalBottomSheet(
                       context: context,
                       isScrollControlled: true,
@@ -2553,104 +2771,167 @@ class _GalleryGrid extends ConsumerWidget {
                           ],
                           ),
                     );
-                  },
-                  child: Hero(
-                    tag: 'gallery_${img.imageId}',
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CachedNetworkImage(
-                          imageUrl: img.imageUrl,
-                          fit: BoxFit.cover,
-                          memCacheWidth: 400,
-                          errorWidget: (context, url, error) => Container(
-                            color: Colors.grey[900],
-                            child: Center(
-                              child: Icon(
-                                img.isVideo
-                                    ? Icons.videocam_rounded
-                                    : Icons.broken_image_rounded,
-                                color: Colors.white24,
+                  }
+
+                  final tileVisual = ClipRRect(
+                    borderRadius:
+                        BorderRadius.circular(useDesktopGrid ? 12 : 0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.grey[900],
+                        borderRadius:
+                            BorderRadius.circular(useDesktopGrid ? 12 : 0),
+                        border: useDesktopGrid
+                            ? Border.all(
+                                color: Colors.white.withValues(alpha: 0.08),
+                              )
+                            : null,
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: img.imageUrl,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 400,
+                            errorWidget: (context, url, error) => Container(
+                              color: Colors.grey[900],
+                              child: Center(
+                                child: Icon(
+                                  img.isVideo
+                                      ? Icons.videocam_rounded
+                                      : Icons.broken_image_rounded,
+                                  color: Colors.white24,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        if (img.isVideo) ...[
-                          Positioned(
-                            top: 6,
-                            left: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.videocam_rounded,
-                                      size: 12, color: Colors.white),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'VIDEO',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5,
+                          if (img.isVideo) ...[
+                            Positioned(
+                              top: 6,
+                              left: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.videocam_rounded,
+                                        size: 12, color: Colors.white),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'VIDEO',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 0.5,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          Center(
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.5),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.play_arrow_rounded,
-                                color: Colors.white,
-                                size: 26,
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.5),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              },
-              childCount: images.length,
+                  );
+
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (img.isVideo) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => _FullscreenVideoViewer(
+                              video: img,
+                              accentColor: accentColor,
+                              currentUserId: currentUserId,
+                              groupName: groupName,
+                              groupId: groupId,
+                              onDelete: onDelete,
+                            ),
+                          ),
+                        );
+                      } else {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => _FullscreenViewer(
+                              images: images,
+                              initialIndex: index,
+                              accentColor: accentColor,
+                              currentUserId: currentUserId,
+                              groupName: groupName,
+                              groupId: groupId,
+                              onDelete: onDelete,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    onLongPress: openOptionsSheet,
+                    onSecondaryTap: AppCapabilities.current.isDesktop
+                        ? openOptionsSheet
+                        : null,
+                    child: useDesktopGrid
+                        ? MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: tileVisual,
+                          )
+                        : Hero(
+                            tag: 'gallery_${img.imageId}',
+                            child: tileVisual,
+                          ),
+                  );
+                },
+                childCount: images.length,
+              ),
             ),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24.0),
-            child: Center(
-              child: Text(
-                isVideo
-                    ? '${images.length} ${images.length == 1 ? 'Video' : 'Videos'}'
-                    : '${images.length} ${images.length == 1 ? 'Photo' : 'Photos'}',
-                style: TextStyle(
-                  color: Colors.grey[500],
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.3,
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24.0),
+              child: Center(
+                child: Text(
+                  isVideo
+                      ? '${images.length} ${images.length == 1 ? 'Video' : 'Videos'}'
+                      : '${images.length} ${images.length == 1 ? 'Photo' : 'Photos'}',
+                  style: TextStyle(
+                    color: Colors.grey[500],
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.3,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        const SliverToBoxAdapter(
-          child: SizedBox(height: 70),
-        ),
-      ],
+          const SliverToBoxAdapter(
+            child: SizedBox(height: 70),
+          ),
+        ],
+      ),
     );
   }
 }

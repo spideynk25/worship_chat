@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/app_media_picker_sheet.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -458,27 +459,66 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
         child: SafeArea(
           top: false,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeroCard(user),
-                    const SizedBox(height: 22),
-                    SettingsScreen.buildSectionTitle('IDENTITY DETAILS'),
-                    const SizedBox(height: 10),
-                    SettingsScreen.buildCard([
-                      _buildInputRow(
-                        icon: Icons.badge_rounded,
-                        iconColor: const Color(0xFFFFD700),
-                        label: 'Display Name',
-                        hint: 'Enter your full name',
-                        controller: _nameController,
-                        textInputAction: TextInputAction.next,
+          child: Builder(
+            builder: (context) {
+              final identityCard = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsScreen.buildSectionTitle('IDENTITY DETAILS'),
+                  const SizedBox(height: 10),
+                  SettingsScreen.buildCard([
+                    _buildInputRow(
+                      icon: Icons.badge_rounded,
+                      iconColor: const Color(0xFFFFD700),
+                      label: 'Display Name',
+                      hint: 'Enter your full name',
+                      controller: _nameController,
+                      textInputAction: TextInputAction.next,
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 62,
+                      endIndent: 14,
+                      color: Colors.white.withValues(alpha: 0.07),
+                    ),
+                    _buildInputRow(
+                      icon: Icons.alternate_email_rounded,
+                      iconColor: tabColor,
+                      label: 'Username',
+                      hint: 'unique_username',
+                      controller: _userNameController,
+                      prefixText: '@',
+                      textInputAction: TextInputAction.done,
+                      trailing: _buildUsernameStatusIndicator(),
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 62,
+                      endIndent: 14,
+                      color: Colors.white.withValues(alpha: 0.07),
+                    ),
+                    _buildEmailRow(user?.email),
+                  ]),
+                  const SizedBox(height: 20),
+                  _buildSaveButton(),
+                ],
+              );
+
+              final accountCard = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsScreen.buildSectionTitle('ACCOUNT'),
+                  const SizedBox(height: 10),
+                  SettingsScreen.buildCard([
+                    if ((user?.email?.trim() ?? '').isNotEmpty) ...[
+                      SettingsScreen.buildRow(
+                        icon: Icons.lock_reset_rounded,
+                        iconColor: const Color(0xFF38BDF8),
+                        title: 'Reset Password',
+                        subtitle:
+                            'Send a password reset link to ${user!.email!.trim()}',
+                        onTap: () =>
+                            _confirmPasswordReset(user.email!.trim()),
                       ),
                       Divider(
                         height: 1,
@@ -486,59 +526,70 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         endIndent: 14,
                         color: Colors.white.withValues(alpha: 0.07),
                       ),
-                      _buildInputRow(
-                        icon: Icons.alternate_email_rounded,
-                        iconColor: tabColor,
-                        label: 'Username',
-                        hint: 'unique_username',
-                        controller: _userNameController,
-                        prefixText: '@',
-                        textInputAction: TextInputAction.done,
-                        trailing: _buildUsernameStatusIndicator(),
-                      ),
-                      Divider(
-                        height: 1,
-                        indent: 62,
-                        endIndent: 14,
-                        color: Colors.white.withValues(alpha: 0.07),
-                      ),
-                      _buildEmailRow(user?.email),
-                    ]),
-                    const SizedBox(height: 20),
-                    _buildSaveButton(),
-                    const SizedBox(height: 24),
-                    SettingsScreen.buildSectionTitle('ACCOUNT'),
-                    const SizedBox(height: 10),
-                    SettingsScreen.buildCard([
-                      if ((user?.email?.trim() ?? '').isNotEmpty) ...[
-                        SettingsScreen.buildRow(
-                          icon: Icons.lock_reset_rounded,
-                          iconColor: const Color(0xFF38BDF8),
-                          title: 'Reset Password',
-                          subtitle:
-                              'Send a password reset link to ${user!.email!.trim()}',
-                          onTap: () =>
-                              _confirmPasswordReset(user.email!.trim()),
+                    ],
+                    SettingsScreen.buildRow(
+                      icon: Icons.logout_rounded,
+                      iconColor: const Color(0xFFFF5252),
+                      title: 'Sign Out',
+                      subtitle: 'Log out from this device',
+                      onTap: _confirmSignOut,
+                    ),
+                  ]),
+                ],
+              );
+
+              if (DesktopLayout.isWideViewport(context, minWidth: 860)) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(28, 24, 28, 32),
+                  child: DesktopConstrainedBody(
+                    maxWidth: 920,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 340,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildHeroCard(user),
+                              const SizedBox(height: 22),
+                              accountCard,
+                            ],
+                          ),
                         ),
-                        Divider(
-                          height: 1,
-                          indent: 62,
-                          endIndent: 14,
-                          color: Colors.white.withValues(alpha: 0.07),
+                        const SizedBox(width: 28),
+                        Expanded(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 480),
+                            child: identityCard,
+                          ),
                         ),
                       ],
-                      SettingsScreen.buildRow(
-                        icon: Icons.logout_rounded,
-                        iconColor: const Color(0xFFFF5252),
-                        title: 'Sign Out',
-                        subtitle: 'Log out from this device',
-                        onTap: _confirmSignOut,
-                      ),
-                    ]),
-                  ],
+                    ),
+                  ),
+                );
+              }
+
+              return Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildHeroCard(user),
+                        const SizedBox(height: 22),
+                        identityCard,
+                        const SizedBox(height: 24),
+                        accountCard,
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

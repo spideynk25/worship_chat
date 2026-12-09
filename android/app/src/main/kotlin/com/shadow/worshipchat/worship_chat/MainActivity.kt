@@ -298,66 +298,87 @@ class MainActivity : FlutterActivity() {
     }
 
      private fun copyContentUriToFile(uriString: String?): String? {
-        if (uriString == null) return null
-        
+        if (uriString.isNullOrBlank()) return null
+
+        var tempFile: File? = null
         return try {
             val uri = Uri.parse(uriString)
             val inputStream = contentResolver.openInputStream(uri) ?: return null
-            
+
             // Get file extension from MIME type or URI
             val extension = getFileExtension(uri)
-            
-            // Create temporary file
-            val tempFile = File(
+
+            // Create unique temporary file
+            val file = File(
                 cacheDir,
-                "gif_${System.currentTimeMillis()}.$extension"
+                "kb_${System.nanoTime()}.$extension"
             )
-            
-            // Copy data to file
-            FileOutputStream(tempFile).use { output ->
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                    output.write(buffer, 0, bytesRead)
+            tempFile = file
+
+            // Copy data to file cleanly and guarantee stream closure
+            inputStream.use { input ->
+                FileOutputStream(file).use { output ->
+                    val buffer = ByteArray(16384)
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                    }
+                    output.flush()
                 }
             }
-            
-            inputStream.close()
-            
-            android.util.Log.d("MainActivity", "Copied to file: ${tempFile.absolutePath}")
-            tempFile.absolutePath
+
+            if (!file.exists() || file.length() <= 0L) {
+                file.delete()
+                return null
+            }
+
+            android.util.Log.d("MainActivity", "Copied to file: ${file.absolutePath}")
+            file.absolutePath
         } catch (e: Exception) {
+            tempFile?.delete()
             android.util.Log.e("MainActivity", "Error copying content URI: $e")
-            e.printStackTrace()
             null
         }
     }
 
     /**
-     * Get file extension from URI
+     * Get file extension from URI or MIME type
      */
     private fun getFileExtension(uri: Uri): String {
         // Try to get from MIME type
-        val mimeType = contentResolver.getType(uri)
-        if (mimeType != null) {
+        val mimeType = contentResolver.getType(uri)?.lowercase()
+        if (!mimeType.isNullOrBlank()) {
             when {
                 mimeType.contains("gif") -> return "gif"
                 mimeType.contains("png") -> return "png"
                 mimeType.contains("jpeg") || mimeType.contains("jpg") -> return "jpg"
+                mimeType.contains("webp") -> return "webp"
+                mimeType.contains("heic") -> return "heic"
+                mimeType.contains("heif") -> return "heif"
+                mimeType.contains("bmp") -> return "bmp"
+                mimeType.contains("tiff") || mimeType.contains("tif") -> return "tiff"
+                mimeType.contains("avif") -> return "avif"
+            }
+            val mapped = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+            if (!mapped.isNullOrBlank()) {
+                return mapped
             }
         }
-        
-        // Fallback to URI path
-        val path = uri.path
-        if (path != null) {
-            val lastDot = path.lastIndexOf('.')
-            if (lastDot > 0) {
-                return path.substring(lastDot + 1)
+
+        // Fallback to URI last path segment
+        val path = uri.lastPathSegment ?: uri.path
+        if (!path.isNullOrBlank()) {
+            val cleanSegment = path.substringBefore('?').substringBefore('#')
+            val lastDot = cleanSegment.lastIndexOf('.')
+            if (lastDot in 0 until cleanSegment.length - 1) {
+                val candidate = cleanSegment.substring(lastDot + 1).lowercase()
+                if (candidate.matches(Regex("[a-z0-9]{2,5}"))) {
+                    return candidate
+                }
             }
         }
-        
-        // Default to gif
-        return "gif"
+
+        return if (mimeType?.startsWith("image/") == true) "jpg" else "gif"
     }
 
     private fun openGoogleLens(filePath: String?, imageUrl: String?): Boolean {

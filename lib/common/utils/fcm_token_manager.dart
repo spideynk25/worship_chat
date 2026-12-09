@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -12,6 +13,10 @@ class FCMTokenManager {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  static StreamSubscription<String>? _tokenRefreshSubscription;
+  static StreamSubscription<User?>? _authStateSubscription;
+  static Future<String?>? _inFlightTokenRefresh;
+  static String? _inFlightTokenUserId;
 
   /// Removes an old tablet installation token after upgrading from chat support.
   /// Only the token for this installation is deleted; the account's phone token
@@ -59,16 +64,18 @@ class FCMTokenManager {
         });
       }
 
-      // Always listen for token refresh
+      // Always listen for token refresh (replace any prior listener)
+      await _tokenRefreshSubscription?.cancel();
       // Backend notify/index.js targets FCM registration tokens rather than FIDs.
       // ignore: deprecated_member_use
-      _messaging.onTokenRefresh.listen((newToken) {
+      _tokenRefreshSubscription = _messaging.onTokenRefresh.listen((newToken) {
         log('🔄 FCM token refreshed: $newToken');
         _saveFCMTokenToFirestore(newToken);
       });
 
       // Always listen for auth state changes so when user logs in, token is immediately saved
-      _auth.authStateChanges().listen((user) {
+      await _authStateSubscription?.cancel();
+      _authStateSubscription = _auth.authStateChanges().listen((user) {
         if (user != null) {
           log(
             '👤 User authenticated (${user.uid}) - refreshing and saving FCM token',
@@ -86,8 +93,67 @@ class FCMTokenManager {
     }
   }
 
+  /// Clears stored push tokens on [userId]'s Firestore doc only when they
+  /// still match this device's current FCM registration token.
+  static Future<void> clearCurrentDeviceTokenForUser(String userId) async {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty || !AppCapabilities.current.notificationsEnabled) {
+      return;
+    }
+    try {
+      final deviceToken = await _messaging
+          // Backend notify/index.js targets FCM registration tokens rather than FIDs.
+          // ignore: deprecated_member_use
+          .getToken()
+          .timeout(const Duration(seconds: 2));
+      final cleanToken = deviceToken?.trim() ?? '';
+      if (cleanToken.isEmpty) return;
+
+      final docRef = _firestore.collection('users').doc(cleanUid);
+      final doc = await docRef.get().timeout(const Duration(seconds: 2));
+      if (!doc.exists || doc.data() == null) return;
+      final data = doc.data()!;
+      final stored =
+          (data['fcmToken'] ?? data['token'] ?? data['pushToken'] ?? '')
+              .toString()
+              .trim();
+      if (stored == cleanToken) {
+        await docRef.set({
+          'fcmToken': '',
+          'token': '',
+          'pushToken': '',
+          'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        log('🧹 Cleared matching device FCM token on logout for $cleanUid');
+      }
+    } catch (e) {
+      log('Note: could not clear device FCM token on logout: $e');
+    }
+  }
+
   // Get current FCM token and save to Firestore + local Hive
-  static Future<String?> refreshAndSaveFCMToken({int maxRetries = 3}) async {
+  static Future<String?> refreshAndSaveFCMToken({int maxRetries = 3}) {
+    if (!AppCapabilities.current.notificationsEnabled) {
+      return Future<String?>.value(null);
+    }
+    final activeUid = _auth.currentUser?.uid;
+    if (_inFlightTokenRefresh != null && _inFlightTokenUserId == activeUid) {
+      return _inFlightTokenRefresh!;
+    }
+    final future = _refreshAndSaveFCMTokenInternal(maxRetries: maxRetries);
+    _inFlightTokenRefresh = future;
+    _inFlightTokenUserId = activeUid;
+    return future.whenComplete(() {
+      if (identical(_inFlightTokenRefresh, future)) {
+        _inFlightTokenRefresh = null;
+        _inFlightTokenUserId = null;
+      }
+    });
+  }
+
+  static Future<String?> _refreshAndSaveFCMTokenInternal({
+    int maxRetries = 3,
+  }) async {
     if (!AppCapabilities.current.notificationsEnabled) return null;
     try {
       // 1. Wait briefly for auth to resolve if still initializing

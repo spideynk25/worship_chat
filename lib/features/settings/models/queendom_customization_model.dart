@@ -58,7 +58,7 @@ class QueendomCategory {
     );
   }
 
-  /// Default 13 Queendom Categories with their authentic colors, emblems, and family behaviors
+  /// Default 14 Queendom Categories with their authentic colors, emblems, and family behaviors
   static const List<QueendomCategory> defaultCategories = [
     QueendomCategory(
       title: 'Aura Elixiria Goddesses',
@@ -120,6 +120,13 @@ class QueendomCategory {
       title: 'Elfwitches',
       position: 'Elfwitch',
       color: Color(0xFF2ECC71),
+      emoji: '',
+      hasOtherFamilies: true,
+    ),
+    QueendomCategory(
+      title: 'Mystiques',
+      position: 'Mystique',
+      color: Color(0xFF8A5CFF),
       emoji: '',
       hasOtherFamilies: true,
     ),
@@ -239,7 +246,7 @@ class QueendomCustomizationState {
     return !withoutFamilies.any((p) => p.toLowerCase() == position.toLowerCase());
   }
 
-  /// Checks whether a category is one of the original 13 default categories
+  /// Checks whether a category is one of the default categories
   bool isDefaultCategory(String position) {
     return QueendomCategory.defaultCategories.any(
       (c) => c.position.toLowerCase() == position.toLowerCase(),

@@ -583,6 +583,13 @@ class AuthRepository {
     try {
       final userId = auth.currentUser?.uid;
       if (userId != null) {
+        if (AppCapabilities.current.notificationsEnabled) {
+          try {
+            await FCMTokenManager.clearCurrentDeviceTokenForUser(
+              userId,
+            ).timeout(const Duration(seconds: 2));
+          } catch (_) {}
+        }
         try {
           await firestore.collection('users').doc(userId).update({
             'isOnline': false,

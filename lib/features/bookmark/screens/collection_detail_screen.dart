@@ -6,6 +6,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
@@ -833,18 +834,31 @@ class _CollectionDetailScreenState
                           ),
                         ),
                       )
-                    : GridView.builder(
-                        padding: const EdgeInsets.all(3),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount:
-                              (MediaQuery.sizeOf(context).width / 200)
-                                  .floor()
-                                  .clamp(3, 12),
-                          crossAxisSpacing: 3,
-                          mainAxisSpacing: 3,
-                        ),
-                        itemCount: displayList.length,
-                        itemBuilder: (context, index) {
+                    : DesktopConstrainedBody(
+                        maxWidth: 1460,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isWide = DesktopLayout.isWideViewport(
+                              context,
+                              minWidth: 720,
+                            );
+                            final cols = DesktopLayout.gridColumnsForWidth(
+                              constraints.maxWidth,
+                              targetTileWidth: 205,
+                              minCount: 3,
+                              maxCount: 7,
+                            );
+                            return GridView.builder(
+                              padding: EdgeInsets.all(isWide ? 20 : 3),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: cols,
+                                crossAxisSpacing: isWide ? 10 : 3,
+                                mainAxisSpacing: isWide ? 10 : 3,
+                                childAspectRatio: isWide ? 0.92 : 1.0,
+                              ),
+                              itemCount: displayList.length,
+                              itemBuilder: (context, index) {
                           final bm = displayList[index];
                           return GestureDetector(
                             onTap: () => Navigator.push(
@@ -908,6 +922,9 @@ class _CollectionDetailScreenState
                             ),
                           );
                         },
+                            );
+                          },
+                        ),
                       ),
               ),
             );

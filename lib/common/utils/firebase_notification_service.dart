@@ -136,10 +136,12 @@ class FirebaseNotificationService {
   static const String _processedRemoteKeysPrefKey =
       'fcm_processed_delivery_keys_v1';
   static final Set<String> _inFlightRemoteKeys = <String>{};
+  static final Map<String, Future<void>> _chatPostQueue = <String, Future<void>>{};
 
   @visibleForTesting
   static void resetForTests() {
     _inFlightRemoteKeys.clear();
+    _chatPostQueue.clear();
     _pendingNotificationData = null;
     _initialNotificationHandled = false;
     isAppReady = false;
@@ -1002,6 +1004,7 @@ class FirebaseNotificationService {
   ) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await _reloadPrefs(prefs);
       final rawList = prefs.getStringList('notif_msgs_$chatId');
       if (rawList != null && rawList.isNotEmpty) {
         return rawList
@@ -1246,6 +1249,34 @@ class FirebaseNotificationService {
     } catch (_) {}
   }
 
+  static Future<void> _reloadPrefs(SharedPreferences prefs) async {
+    try {
+      await prefs.reload();
+    } catch (_) {}
+  }
+
+  static String _firstNonEmptyString(Iterable<Object?> candidates) {
+    for (final candidate in candidates) {
+      final normalized = candidate?.toString().trim() ?? '';
+      if (normalized.isNotEmpty) return normalized;
+    }
+    return '';
+  }
+
+  static Future<void> _runSerializedForChat(
+    String chatId,
+    Future<void> Function() task,
+  ) {
+    final prev = _chatPostQueue[chatId] ?? Future<void>.value();
+    final next = prev.catchError((_) {}).then((_) => task());
+    _chatPostQueue[chatId] = next;
+    return next.whenComplete(() {
+      if (identical(_chatPostQueue[chatId], next)) {
+        _chatPostQueue.remove(chatId);
+      }
+    });
+  }
+
   static bool _isRemoteKeyAlreadyProcessed(
     SharedPreferences prefs,
     String key,
@@ -1343,14 +1374,26 @@ class FirebaseNotificationService {
         ? rawBody.trim()
         : 'Tap to view message';
 
-    final explicitMessageId =
-        (message.data['messageId'] ?? message.messageId ?? '')
-            .toString()
-            .trim();
-    final deliveryKey = explicitMessageId.isNotEmpty
-        ? 'id|$chatId|$explicitMessageId'
-        : 'msg|$chatId|${senderUid ?? ''}|$safeTitle|$safeBody';
-    final ttlMs = explicitMessageId.isNotEmpty ? 21600000 : 2500;
+    final explicitMessageId = _firstNonEmptyString([
+      message.data['messageId'],
+      message.messageId,
+    ]);
+    final statusId = (msgType == 'story' || msgType == 'status')
+        ? _firstNonEmptyString([message.data['statusId']])
+        : '';
+    final String deliveryKey;
+    final int ttlMs;
+    if (explicitMessageId.isNotEmpty) {
+      deliveryKey = 'id|$chatId|$explicitMessageId';
+      ttlMs = 21600000;
+    } else if (statusId.isNotEmpty) {
+      deliveryKey =
+          'story|$chatId|${senderUid ?? ''}|$statusId|$safeTitle|$safeBody';
+      ttlMs = 30000;
+    } else {
+      deliveryKey = 'msg|$chatId|${senderUid ?? ''}|$safeTitle|$safeBody';
+      ttlMs = 15000;
+    }
 
     return (
       chatId: chatId,
@@ -1372,6 +1415,7 @@ class FirebaseNotificationService {
     String key,
   ) async {
     try {
+      await _reloadPrefs(prefs);
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final map = <String, int>{};
       final raw = prefs.getString(_processedRemoteKeysPrefKey);
@@ -1401,10 +1445,28 @@ class FirebaseNotificationService {
     } catch (_) {}
   }
 
+  static Future<void> _removeProcessedRemoteKey(
+    SharedPreferences prefs,
+    String key,
+  ) async {
+    try {
+      await _reloadPrefs(prefs);
+      final raw = prefs.getString(_processedRemoteKeysPrefKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final map = Map<String, dynamic>.from(decoded);
+      if (map.remove(key) != null) {
+        await prefs.setString(_processedRemoteKeysPrefKey, jsonEncode(map));
+      }
+    } catch (_) {}
+  }
+
   // ── Unified Notification Builder (used by BOTH foreground and background FCM) ───
   static Future<void> showNotificationFromRemoteMessage(
-    RemoteMessage message,
-  ) async {
+    RemoteMessage message, {
+    bool isForeground = false,
+  }) async {
     if (!AppCapabilities.current.notificationsEnabled) return;
     final meta = _extractRemoteMessageIdentity(message);
     final deliveryKey = meta.deliveryKey;
@@ -1415,80 +1477,123 @@ class FirebaseNotificationService {
     _inFlightRemoteKeys.add(deliveryKey);
 
     try {
-      await ensureStaticInitialized();
-      log('Processing remote notification message: ${message.messageId}, data: ${message.data}');
+      await _runSerializedForChat(meta.chatId, () async {
+        await ensureStaticInitialized();
+        log('Processing remote notification message: ${message.messageId}, data: ${message.data}');
 
-      final prefs = await SharedPreferences.getInstance();
-      final msgType = meta.msgType;
-      if (msgType == 'app_update') {
-        final rawCode = meta.rawUpdateCode;
-        final effectiveName = meta.effectiveUpdateName;
-        final releaseNotes =
-            (message.data['releaseNotes'] ?? message.notification?.body ?? '')
-                .toString()
-                .trim();
-        final forceUpdate = message.data['forceUpdate'] == 'true' ||
-            message.data['forceUpdate'] == true;
+        final prefs = await SharedPreferences.getInstance();
+        await _reloadPrefs(prefs);
 
-        final lastNotifiedCode =
-            prefs.getInt('notified_update_version_code') ?? 0;
-        if (rawCode > 0 && lastNotifiedCode >= rawCode) {
-          log('🔁 Skipping duplicate app_update notification for build $rawCode (already notified: $lastNotifiedCode)');
+        if (_isRemoteKeyAlreadyProcessed(prefs, deliveryKey, meta.ttlMs)) {
+          log('🔁 Suppressing duplicate remote notification delivery ($deliveryKey)');
           return;
         }
-        try {
-          final pkg = await PackageInfo.fromPlatform();
-          final installedCode = int.tryParse(pkg.buildNumber.trim()) ?? 0;
-          if (rawCode > 0 && installedCode >= rawCode) {
-            log('🔁 Skipping app_update notification for build $rawCode (installed: $installedCode)');
+
+        final msgType = meta.msgType;
+        if (msgType == 'app_update') {
+          final rawCode = meta.rawUpdateCode;
+          final effectiveName = meta.effectiveUpdateName;
+          final releaseNotes =
+              (message.data['releaseNotes'] ?? message.notification?.body ?? '')
+                  .toString()
+                  .trim();
+          final forceUpdate = message.data['forceUpdate'] == 'true' ||
+              message.data['forceUpdate'] == true;
+
+          final lastNotifiedCode =
+              prefs.getInt('notified_update_version_code') ?? 0;
+          if (rawCode > 0 && lastNotifiedCode >= rawCode) {
+            log('🔁 Skipping duplicate app_update notification for build $rawCode (already notified: $lastNotifiedCode)');
+            await _recordRemoteKeyProcessed(prefs, deliveryKey);
             return;
           }
-        } catch (_) {}
+          try {
+            final pkg = await PackageInfo.fromPlatform();
+            final installedCode = int.tryParse(pkg.buildNumber.trim()) ?? 0;
+            if (rawCode > 0 && installedCode >= rawCode) {
+              log('🔁 Skipping app_update notification for build $rawCode (installed: $installedCode)');
+              await _recordRemoteKeyProcessed(prefs, deliveryKey);
+              return;
+            }
+          } catch (_) {}
 
-        await showAppUpdateNotification(
-          versionName: effectiveName,
-          versionCode: rawCode,
-          releaseNotes: releaseNotes,
-          forceUpdate: forceUpdate,
-        );
-        try {
-          if (rawCode > 0) {
-            await prefs.setInt('notified_update_version_code', rawCode);
-            await prefs.setString('notified_update_version_name', effectiveName);
+          // Claim before posting so concurrent isolates/checks cannot double-post
+          await _recordRemoteKeyProcessed(prefs, deliveryKey);
+          try {
+            if (rawCode > 0) {
+              await prefs.setInt('notified_update_version_code', rawCode);
+              await prefs.setString('notified_update_version_name', effectiveName);
+            }
+          } catch (_) {}
+
+          try {
+            await showAppUpdateNotification(
+              versionName: effectiveName,
+              versionCode: rawCode,
+              releaseNotes: releaseNotes,
+              forceUpdate: forceUpdate,
+            );
+          } catch (e) {
+            await _removeProcessedRemoteKey(prefs, deliveryKey);
+            rethrow;
           }
-        } catch (_) {}
-        return;
-      }
+          return;
+        }
 
-      final senderUid = meta.senderUid;
-      final groupId = meta.groupId;
-      final chatId = meta.chatId;
-      final safeTitle = meta.safeTitle;
-      final safeBody = meta.safeBody;
-      final rawBody = meta.rawBody;
+        final senderUid = meta.senderUid;
+        final groupId = meta.groupId;
+        final chatId = meta.chatId;
+        final safeTitle = meta.safeTitle;
+        final safeBody = meta.safeBody;
+        final rawBody = meta.rawBody;
 
-      if (safeTitle == 'New Message' &&
-          (rawBody == null || rawBody.trim().isEmpty)) {
-        return;
-      }
+        if (safeTitle == 'New Message' &&
+            (rawBody == null || rawBody.trim().isEmpty)) {
+          return;
+        }
 
-      if (_isRemoteKeyAlreadyProcessed(prefs, deliveryKey, meta.ttlMs)) {
-        log('🔁 Suppressing duplicate remote notification delivery ($deliveryKey)');
-        return;
-      }
+        final activeUserId = (Firebase.apps.isNotEmpty
+                ? FirebaseAuth.instance.currentUser?.uid
+                : null) ??
+            prefs.getString('cached_current_user_id');
 
-      await ingestNotificationMessageIntoHive(message);
+        // Never notify a user for their own outbound message/action
+        if (senderUid != null &&
+            senderUid.isNotEmpty &&
+            activeUserId != null &&
+            activeUserId.isNotEmpty &&
+            senderUid == activeUserId) {
+          log('🚫 Suppressing self-sent notification ($senderUid)');
+          await _recordRemoteKeyProcessed(prefs, deliveryKey);
+          return;
+        }
 
-      // 1. Suppress notification if user is currently inside this chat
-      final activeChatId = ActiveChatNotifier.instance.activeChatUid;
-      if (activeChatId != null &&
-          (activeChatId == chatId ||
-              (senderUid != null && activeChatId == senderUid) ||
-              (groupId != null && activeChatId == groupId))) {
-        log('🚫 Suppressing notification for currently opened chat: $activeChatId');
+        // Claim deliveryKey BEFORE network/avatar fetches so another isolate
+        // waking up concurrently cannot pass the dedup check in parallel.
         await _recordRemoteKeyProcessed(prefs, deliveryKey);
-        return;
-      }
+
+        await ingestNotificationMessageIntoHive(message);
+
+        // On iOS background/terminated delivery, APNs already renders aps.alert
+        // natively; avoid posting a second duplicate local alert banner.
+        final iosNativeAlertAlreadyShown = !isForeground &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            message.notification != null;
+        if (iosNativeAlertAlreadyShown) {
+          log('🍎 iOS background push already shown by APNs ($deliveryKey); synced Hive only');
+          return;
+        }
+
+        // 1. Suppress notification if user is currently inside this chat
+        final activeChatId = ActiveChatNotifier.instance.activeChatUid;
+        if (activeChatId != null &&
+            (activeChatId == chatId ||
+                (senderUid != null && activeChatId == senderUid) ||
+                (groupId != null && activeChatId == groupId))) {
+          log('🚫 Suppressing notification for currently opened chat: $activeChatId');
+          return;
+        }
 
       final senderName = (message.data['name'] ?? '').toString().trim();
       final isGroup = (groupId != null && groupId.isNotEmpty);
@@ -1565,11 +1670,7 @@ class FirebaseNotificationService {
 
       final notifId = chatId.hashCode.abs() % 2147483647;
 
-      final currentUserId = (Firebase.apps.isNotEmpty
-              ? FirebaseAuth.instance.currentUser?.uid
-              : null) ??
-          prefs.getString('cached_current_user_id') ??
-          'me';
+      final currentUserId = activeUserId ?? 'me';
       final currentUserName =
           prefs.getString('cached_current_user_name') ?? 'Me';
       final currentUserPicUrl = NotificationMediaHelper.normalizeHttpUrl(
@@ -1817,7 +1918,6 @@ class FirebaseNotificationService {
           notificationDetails: details,
           payload: payloadJson,
         );
-        await _recordRemoteKeyProcessed(prefs, deliveryKey);
         final activeStyleName = isWish
             ? 'WishStyle'
             : (bigPictureStyle != null ? 'BigPictureStyle' : 'MessagingStyle');
@@ -1851,30 +1951,35 @@ class FirebaseNotificationService {
               : AndroidNotificationCategory.message,
           actions: actions,
         );
-        await _staticLocalNotifications.show(
-          id: notifId,
-          title: effectiveTitle,
-          body: resolvedBody,
-          notificationDetails: NotificationDetails(
-            android: fallbackAndroidDetails,
-            iOS: DarwinNotificationDetails(
-              presentSound: true,
-              presentBadge: true,
-              presentAlert: true,
-              attachments: assets.primaryAvatarFile != null
-                  ? [
-                      DarwinNotificationAttachment(
-                        assets.primaryAvatarFile!.path,
-                      ),
-                    ]
-                  : (aiContext?.darwinAttachments ?? const []),
+        try {
+          await _staticLocalNotifications.show(
+            id: notifId,
+            title: effectiveTitle,
+            body: resolvedBody,
+            notificationDetails: NotificationDetails(
+              android: fallbackAndroidDetails,
+              iOS: DarwinNotificationDetails(
+                presentSound: true,
+                presentBadge: true,
+                presentAlert: true,
+                attachments: assets.primaryAvatarFile != null
+                    ? [
+                        DarwinNotificationAttachment(
+                          assets.primaryAvatarFile!.path,
+                        ),
+                      ]
+                    : (aiContext?.darwinAttachments ?? const []),
+              ),
             ),
-          ),
-          payload: payloadJson,
-        );
-        await _recordRemoteKeyProcessed(prefs, deliveryKey);
-        log('✅ Fallback notification posted for $chatId (id: $notifId)');
+            payload: payloadJson,
+          );
+          log('✅ Fallback notification posted for $chatId (id: $notifId)');
+        } catch (fallbackErr) {
+          await _removeProcessedRemoteKey(prefs, deliveryKey);
+          rethrow;
+        }
       }
+      });
     } catch (e) {
       log('❌ Error in showNotificationFromRemoteMessage: $e');
     } finally {
@@ -1886,7 +1991,7 @@ class FirebaseNotificationService {
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     if (!AppCapabilities.current.notificationsEnabled) return;
     log('Foreground message: ${message.messageId}');
-    await showNotificationFromRemoteMessage(message);
+    await showNotificationFromRemoteMessage(message, isForeground: true);
   }
 
   // ── Local notification response (tap or action button) ─────────────────────

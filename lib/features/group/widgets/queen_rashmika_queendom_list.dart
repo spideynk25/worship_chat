@@ -13,6 +13,7 @@ import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
+import 'package:worship_chat/features/group/widgets/queendom_desktop_layout.dart';
 import 'package:worship_chat/features/group/widgets/queendom_search_view.dart';
 import 'package:worship_chat/features/group/widgets/royal_avatar_decoration.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
@@ -317,47 +318,84 @@ class _QueenRashmikaQueendomListState
             ),
           ],
           const SizedBox(width: 8),
-          // Royal Search Trigger Icon Button
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              splashColor: Colors.white.withValues(alpha: 0.25),
-              onTap: () {
-                HapticFeedback.lightImpact();
-                setState(() {
-                  _isSearchOpen = true;
-                });
-              },
-              child: Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.white.withValues(alpha: 0.22),
-                      Colors.white.withValues(alpha: 0.1),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.4),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.search_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
+          // Royal Search Trigger Button (full search pill on wide desktop)
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                splashColor: Colors.white.withValues(alpha: 0.25),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  setState(() {
+                    _isSearchOpen = true;
+                  });
+                },
+                child: MediaQuery.sizeOf(context).width >= 820
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            width: 1.1,
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              color: Colors.white,
+                              size: 17,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Search Realm',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.white.withValues(alpha: 0.22),
+                              Colors.white.withValues(alpha: 0.1),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.4),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.search_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
               ),
             ),
           ),
@@ -466,71 +504,99 @@ class _QueenRashmikaQueendomListState
           return _getBirthOrder(a).compareTo(_getBirthOrder(b));
         });
 
+        final useExpandedCategorySidebar =
+            MediaQuery.sizeOf(context).width >= 820;
+
+        final mainGroupsBody = Column(
+          children: [
+            _buildNormalHeader(
+              context,
+              selectedCategory,
+              filteredGroups,
+            ),
+            Expanded(
+              child: filteredGroups.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.inbox_outlined,
+                            size: 80,
+                            color: Colors.grey[700],
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No groups yet',
+                            style: TextStyle(
+                              fontSize: 18,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ResponsiveQueendomCardList(
+                      listKey: PageStorageKey(
+                        'rashmika_list_$selectedCategoryIndex',
+                      ),
+                      controller: _controllerFor(selectedCategoryIndex),
+                      padding: const EdgeInsets.all(12),
+                      itemCount: filteredGroups.length,
+                      itemBuilder: (context, index) {
+                        final group = filteredGroups[index];
+                        final hasUnseen =
+                            !AppCapabilities.current.isDesktop &&
+                                currentUserId != null &&
+                                group.hasUnseenForUser(currentUserId);
+                        final subGroups = groups
+                            .where((g) => g.parentGroupId == group.groupId)
+                            .toList();
+                        return _QueendomGroupCard(
+                          key: ValueKey('rashmika_group_${group.groupId}'),
+                          group: group,
+                          accentColor: selectedCategory.color,
+                          hasUnseen: hasUnseen,
+                          subGroups: subGroups,
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+
+        if (useExpandedCategorySidebar) {
+          final entries = [
+            for (final category in currentCategories)
+              QueendomCategoryNavEntry(
+                title: category.title,
+                position: category.position,
+                color: category.color,
+                emoji: category.emoji,
+                groupCount: groups
+                    .where((g) => g.position == category.position && !g.isSubGroup)
+                    .length,
+                unseenCount: _getUnseenCountForCategory(groups, category.position),
+              ),
+          ];
+          return Row(
+            children: [
+              QueendomDesktopCategorySidebar(
+                entries: entries,
+                selectedIndex: safeIndex,
+                controller: _sidebarScrollController,
+                onSelect: (index) => setState(() => selectedCategoryIndex = index),
+              ),
+              Expanded(child: mainGroupsBody),
+            ],
+          );
+        }
+
         return Stack(
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 70),
-              child: Column(
-                children: [
-                  _buildNormalHeader(
-                    context,
-                    selectedCategory,
-                    filteredGroups,
-                  ),
-
-                  // Groups list — uses a per-category ScrollController
-                  Expanded(
-                    child: filteredGroups.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.inbox_outlined,
-                                  size: 80,
-                                  color: Colors.grey[700],
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'No groups yet',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    color: Colors.grey[600],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : ListView.builder(
-                            // Key forces Flutter to keep this list's state
-                            // separate for each category tab.
-                            key: PageStorageKey(
-                              'rashmika_list_$selectedCategoryIndex',
-                            ),
-                            controller: _controllerFor(selectedCategoryIndex),
-                            padding: const EdgeInsets.all(12),
-                            itemCount: filteredGroups.length,
-                            itemBuilder: (context, index) {
-                              final group = filteredGroups[index];
-                              final hasUnseen =
-                                  !AppCapabilities.current.isDesktop &&
-                                      currentUserId != null &&
-                                      group.hasUnseenForUser(currentUserId);
-                              final subGroups = groups
-                                  .where((g) => g.parentGroupId == group.groupId)
-                                  .toList();
-                              return _QueendomGroupCard(
-                                key: ValueKey('rashmika_group_${group.groupId}'),
-                                group: group,
-                                accentColor: selectedCategory.color,
-                                hasUnseen: hasUnseen,
-                                subGroups: subGroups,
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
+              child: mainGroupsBody,
             ),
 
             // Sidebar

@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:swipe_to/swipe_to.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/wish_helper.dart';
 import 'package:worship_chat/features/settings/providers/chat_bubble_settings_provider.dart';
 import 'display_messages.dart';
 import 'message_reaction_dialog.dart';
+import 'smooth_swipe_to_reply.dart';
 import 'wish_bubble_content_widget.dart';
 
 class SenderMessageCard extends StatefulWidget {
@@ -205,10 +205,8 @@ class _SenderMessageCardState extends State<SenderMessageCard>
             bottomRight: Radius.circular(18),
           );
 
-    return SwipeTo(
-      iconSize: 0,
-      swipeSensitivity: 8,
-      onRightSwipe: widget.isDeleted ? null : (details) => widget.onRightSwipe(),
+    return SmoothSwipeToReply(
+      onRightSwipe: widget.isDeleted ? null : widget.onRightSwipe,
       child: Align(
         alignment: Alignment.bottomLeft,
         child: AnimatedBuilder(

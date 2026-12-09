@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
 import 'package:worship_chat/features/group/utils/multi_gallery_shuffler_helper.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
@@ -286,15 +287,28 @@ class _MultiGalleryShuffledScreenState
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(8),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 6,
-        mainAxisSpacing: 6,
-      ),
-      itemCount: active.length,
-      itemBuilder: (context, index) {
+    return DesktopConstrainedBody(
+      maxWidth: 1460,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = DesktopLayout.isWideViewport(context, minWidth: 720);
+          final cols = isWide
+              ? DesktopLayout.gridColumnsForWidth(
+                  constraints.maxWidth,
+                  targetTileWidth: 205,
+                  minCount: 3,
+                  maxCount: 7,
+                )
+              : 3;
+          return GridView.builder(
+            padding: EdgeInsets.all(isWide ? 20 : 8),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols,
+              crossAxisSpacing: isWide ? 10 : 6,
+              mainAxisSpacing: isWide ? 10 : 6,
+            ),
+            itemCount: active.length,
+            itemBuilder: (context, index) {
         final item = active[index];
         final groupName = widget.groupNamesMap[item.groupId] ?? '';
 
@@ -352,6 +366,9 @@ class _MultiGalleryShuffledScreenState
           ),
         );
       },
+          );
+        },
+      ),
     );
   }
 }

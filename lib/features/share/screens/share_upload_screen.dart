@@ -425,7 +425,11 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
         lower.endsWith('.3gp')) {
       return 'video';
     }
-    return 'image';
+    if (isSupportedExternalImagePath(file.path) ||
+        _payload.type == SharedPayloadType.image) {
+      return 'image';
+    }
+    return 'document';
   }
 
   // ── Send to group chat ────────────────────────────────────────────────────
@@ -448,6 +452,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
     final groupsList = _selectedGroups.values.toList();
     final files = _payload.files;
     final isVideo = _payload.type == SharedPayloadType.video;
+    int failedSends = 0;
 
     for (int g = 0; g < groupsList.length; g++) {
       final group = groupsList[g];
@@ -463,6 +468,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
 
       if (_payload.isTextOnly) {
         if (!mounted) return;
+        MediaSendTracker.clear();
         await ref
             .read(groupControllerProvider)
             .sendTextMessage(
@@ -476,6 +482,9 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
               group.nameWithPosition,
               _groupType(group),
             );
+        if (MediaSendTracker.lastError != null) {
+          failedSends++;
+        }
       } else {
         // Media files sharing
         final mediaGroupId = files.length > 1 ? const Uuid().v1() : null;
@@ -484,6 +493,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
           final file = files[i];
           final messageType = _fileMessageType(file);
           if (!mounted) return;
+          MediaSendTracker.clear();
           await ref
               .read(groupControllerProvider)
               .sendTextMessage(
@@ -498,9 +508,21 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 _groupType(group),
                 mediaGroupId: mediaGroupId,
               );
+          if (MediaSendTracker.lastError != null) {
+            failedSends++;
+            break;
+          }
           if (mounted) setState(() => _uploaded = i + 1);
         }
       }
+    }
+
+    if (failedSends > 0) {
+      _finishAndExit(
+        '⚠️ Could not send shared media. Please check your connection and try again.',
+        success: false,
+      );
+      return;
     }
 
     if (groupsList.length == 1) {
@@ -547,6 +569,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
 
     if (_payload.isTextOnly) {
       if (!mounted) return;
+      MediaSendTracker.clear();
       await ref
           .read(chatControllerProvider)
           .sendTextMessage(
@@ -561,6 +584,14 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
             'others',
           );
 
+      if (MediaSendTracker.lastError != null) {
+        _finishAndExit(
+          '⚠️ Failed to send message. Please try again.',
+          success: false,
+        );
+        return;
+      }
+
       _finishAndExit(
         '✅ Sent to ${contact.name}',
         destinationScreen: _buildDirectChatDestination(contact),
@@ -572,11 +603,13 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
     final files = _payload.files;
     final isVideo = _payload.type == SharedPayloadType.video;
     final mediaGroupId = files.length > 1 ? const Uuid().v1() : null;
+    int sentCount = 0;
 
     for (int i = 0; i < files.length; i++) {
       final file = files[i];
       final messageType = _fileMessageType(file);
       if (!mounted) return;
+      MediaSendTracker.clear();
       await ref
           .read(chatControllerProvider)
           .sendTextMessage(
@@ -591,6 +624,16 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
             'others',
             groupId: mediaGroupId,
           );
+      if (MediaSendTracker.lastError != null) {
+        _finishAndExit(
+          sentCount > 0
+              ? '⚠️ Sent $sentCount of ${files.length}, but an upload failed. Please retry.'
+              : '⚠️ Upload failed. Please check your connection and try again.',
+          success: false,
+        );
+        return;
+      }
+      sentCount++;
       if (mounted) setState(() => _uploaded = i + 1);
     }
 
@@ -1128,22 +1171,12 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(13),
-                child: Image.file(
-                  _payload.files[i],
+                child: ExternalImageThumbnail(
+                  file: _payload.files[i],
                   width: 74,
                   height: 74,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    width: 74,
-                    height: 74,
-                    color: const Color(0xFF1E1A2E),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.photo_rounded,
-                      color: Colors.white.withValues(alpha: 0.45),
-                      size: 26,
-                    ),
-                  ),
+                  fallbackIcon: Icons.photo_rounded,
+                  fallbackIconSize: 26,
                 ),
               ),
             ),

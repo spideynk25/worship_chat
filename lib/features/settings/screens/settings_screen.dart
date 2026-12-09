@@ -4,6 +4,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
@@ -53,19 +54,13 @@ class SettingsScreen extends StatelessWidget {
         ),
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── User Summary Card ─────────────────────────────────────────
-                _buildUserProfileTile(context),
-
-                const SizedBox(height: 24),
-
-                // ── Section 1: Queendom Customization ─────────────────────────
-                _buildSectionTitle('QUEENDOM CUSTOMIZATION'),
-                const SizedBox(height: 10),
-                _buildSettingsCard([
+            padding: EdgeInsets.symmetric(
+              horizontal: DesktopLayout.isWideViewport(context) ? 28 : 16,
+              vertical: 20,
+            ),
+            child: Builder(
+              builder: (context) {
+                final queendomCard = _buildSettingsCard([
                   _buildSettingsRow(
                     icon: Icons.auto_awesome,
                     iconColor: const Color(0xFFFFD700),
@@ -80,14 +75,9 @@ class SettingsScreen extends StatelessWidget {
                       );
                     },
                   ),
-                ]),
+                ]);
 
-                const SizedBox(height: 24),
-
-                // ── Section 2: Preferences & Display ─────────────────────────
-                _buildSectionTitle('PREFERENCES & APPEARANCE'),
-                const SizedBox(height: 10),
-                _buildSettingsCard([
+                final appearanceCard = _buildSettingsCard([
                   _buildSettingsRow(
                     icon: Icons.palette_rounded,
                     iconColor: const Color(0xFF8B5CF6),
@@ -123,30 +113,13 @@ class SettingsScreen extends StatelessWidget {
                       );
                     },
                   ),
-                ]),
+                ]);
 
-                const SizedBox(height: 24),
-
-                // ── Section 2.5: Personal AI Assistant ───────────────────────
-                _buildSectionTitle('PERSONAL AI ASSISTANT'),
-                const SizedBox(height: 10),
-                const _AiCompanionSettingsCard(),
-
-                const SizedBox(height: 24),
-
-                // ── Section 3: App Updates ───────────────────────────────────
-                _buildSectionTitle('APP UPDATES'),
-                const SizedBox(height: 10),
-                _buildSettingsCard([
+                final updatesCard = _buildSettingsCard([
                   const _CheckForUpdatesRow(),
-                ]),
+                ]);
 
-                const SizedBox(height: 24),
-
-                // ── Section 4: Development & Diagnostics ─────────────────────
-                _buildSectionTitle('DEVELOPMENT'),
-                const SizedBox(height: 10),
-                _buildSettingsCard([
+                final devCard = _buildSettingsCard([
                   ValueListenableBuilder<List<DiagnosticReport>>(
                     valueListenable: DiagnosticsService.instance.reportsNotifier,
                     builder: (context, reports, _) {
@@ -203,14 +176,9 @@ class SettingsScreen extends StatelessWidget {
                       );
                     },
                   ),
-                ]),
+                ]);
 
-                const SizedBox(height: 24),
-
-                // ── Section 5: App Information ───────────────────────────────
-                _buildSectionTitle('ABOUT & VERSION'),
-                const SizedBox(height: 10),
-                _buildSettingsCard([
+                final aboutCard = _buildSettingsCard([
                   _buildSettingsRow(
                     icon: Icons.workspace_premium_rounded,
                     iconColor: const Color(0xFFFFD700),
@@ -224,8 +192,91 @@ class SettingsScreen extends StatelessWidget {
                       fit: BoxFit.contain,
                     ),
                   ),
-                ]),
-              ],
+                ]);
+
+                if (DesktopLayout.isWideViewport(context, minWidth: 880)) {
+                  return DesktopConstrainedBody(
+                    maxWidth: 1120,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildUserProfileTile(context),
+                              const SizedBox(height: 22),
+                              _buildSectionTitle('PERSONAL AI ASSISTANT'),
+                              const SizedBox(height: 10),
+                              const _AiCompanionSettingsCard(),
+                              const SizedBox(height: 22),
+                              _buildSectionTitle('ABOUT & VERSION'),
+                              const SizedBox(height: 10),
+                              aboutCard,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(
+                          flex: 6,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildSectionTitle('QUEENDOM CUSTOMIZATION'),
+                              const SizedBox(height: 10),
+                              queendomCard,
+                              const SizedBox(height: 22),
+                              _buildSectionTitle('PREFERENCES & APPEARANCE'),
+                              const SizedBox(height: 10),
+                              appearanceCard,
+                              const SizedBox(height: 22),
+                              _buildSectionTitle('APP UPDATES'),
+                              const SizedBox(height: 10),
+                              updatesCard,
+                              const SizedBox(height: 22),
+                              _buildSectionTitle('DEVELOPMENT'),
+                              const SizedBox(height: 10),
+                              devCard,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildUserProfileTile(context),
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('QUEENDOM CUSTOMIZATION'),
+                    const SizedBox(height: 10),
+                    queendomCard,
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('PREFERENCES & APPEARANCE'),
+                    const SizedBox(height: 10),
+                    appearanceCard,
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('PERSONAL AI ASSISTANT'),
+                    const SizedBox(height: 10),
+                    const _AiCompanionSettingsCard(),
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('APP UPDATES'),
+                    const SizedBox(height: 10),
+                    updatesCard,
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('DEVELOPMENT'),
+                    const SizedBox(height: 10),
+                    devCard,
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('ABOUT & VERSION'),
+                    const SizedBox(height: 10),
+                    aboutCard,
+                  ],
+                );
+              },
             ),
           ),
         ),

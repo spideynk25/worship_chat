@@ -8,9 +8,14 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    let windowFrame = self.frame
+    var windowFrame = self.frame
+    if windowFrame.size.width < 1120 || windowFrame.size.height < 720 {
+      windowFrame.size = NSSize(width: 1280, height: 800)
+    }
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    self.minSize = NSSize(width: 820, height: 580)
+    self.center()
     self.title = "Worship Chat"
 
     RegisterGeneratedPlugins(registry: flutterViewController)
@@ -37,7 +42,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       }
       switch call.method {
       case "getClipboardMedia":
-        result(self.extractMediaPaths(from: NSPasteboard.general))
+        self.extractMediaPathsAsync(from: NSPasteboard.general) { paths in
+          result(paths)
+        }
       case "setPasteEnabled":
         self.pasteListenerEnabled = (call.arguments as? Bool) ?? false
         result(nil)
@@ -195,12 +202,15 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   }
 
   func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    let paths = extractMediaPaths(from: sender.draggingPasteboard)
-    mediaChannel?.invokeMethod("onDragExited", arguments: nil)
-    guard !paths.isEmpty else {
+    guard hasSupportedDragPayload(sender.draggingPasteboard) else {
+      mediaChannel?.invokeMethod("onDragExited", arguments: nil)
       return false
     }
-    mediaChannel?.invokeMethod("onFilesDropped", arguments: ["paths": paths])
+    extractMediaPathsAsync(from: sender.draggingPasteboard) { [weak self] paths in
+      self?.mediaChannel?.invokeMethod("onDragExited", arguments: nil)
+      guard !paths.isEmpty else { return }
+      self?.mediaChannel?.invokeMethod("onFilesDropped", arguments: ["paths": paths])
+    }
     return true
   }
 
@@ -246,41 +256,156 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       || pasteboard.availableType(from: [.png, .tiff]) != nil
   }
 
-  private func extractMediaPaths(from pasteboard: NSPasteboard) -> [String] {
+  private func extractMediaPathsAsync(
+    from pasteboard: NSPasteboard,
+    completion: @escaping ([String]) -> Void
+  ) {
     if let urls = pasteboard.readObjects(
       forClasses: [NSURL.self],
       options: [.urlReadingFileURLsOnly: true]
     ) as? [URL] {
       let filePaths = urls.map { $0.path }.filter { !$0.isEmpty }
       if !filePaths.isEmpty {
-        return filePaths
+        completion(filePaths)
+        return
       }
     }
 
-    if let pngData = pasteboard.data(forType: .png),
-       let savedPath = saveTempPngData(pngData) {
-      return [savedPath]
+    enum PasteboardBlobKind {
+      case jpeg
+      case gif
+      case png
+      case tiff
     }
 
-    if let tiffData = pasteboard.data(forType: .tiff),
-       let rep = NSBitmapImageRep(data: tiffData),
-       let pngData = rep.representation(using: .png, properties: [:]),
-       let savedPath = saveTempPngData(pngData) {
-      return [savedPath]
+    var blobs: [(kind: PasteboardBlobKind, data: Data)] = []
+    let jpegType = NSPasteboard.PasteboardType("public.jpeg")
+    let gifType = NSPasteboard.PasteboardType("com.compuserve.gif")
+
+    if let items = pasteboard.pasteboardItems {
+      for item in items {
+        if let jpgData = item.data(forType: jpegType) {
+          blobs.append((.jpeg, jpgData))
+        } else if let gifData = item.data(forType: gifType) {
+          blobs.append((.gif, gifData))
+        } else if let pngData = item.data(forType: .png) {
+          blobs.append((.png, pngData))
+        } else if let tiffData = item.data(forType: .tiff) {
+          blobs.append((.tiff, tiffData))
+        }
+      }
     }
 
-    if let image = NSImage(pasteboard: pasteboard),
-       let tiffData = image.tiffRepresentation,
-       let rep = NSBitmapImageRep(data: tiffData),
-       let pngData = rep.representation(using: .png, properties: [:]),
-       let savedPath = saveTempPngData(pngData) {
-      return [savedPath]
+    if blobs.isEmpty {
+      if let jpgData = pasteboard.data(forType: jpegType) {
+        blobs.append((.jpeg, jpgData))
+      } else if let gifData = pasteboard.data(forType: gifType) {
+        blobs.append((.gif, gifData))
+      } else if let pngData = pasteboard.data(forType: .png) {
+        blobs.append((.png, pngData))
+      } else if let tiffData = pasteboard.data(forType: .tiff) {
+        blobs.append((.tiff, tiffData))
+      } else if let image = NSImage(pasteboard: pasteboard),
+                let tiffData = image.tiffRepresentation {
+        blobs.append((.tiff, tiffData))
+      }
     }
 
-    return []
+    guard !blobs.isEmpty else {
+      completion([])
+      return
+    }
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      var savedPaths: [String] = []
+      for blob in blobs {
+        switch blob.kind {
+        case .jpeg:
+          if let path = self.saveTempData(blob.data, ext: "jpg") {
+            savedPaths.append(path)
+          }
+        case .gif:
+          if let path = self.saveTempData(blob.data, ext: "gif") {
+            savedPaths.append(path)
+          }
+        case .png:
+          if blob.data.count <= 2_500_000 {
+            if let path = self.saveTempData(blob.data, ext: "png") {
+              savedPaths.append(path)
+            }
+          } else if let rep = NSBitmapImageRep(data: blob.data),
+                    self.isOpaqueBitmap(rep),
+                    let jpgData = rep.representation(
+                      using: .jpeg,
+                      properties: [.compressionFactor: 0.90]
+                    ),
+                    jpgData.count < blob.data.count,
+                    let path = self.saveTempData(jpgData, ext: "jpg") {
+            savedPaths.append(path)
+          } else if let path = self.saveTempData(blob.data, ext: "png") {
+            savedPaths.append(path)
+          }
+        case .tiff:
+          if let rep = NSBitmapImageRep(data: blob.data) {
+            if self.isOpaqueBitmap(rep),
+               let jpgData = rep.representation(
+                 using: .jpeg,
+                 properties: [.compressionFactor: 0.90]
+               ),
+               let path = self.saveTempData(jpgData, ext: "jpg") {
+              savedPaths.append(path)
+            } else if let pngData = rep.representation(using: .png, properties: [:]),
+                      let path = self.saveTempData(pngData, ext: "png") {
+              savedPaths.append(path)
+            }
+          }
+        }
+      }
+
+      DispatchQueue.main.async {
+        completion(savedPaths)
+      }
+    }
   }
 
-  private func saveTempPngData(_ data: Data) -> String? {
+  private func isOpaqueBitmap(_ rep: NSBitmapImageRep) -> Bool {
+    if !rep.hasAlpha {
+      return true
+    }
+    guard let cg = rep.cgImage else {
+      return false
+    }
+    let info = cg.alphaInfo
+    if info == .none || info == .noneSkipFirst || info == .noneSkipLast {
+      return true
+    }
+    var rgbaSamples = [UInt8](repeating: 255, count: 64 * 64 * 4)
+    let sampled = rgbaSamples.withUnsafeMutableBytes { buf -> Bool in
+      guard let ctx = CGContext(
+        data: buf.baseAddress,
+        width: 64,
+        height: 64,
+        bitsPerComponent: 8,
+        bytesPerRow: 64 * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else {
+        return false
+      }
+      ctx.interpolationQuality = .low
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+      return true
+    }
+    guard sampled else { return false }
+    for idx in stride(from: 3, to: rgbaSamples.count, by: 4) {
+      if rgbaSamples[idx] < 252 {
+        return false
+      }
+    }
+    return true
+  }
+
+  private func saveTempData(_ data: Data, ext: String) -> String? {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("worship_chat_intake", isDirectory: true)
     do {
@@ -289,7 +414,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         withIntermediateDirectories: true,
         attributes: nil
       )
-      let fileURL = dir.appendingPathComponent("media_\(UUID().uuidString).png")
+      let fileURL = dir.appendingPathComponent("media_\(UUID().uuidString).\(ext)")
       try data.write(to: fileURL, options: .atomic)
       return fileURL.path
     } catch {

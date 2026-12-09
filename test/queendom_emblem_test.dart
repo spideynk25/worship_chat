@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
@@ -17,17 +18,62 @@ void main() {
       'dark_angel',
       'queen',
       'elfwitch',
+      'mystique',
       'enchantress',
       'first_born_princess',
       'second_born_princess',
       'third_born_princess',
     ];
 
-    test('All 13 custom emblem PNG files exist on disk with valid size', () {
+    test('All 14 custom emblem PNG files exist on disk with valid size', () {
       for (final name in expectedEmblems) {
         final file = File('assets/emojis/$name.png');
         expect(file.existsSync(), isTrue, reason: 'Missing assets/emojis/$name.png');
         expect(file.lengthSync(), greaterThan(1000), reason: '$name.png is too small or empty');
+      }
+    });
+
+    test('Aura Elixiria front and rear crowns are square and bilaterally centered without corner watermark', () {
+      for (final path in [
+        'assets/emojis/aura_elixiria.png',
+        'assets/crowns/aura_elixiria.png',
+        'assets/emojis/aura_elixiria_rear.png',
+      ]) {
+        final decoded = img.decodePng(File(path).readAsBytesSync());
+        expect(decoded, isNotNull, reason: 'Failed to decode $path');
+        final image = decoded!;
+        expect(image.width, equals(image.height), reason: '$path should be square');
+
+        int minX = image.width;
+        int maxX = -1;
+        int minY = image.height;
+        int maxY = -1;
+        int cornerOpaquePixels = 0;
+
+        for (int y = 0; y < image.height; y++) {
+          for (int x = 0; x < image.width; x++) {
+            final p = image.getPixel(x, y);
+            if (p.a > 20) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              if (x > image.width * 0.88 &&
+                  y > image.height * 0.78 &&
+                  p.r < 120 &&
+                  p.g < 120 &&
+                  p.b < 120) {
+                cornerOpaquePixels++;
+              }
+            }
+          }
+        }
+
+        final centerX = (minX + maxX) / 2.0 / image.width;
+        final centerY = (minY + maxY) / 2.0 / image.height;
+        expect(centerX, closeTo(0.50, 0.015), reason: '$path X center misaligned: $centerX');
+        expect(centerY, closeTo(0.50, 0.015), reason: '$path Y center misaligned: $centerY');
+        expect(cornerOpaquePixels, equals(0), reason: '$path still has corner watermark pixels');
       }
     });
 
@@ -101,6 +147,18 @@ void main() {
         equals('assets/emojis/elfwitch.png'),
       );
       expect(
+        QueendomEmblemHelper.getAsset(position: 'Mystique'),
+        equals('assets/emojis/mystique.png'),
+      );
+      expect(
+        QueendomEmblemHelper.getAsset(position: 'Mystiques'),
+        equals('assets/emojis/mystique.png'),
+      );
+      expect(
+        QueendomEmblemHelper.getAsset(position: 'mystique'),
+        equals('assets/emojis/mystique.png'),
+      );
+      expect(
         QueendomEmblemHelper.getAsset(position: 'Enchantress'),
         equals('assets/emojis/enchantress.png'),
       );
@@ -138,6 +196,10 @@ void main() {
       expect(
         QueendomEmblemHelper.getAssetFromLivingPlace(title),
         equals('assets/emojis/first_born_princess.png'),
+      );
+      expect(
+        QueendomEmblemHelper.getAssetFromLivingPlace('SHRINE OF MYSTIQUE KIARA'),
+        equals('assets/emojis/mystique.png'),
       );
     });
 

@@ -11,6 +11,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/services/gallery_media_service.dart';
 import 'package:worship_chat/features/group/widgets/gallery_navigation_controls.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
@@ -105,6 +106,47 @@ class BookmarkScreen extends ConsumerWidget {
                 if (b.userId == currentUserId) return 1;
                 return a.userName.compareTo(b.userName);
               });
+
+            final isWideDesktop =
+                DesktopLayout.isWideViewport(context, minWidth: 820);
+
+            if (isWideDesktop) {
+              return DesktopConstrainedBody(
+                maxWidth: 1320,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 1020 ? 2 : 1;
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: 84,
+                      ),
+                      itemCount: users.length,
+                      itemBuilder: (context, index) {
+                        final u = users[index];
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF151324),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: _BookmarkUserTile(
+                            summary: u,
+                            currentUserId: currentUserId,
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              );
+            }
 
             return ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -893,18 +935,28 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
 
             final totalCards = 1 + collections.length + (isMe ? 1 : 0);
 
-            return GridView.builder(
-              padding: const EdgeInsets.all(12),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: (MediaQuery.sizeOf(context).width / 180)
-                    .floor()
-                    .clamp(2, 6),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.78,
-              ),
-              itemCount: totalCards,
-              itemBuilder: (context, index) {
+            final isWide =
+                DesktopLayout.isWideViewport(context, minWidth: 720);
+            return DesktopConstrainedBody(
+              maxWidth: 1460,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = DesktopLayout.gridColumnsForWidth(
+                    constraints.maxWidth,
+                    targetTileWidth: isWide ? 220 : 180,
+                    minCount: 2,
+                    maxCount: 6,
+                  );
+                  return GridView.builder(
+                    padding: EdgeInsets.all(isWide ? 20 : 12),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: isWide ? 16 : 12,
+                      mainAxisSpacing: isWide ? 16 : 12,
+                      childAspectRatio: 0.78,
+                    ),
+                    itemCount: totalCards,
+                    itemBuilder: (context, index) {
                 // First Card: All Bookmarks
                 if (index == 0) {
                   return BookmarkCollectionCard(
@@ -1006,6 +1058,9 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                   ),
                 );
               },
+                  );
+                },
+              ),
             );
           },
         );
@@ -1157,17 +1212,27 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
           );
         }
 
-        return GridView.builder(
-          padding: const EdgeInsets.all(3),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: (MediaQuery.sizeOf(context).width / 200)
-                .floor()
-                .clamp(3, 12),
-            crossAxisSpacing: 3,
-            mainAxisSpacing: 3,
-          ),
-          itemCount: bookmarks.length,
-          itemBuilder: (context, index) {
+        final isWide = DesktopLayout.isWideViewport(context, minWidth: 720);
+        return DesktopConstrainedBody(
+          maxWidth: 1460,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final cols = DesktopLayout.gridColumnsForWidth(
+                constraints.maxWidth,
+                targetTileWidth: 205,
+                minCount: 3,
+                maxCount: 7,
+              );
+              return GridView.builder(
+                padding: EdgeInsets.all(isWide ? 20 : 3),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: isWide ? 10 : 3,
+                  mainAxisSpacing: isWide ? 10 : 3,
+                  childAspectRatio: isWide ? 0.92 : 1.0,
+                ),
+                itemCount: bookmarks.length,
+                itemBuilder: (context, index) {
             final bm = bookmarks[index];
             return GestureDetector(
               onTap: () => Navigator.push(
@@ -1229,6 +1294,9 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
               ),
             );
           },
+            );
+          },
+          ),
         );
       },
     );

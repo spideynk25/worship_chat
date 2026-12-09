@@ -140,8 +140,7 @@ class _QueendomManagementScreenState
     QueendomCustomizationState state,
     QueendomCustomizationNotifier notifier,
   ) {
-    final customCategories = state.categories.where((c) => c.isCustom).toList();
-    final standardCategories = state.categories.where((c) => !c.isCustom).toList();
+    final categories = state.categories;
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -173,30 +172,13 @@ class _QueendomManagementScreenState
         ),
         const SizedBox(height: 22),
 
-        // Custom Categories Section
-        if (customCategories.isNotEmpty) ...[
-          _buildSectionHeader(
-            'CUSTOM CATEGORIES (${customCategories.length})',
-            color: tabColor,
-          ),
-          const SizedBox(height: 8),
-          ...customCategories.map((cat) => _buildCategoryTile(
-                category: cat,
-                isCustom: true,
-                onEdit: () => _showEditCategorySheet(context, notifier, cat),
-                onDelete: () => _confirmDeleteCategory(context, notifier, cat),
-              )),
-          const SizedBox(height: 18),
-        ],
-
-        // Default / Standard Categories Section
+        // Unified Queendom Categories List
         _buildSectionHeader(
-          'QUEENDOM CATEGORIES (${standardCategories.length})',
+          'QUEENDOM CATEGORIES (${categories.length})',
         ),
         const SizedBox(height: 8),
-        ...standardCategories.map((cat) => _buildCategoryTile(
+        ...categories.map((cat) => _buildCategoryTile(
               category: cat,
-              isCustom: false,
               onEdit: () => _showEditCategorySheet(context, notifier, cat),
               onDelete: () => _confirmDeleteCategory(context, notifier, cat),
             )),
@@ -207,7 +189,6 @@ class _QueendomManagementScreenState
 
   Widget _buildCategoryTile({
     required QueendomCategory category,
-    required bool isCustom,
     required VoidCallback onEdit,
     required VoidCallback onDelete,
   }) {
@@ -218,10 +199,8 @@ class _QueendomManagementScreenState
         color: const Color(0xFF161426),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isCustom
-              ? category.color.withValues(alpha: 0.5)
-              : Colors.white.withValues(alpha: 0.08),
-          width: isCustom ? 1.2 : 0.8,
+          color: Colors.white.withValues(alpha: 0.08),
+          width: 0.8,
         ),
       ),
       child: Row(
@@ -253,38 +232,14 @@ class _QueendomManagementScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        category.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isCustom
-                            ? tabColor.withValues(alpha: 0.2)
-                            : Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        isCustom ? 'Custom' : 'Default',
-                        style: TextStyle(
-                          color: isCustom ? tabColor : Colors.white54,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                Text(
+                  category.title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 3),
                 Row(
@@ -746,11 +701,9 @@ class _QueendomManagementScreenState
         accentColor: const Color(0xFFE53935),
         badgeIcon: Icons.delete_outline_rounded,
         title: Text('Delete Category "${category.title}"?'),
-        content: Text(
-          category.isCustom
-              ? 'This custom category will be removed from group creation and editing options.'
-              : 'This Queendom category will be removed. You can restore it anytime with "Reset to Defaults".',
-          style: const TextStyle(color: Colors.white70),
+        content: const Text(
+          'This Queendom category will be removed from group creation and editing options. You can restore defaults anytime with "Reset to Defaults".',
+          style: TextStyle(color: Colors.white70),
         ),
         actions: [
           TextButton(
@@ -831,9 +784,9 @@ class _QueendomManagementScreenState
             Expanded(child: Text('Reset to Defaults?')),
           ],
         ),
-        content: const Text(
-          'This will restore all 13 Queendom Categories and 13 Royal Families to their original settings. Any custom additions or edits will be reset.',
-          style: TextStyle(color: Colors.white70),
+        content: Text(
+          'This will restore all ${QueendomCategory.defaultCategories.length} Queendom Categories and ${QueendomCategory.defaultFamilies.length} Royal Families to their original settings. Any additions or edits will be reset.',
+          style: const TextStyle(color: Colors.white70),
         ),
         actions: [
           TextButton(

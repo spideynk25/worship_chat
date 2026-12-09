@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
@@ -1172,11 +1173,14 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
               onRefresh: () async {
                 await ref.read(eventControllerProvider.notifier).loadEvents();
               },
-              child: Column(
-                children: [
-                  // ── Calendar Card Container ─────────────────────────
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Builder(
+                builder: (context) {
+                  final isWide =
+                      DesktopLayout.isWideViewport(context, minWidth: 920);
+                  final calendarCard = Container(
+                    margin: isWide
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.fromLTRB(16, 12, 16, 10),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
@@ -1205,7 +1209,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                         ),
                       ],
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 6,
+                    ),
                     child: FlutterMaterialBridge(
                       child: TableCalendar(
                       firstDay: DateTime.utc(2020, 1, 1),
@@ -1447,10 +1454,10 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                       ),
                     ),
                     ),
-                  ),
+                  );
 
                   // ── Selected Date Header & Quick Action ───────────────
-                  Consumer(
+                  final selectedDateHeader = Consumer(
                     builder: (context, ref, child) {
                       final selectedDate = _selectedDay ?? DateTime.now();
                       final eventsForDay = _getEventsForDay(selectedDate);
@@ -1461,8 +1468,13 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                       );
 
                       return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        margin: isWide
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [Color(0xFF1E172B), Color(0xFF161222)],
@@ -1596,12 +1608,9 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                         ),
                       );
                     },
-                  ),
+                  );
 
-                  const SizedBox(height: 10),
-
-                  // ── Events List or Empty State ───────────────────────
-                  Expanded(
+                  final eventsList = Expanded(
                     child: Consumer(
                       builder: (context, ref, child) {
                         final selectedDate = _selectedDay ?? DateTime.now();
@@ -1612,7 +1621,12 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                         }
 
                         return ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 80),
+                          padding: EdgeInsets.fromLTRB(
+                            isWide ? 0 : 16,
+                            2,
+                            isWide ? 0 : 16,
+                            80,
+                          ),
                           physics: const BouncingScrollPhysics(),
                           itemCount: eventsForDay.length,
                           itemBuilder: (context, index) {
@@ -1622,8 +1636,44 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                         );
                       },
                     ),
-                  ),
-                ],
+                  );
+
+                  if (isWide) {
+                    return DesktopConstrainedBody(
+                      maxWidth: 1280,
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 480,
+                            child: SingleChildScrollView(child: calendarCard),
+                          ),
+                          const SizedBox(width: 24),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                selectedDateHeader,
+                                const SizedBox(height: 12),
+                                eventsList,
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Column(
+                    children: [
+                      calendarCard,
+                      selectedDateHeader,
+                      const SizedBox(height: 10),
+                      eventsList,
+                    ],
+                  );
+                },
               ),
             ),
       floatingActionButton: FloatingActionButton.extended(

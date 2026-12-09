@@ -198,10 +198,11 @@ void main() {
       expect(WishReminderService.isGroupInWindow(queen, WishWindowType.morning), isFalse);
     });
 
-    test('Afternoon: Dark Angels, Queens, Elfwitches, Enchantresses', () {
+    test('Afternoon: Dark Angels, Queens, Elfwitches, Mystiques, Enchantresses', () {
       final darkAngel = buildGroup(id: '1', name: 'Andrea', position: 'Dark Angel');
       final queen = buildGroup(id: '2', name: 'Pooja Hegde', position: 'Queen');
       final elfwitch = buildGroup(id: '3', name: 'Keerthy', position: 'Elfwitch');
+      final mystique = buildGroup(id: '7', name: 'Kiara', position: 'Mystique');
       final enchantress = buildGroup(id: '4', name: 'Shruti', position: 'Enchantress');
       final supreme = buildGroup(id: '5', name: 'Nayanthara', position: 'Supreme Goddess');
       final princess = buildGroup(id: '6', name: 'Krithi', position: 'Princess');
@@ -209,6 +210,7 @@ void main() {
       expect(WishReminderService.isGroupInWindow(darkAngel, WishWindowType.afternoon), isTrue);
       expect(WishReminderService.isGroupInWindow(queen, WishWindowType.afternoon), isTrue);
       expect(WishReminderService.isGroupInWindow(elfwitch, WishWindowType.afternoon), isTrue);
+      expect(WishReminderService.isGroupInWindow(mystique, WishWindowType.afternoon), isTrue);
       expect(WishReminderService.isGroupInWindow(enchantress, WishWindowType.afternoon), isTrue);
       expect(WishReminderService.isGroupInWindow(supreme, WishWindowType.afternoon), isFalse);
       expect(WishReminderService.isGroupInWindow(princess, WishWindowType.afternoon), isFalse);

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
@@ -30,10 +31,9 @@ class DuplicateComparisonSheet extends StatelessWidget {
     VoidCallback? onDeleteDuplicate,
     VoidCallback? onKeepBoth,
   }) {
-    return showModalBottomSheet(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      maxDialogWidth: 740,
       builder: (_) => DuplicateComparisonSheet(
         canonical: canonical,
         duplicateItem: duplicateItem,

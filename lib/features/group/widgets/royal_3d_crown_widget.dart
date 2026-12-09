@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
@@ -12,11 +13,23 @@ class CrownImageCache {
 
   static ui.Image? get(String assetPath) => _cache[assetPath];
 
+  static void clear() {
+    _cache.clear();
+    _listeners.clear();
+  }
+
   /// e.g. assets/emojis/queen.png -> assets/emojis/queen_rear.png
   static String? getRearPath(String frontPath) {
     final dot = frontPath.lastIndexOf('.');
     if (dot == -1) return null;
     return '${frontPath.substring(0, dot)}_rear${frontPath.substring(dot)}';
+  }
+
+  /// e.g. assets/emojis/aura_elixiria.png -> assets/emojis/aura_elixiria_profile.png
+  static String? getProfilePath(String frontPath) {
+    final dot = frontPath.lastIndexOf('.');
+    if (dot == -1) return null;
+    return '${frontPath.substring(0, dot)}_profile${frontPath.substring(dot)}';
   }
 
   static void load(
@@ -57,7 +70,7 @@ class CrownImageCache {
     stream.addListener(listener);
   }
 
-  /// Preloads the front image, the rear image (if the asset exists) and the
+  /// Preloads the front image, optional profile & rear views, and the
   /// pre-rendered 3D turntable frames (if they exist).
   static void loadSuite(
     BuildContext context,
@@ -65,6 +78,10 @@ class CrownImageCache {
     VoidCallback onLoaded,
   ) {
     load(context, frontPath, onLoaded);
+    final profile = getProfilePath(frontPath);
+    if (profile != null) {
+      load(context, profile, onLoaded);
+    }
     final rear = getRearPath(frontPath);
     if (rear != null) {
       load(context, rear, onLoaded);
@@ -172,6 +189,15 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    CrownImageCache.clear();
+    CrownTurntableCache.clear();
+    _loadedAsset = null;
+    _resolveImage();
   }
 
   @override
@@ -295,6 +321,9 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     }
 
     final cachedUiImage = CrownImageCache.get(asset);
+    final profileAsset = CrownImageCache.getProfilePath(asset);
+    final profileImage =
+        profileAsset != null ? CrownImageCache.get(profileAsset) : null;
     final rearAsset = CrownImageCache.getRearPath(asset);
     final rearImage = rearAsset != null ? CrownImageCache.get(rearAsset) : null;
     final effectiveGlow = widget.glowColor ?? const Color(0xFFE5A93C);
@@ -343,20 +372,23 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
           }
         }
 
-        final yawAngle = currentX * 0.52; // ~30°
-        final pitchAngle = -currentY * 0.32; // ~18°
+        final has3dMesh = isAuraElixiriaCrownAsset(asset);
+        final yawAngle = currentX * (has3dMesh ? 0.62 : 0.52);
+        final pitchAngle = -currentY * 0.34 - (has3dMesh ? 0.16 : 0.0);
 
         final Widget crownDisplay;
-        if (cachedUiImage != null) {
+        if (has3dMesh || cachedUiImage != null) {
           crownDisplay = CustomPaint(
             size: Size(widget.size, widget.size),
             painter: buildCrownPainter(
               assetPath: asset,
               frontImage: cachedUiImage,
+              profileImage: profileImage,
               rearImage: rearImage,
               yaw: yawAngle,
               pitch: pitchAngle,
               glowColor: effectiveGlow,
+              enableShadow: widget.enableShadow,
             ),
           );
         } else {
@@ -420,12 +452,19 @@ class _RoyalCrownInspectSheet extends StatefulWidget {
 }
 
 class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _turntableController;
-  double _manualRotX = -0.15; // pitch
+  late final AnimationController _inertiaController;
+  double _manualRotX = -0.22; // pitch: slight elevated showroom angle
   double _manualRotY = 0.0; // yaw
+  double _zoom = 1.0;
+  double _baseZoom = 1.0;
+  double _velYaw = 0.0;
+  double _velPitch = 0.0;
+  double _lastInertiaTick = 0.0;
   bool _isDragging = false;
   bool _autoTurntable = true;
+  bool _wireframeOverlay = false;
 
   @override
   void initState() {
@@ -434,6 +473,32 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
       vsync: this,
       duration: const Duration(seconds: 12),
     )..repeat();
+    _inertiaController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..addListener(_onInertiaTick);
+  }
+
+  void _onInertiaTick() {
+    final t = _inertiaController.value;
+    final dt = (t - _lastInertiaTick).clamp(0.0, 0.1);
+    _lastInertiaTick = t;
+    if (dt <= 0) return;
+    final decay = math.pow(1.0 - t, 1.8).toDouble();
+    setState(() {
+      _manualRotY += _velYaw * dt * decay;
+      _manualRotX = (_manualRotX - _velPitch * dt * decay).clamp(-0.95, 0.72);
+    });
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    CrownImageCache.clear();
+    CrownTurntableCache.clear();
+    CrownImageCache.loadSuite(context, widget.assetPath, () {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -446,11 +511,13 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
 
   @override
   void dispose() {
+    _inertiaController.dispose();
     _turntableController.dispose();
     super.dispose();
   }
 
   void _setPresetAngle(double targetYaw, double targetPitch) {
+    _inertiaController.stop();
     setState(() {
       _autoTurntable = false;
       _manualRotY = targetYaw;
@@ -461,7 +528,11 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
   @override
   Widget build(BuildContext context) {
     final effectiveColor = widget.glowColor ?? const Color(0xFFE5A93C);
+    final isMeshModel = isAuraElixiriaCrownAsset(widget.assetPath);
     final cachedImage = CrownImageCache.get(widget.assetPath);
+    final profileAsset = CrownImageCache.getProfilePath(widget.assetPath);
+    final profileImage =
+        profileAsset != null ? CrownImageCache.get(profileAsset) : null;
     final rearAsset = CrownImageCache.getRearPath(widget.assetPath);
     final rearImage = rearAsset != null ? CrownImageCache.get(rearAsset) : null;
 
@@ -497,51 +568,86 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
           ),
           const SizedBox(height: 18),
 
-          // 3D turntable box
-          GestureDetector(
-            onPanStart: (_) => setState(() {
-              _isDragging = true;
-              _autoTurntable = false;
-            }),
-            onPanUpdate: (d) {
-              setState(() {
-                _manualRotY += d.delta.dx * 0.015;
-                _manualRotX =
-                    (_manualRotX - d.delta.dy * 0.015).clamp(-0.55, 0.40);
-              });
+          // 3D turntable / orbit viewport
+          Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent && isMeshModel) {
+                setState(() {
+                  _zoom = (_zoom - event.scrollDelta.dy * 0.0018).clamp(0.75, 1.80);
+                });
+              }
             },
-            onPanEnd: (_) => setState(() => _isDragging = false),
-            child: Container(
-              height: 275,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  colors: [
-                    effectiveColor.withValues(alpha: 0.18),
-                    Colors.black.withValues(alpha: 0.5),
-                  ],
-                  radius: 0.85,
+            child: GestureDetector(
+              onDoubleTap: isMeshModel
+                  ? () {
+                      _inertiaController.stop();
+                      setState(() {
+                        _manualRotY = 0.0;
+                        _manualRotX = -0.22;
+                        _zoom = 1.0;
+                      });
+                    }
+                  : null,
+              onScaleStart: (_) {
+                _inertiaController.stop();
+                _baseZoom = _zoom;
+                setState(() {
+                  _isDragging = true;
+                  _autoTurntable = false;
+                });
+              },
+              onScaleUpdate: (d) {
+                setState(() {
+                  _manualRotY += d.focalPointDelta.dx * 0.015;
+                  _manualRotX = (_manualRotX - d.focalPointDelta.dy * 0.015)
+                      .clamp(-0.95, 0.72);
+                  if (isMeshModel && d.scale != 1.0) {
+                    _zoom = (_baseZoom * d.scale).clamp(0.75, 1.80);
+                  }
+                });
+              },
+              onScaleEnd: (d) {
+                final v = d.velocity.pixelsPerSecond;
+                setState(() => _isDragging = false);
+                if (isMeshModel && v.distance > 120) {
+                  _velYaw = (v.dx * 0.008).clamp(-10.0, 10.0);
+                  _velPitch = (v.dy * 0.006).clamp(-6.0, 6.0);
+                  _lastInertiaTick = 0.0;
+                  _inertiaController.forward(from: 0.0);
+                }
+              },
+              child: Container(
+                height: 275,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    colors: [
+                      effectiveColor.withValues(alpha: 0.18),
+                      Colors.black.withValues(alpha: 0.5),
+                    ],
+                    radius: 0.85,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _isDragging
+                        ? effectiveColor
+                        : effectiveColor.withValues(alpha: 0.25),
+                    width: _isDragging ? 1.8 : 1.0,
+                  ),
                 ),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: _isDragging
-                      ? effectiveColor
-                      : effectiveColor.withValues(alpha: 0.25),
-                  width: _isDragging ? 1.8 : 1.0,
-                ),
-              ),
-              child: AnimatedBuilder(
-                animation: _turntableController,
-                builder: (context, _) {
-                  final autoY = _autoTurntable
-                      ? _turntableController.value * math.pi * 2
-                      : 0.0;
-                  final totalYaw = _manualRotY + autoY;
-                  final totalPitch = _manualRotX;
+                child: AnimatedBuilder(
+                  animation: _turntableController,
+                  builder: (context, _) {
+                    final autoY = _autoTurntable
+                        ? _turntableController.value * math.pi * 2
+                        : 0.0;
+                    final totalYaw = _manualRotY + autoY;
+                    final totalPitch = _manualRotX;
+                    final yawDeg =
+                        (((totalYaw * 180 / math.pi) % 360 + 360) % 360).round();
 
-                  if (cachedImage != null) {
-                    return Center(
-                      child: Stack(
+                    if (isMeshModel || cachedImage != null) {
+                      return Stack(
                         alignment: Alignment.center,
                         children: [
                           // Exhibition plinth
@@ -580,36 +686,101 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
                             painter: buildCrownPainter(
                               assetPath: widget.assetPath,
                               frontImage: cachedImage,
+                              profileImage: profileImage,
                               rearImage: rearImage,
                               yaw: totalYaw,
                               pitch: totalPitch,
                               glowColor: effectiveColor,
+                              zoom: _zoom,
+                              wireframeOverlay: _wireframeOverlay,
                             ),
                           ),
+                          if (isMeshModel) ...[
+                            Positioned(
+                              top: 10,
+                              left: 12,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color:
+                                        effectiveColor.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Text(
+                                  '3D MODEL • $yawDeg°',
+                                  style: TextStyle(
+                                    color: effectiveColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.9,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 10,
+                              right: 12,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => setState(() =>
+                                    _wireframeOverlay = !_wireframeOverlay),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: _wireframeOverlay
+                                        ? effectiveColor.withValues(alpha: 0.28)
+                                        : Colors.black.withValues(alpha: 0.45),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: _wireframeOverlay
+                                          ? effectiveColor
+                                          : Colors.white.withValues(alpha: 0.2),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'MESH',
+                                    style: TextStyle(
+                                      color: _wireframeOverlay
+                                          ? effectiveColor
+                                          : Colors.white.withValues(alpha: 0.75),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.9,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
+                      );
+                    }
+
+                    // Fallback while the image resolves for non-mesh crowns.
+                    final transform = Matrix4.identity()
+                      ..setEntry(3, 2, 0.0018)
+                      ..rotateY(totalYaw)
+                      ..rotateX(totalPitch);
+
+                    return Center(
+                      child: Transform(
+                        transform: transform,
+                        alignment: Alignment.center,
+                        child: Image.asset(
+                          widget.assetPath,
+                          width: 200,
+                          height: 200,
+                          fit: BoxFit.contain,
+                        ),
                       ),
                     );
-                  }
-
-                  // Fallback while the image resolves.
-                  final transform = Matrix4.identity()
-                    ..setEntry(3, 2, 0.0018)
-                    ..rotateY(totalYaw)
-                    ..rotateX(totalPitch);
-
-                  return Center(
-                    child: Transform(
-                      transform: transform,
-                      alignment: Alignment.center,
-                      child: Image.asset(
-                        widget.assetPath,
-                        width: 200,
-                        height: 200,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                  );
-                },
+                  },
+                ),
               ),
             ),
           ),
@@ -622,15 +793,18 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
             alignment: WrapAlignment.center,
             children: [
               _buildPresetChip(
-                  "0° FRONT", () => _setPresetAngle(0.0, -0.15), effectiveColor),
+                  "0° FRONT", () => _setPresetAngle(0.0, -0.22), effectiveColor),
               _buildPresetChip(
-                  "30° TILT", () => _setPresetAngle(0.52, -0.15), effectiveColor),
+                  "30° TILT", () => _setPresetAngle(0.52, -0.22), effectiveColor),
               _buildPresetChip(
-                  "60° 3D", () => _setPresetAngle(1.05, -0.15), effectiveColor),
+                  "60° 3D", () => _setPresetAngle(1.05, -0.22), effectiveColor),
               _buildPresetChip("90° PROFILE",
-                  () => _setPresetAngle(1.57, -0.15), effectiveColor),
+                  () => _setPresetAngle(1.57, -0.22), effectiveColor),
               _buildPresetChip("180° BACK",
-                  () => _setPresetAngle(math.pi, -0.15), effectiveColor),
+                  () => _setPresetAngle(math.pi, -0.22), effectiveColor),
+              if (isMeshModel)
+                _buildPresetChip("TOP VIEW",
+                    () => _setPresetAngle(0.45, -0.68), effectiveColor),
               _buildPresetChip(
                 _autoTurntable ? "AUTO: 360°" : "AUTO-SPIN",
                 () => setState(() => _autoTurntable = !_autoTurntable),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
+import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/repositories/chat_repository.dart';
@@ -71,6 +72,7 @@ class ChatController {
     MessageReply? messageReplyOverride,
     bool clearReply = false,
   }) async {
+    MediaSendTracker.clear();
     try {
       final messageReply = clearReply
           ? null
@@ -124,12 +126,14 @@ class ChatController {
         );
         ref.read(messageReplyProvider.notifier).set(null);
       } else {
+        MediaSendTracker.recordFailure('Unable to verify sender profile');
         log("User data is null");
         if (context.mounted) {
           AppSnackBar.error(context, 'Unable to send message');
         }
       }
     } catch (e) {
+      MediaSendTracker.recordFailure(e);
       log("error in send text message chat_controller: $e");
       if (context.mounted) {
         AppSnackBar.error(context, 'Failed to send message');

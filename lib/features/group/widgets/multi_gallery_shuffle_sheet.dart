@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/screens/multi_gallery_shuffled_screen.dart';
 import 'package:worship_chat/features/group/utils/multi_gallery_shuffler_helper.dart';
@@ -33,12 +34,11 @@ class MultiGalleryShuffleSheet extends ConsumerStatefulWidget {
     List<GroupModel>? availableGroups,
     Color accentColor = tabColor,
   }) {
-    return showModalBottomSheet(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
       useSafeArea: true,
-      enableDrag: true,
-      backgroundColor: Colors.transparent,
+      accentColor: accentColor,
+      maxDialogWidth: 620,
       builder: (_) => MultiGalleryShuffleSheet(
         initialGroupId: initialGroupId,
         availableGroups: availableGroups,

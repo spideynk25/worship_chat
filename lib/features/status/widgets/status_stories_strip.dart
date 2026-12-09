@@ -754,12 +754,18 @@ class _CameraTypeSheet extends StatelessWidget {
 
   Future<void> _takePhoto(BuildContext context) async {
     Navigator.pop(context);
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.camera,
-      imageQuality: 90,
-    );
-    if (picked == null) return;
-    onFilesPicked([File(picked.path)], false);
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+      final file = File(picked.path);
+      if (!file.existsSync() || file.lengthSync() <= 0) return;
+      onFilesPicked([file], false);
+    } catch (e) {
+      log('Error taking status photo: $e');
+    }
   }
 
   Future<void> _recordVideo(BuildContext context) async {

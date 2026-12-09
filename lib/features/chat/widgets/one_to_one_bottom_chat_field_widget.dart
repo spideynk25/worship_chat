@@ -238,6 +238,8 @@ class _BottomChatFieldState
       setState(() {
         imageFile = doc;
         messageType = "document";
+        _mediaFiles = [];
+        _mediaGroupType = '';
       });
     }
   }
@@ -344,6 +346,22 @@ class _BottomChatFieldState
     }
   }
 
+  Future<void> recordVideo() async {
+    final hasPermission = await CameraPermissionHandler.requestCameraPermission(
+      context,
+    );
+    if (!hasPermission || !mounted) return;
+
+    final video = await recordVideoFromCamera(context);
+    if (!mounted || video == null) return;
+    setState(() {
+      imageFile = video;
+      messageType = 'video';
+      _mediaFiles = [];
+      _mediaGroupType = '';
+    });
+  }
+
   void openCamera() async {
     // Request camera permission first
     final hasPermission = await CameraPermissionHandler.requestCameraPermission(
@@ -361,11 +379,17 @@ class _BottomChatFieldState
       MaterialPageRoute(builder: (context) => const CameraScreen()),
     );
 
-    if (result != null && result is Map<String, dynamic>) {
-      setState(() {
-        imageFile = result['file'];
-        messageType = result['type']; // 'image' or 'video'
-      });
+    if (result != null && result is Map<String, dynamic> && mounted) {
+      final pickedFile = result['file'];
+      final pickedType = result['type'];
+      if (pickedFile is File && pickedType is String && pickedFile.existsSync()) {
+        setState(() {
+          imageFile = pickedFile;
+          messageType = pickedType; // 'image' or 'video'
+          _mediaFiles = [];
+          _mediaGroupType = '';
+        });
+      }
     }
   }
 
@@ -456,6 +480,15 @@ class _BottomChatFieldState
                   },
                 ),
                 _buildMediaOptionItem(
+                  title: 'Record Video',
+                  icon: Icons.video_camera_back_rounded,
+                  gradient: const [Color(0xFFFF416C), Color(0xFFFF4B2B)],
+                  onTap: () {
+                    Navigator.pop(context);
+                    recordVideo();
+                  },
+                ),
+                _buildMediaOptionItem(
                   title: 'Location',
                   icon: Icons.location_on_rounded,
                   gradient: const [Color(0xFF00E676), Color(0xFF00B074)],
@@ -464,8 +497,6 @@ class _BottomChatFieldState
                     openLocationPicker();
                   },
                 ),
-                // Empty placeholder to keep 3-column symmetry
-                const SizedBox(width: 56),
               ],
             ),
           ],
@@ -598,7 +629,7 @@ class _BottomChatFieldState
                           width: 72,
                           height: 72,
                           child: _mediaGroupType == 'image'
-                              ? Image.file(file, fit: BoxFit.cover)
+                              ? ExternalImageThumbnail(file: file)
                               : Container(
                                   color: const Color(0xFF222034),
                                   child: const Icon(
@@ -790,7 +821,7 @@ class _BottomChatFieldState
 
   Widget _buildMediaThumbnail() {
     if (messageType == 'image' && imageFile is File) {
-      return Image.file(imageFile as File, fit: BoxFit.cover);
+      return ExternalImageThumbnail(file: imageFile as File);
     }
     if (messageType == 'document') {
       return Container(
@@ -806,7 +837,10 @@ class _BottomChatFieldState
     }
     if (messageType == 'gif') {
       if (imageFile is File) {
-        return Image.file(imageFile as File, fit: BoxFit.cover);
+        return ExternalImageThumbnail(
+          file: imageFile as File,
+          fallbackIcon: Icons.gif_rounded,
+        );
       }
       if (imageFile is String && (imageFile as String).startsWith('http')) {
         return CachedNetworkImage(
@@ -928,6 +962,12 @@ class _BottomChatFieldState
       }
     });
 
+    ref.listen<MessageReply?>(messageReplyProvider, (previous, next) {
+      if (next != null && next != previous && !isEditing && mounted) {
+        _focusNode.requestFocus();
+      }
+    });
+
     final messageReply = ref.watch(messageReplyProvider);
     final isShowMessageReply = messageReply != null;
 
@@ -937,17 +977,23 @@ class _BottomChatFieldState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isEditing)
-            MessageEditPreview(
-              text: messageEdit.text,
-              onCancel: () {
-                ref.read(messageEditProvider.notifier).set(null);
-                _messageController.clear();
-                _focusNode.unfocus();
-              },
-            )
-          else if (isShowMessageReply)
-            const MessageReplyPreview(),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: isEditing
+                ? MessageEditPreview(
+                    text: messageEdit.text,
+                    onCancel: () {
+                      ref.read(messageEditProvider.notifier).set(null);
+                      _messageController.clear();
+                      _focusNode.unfocus();
+                    },
+                  )
+                : isShowMessageReply
+                    ? const MessageReplyPreview()
+                    : const SizedBox.shrink(),
+          ),
           if (!isEditing) _buildAttachedMediaPreview(),
           Padding(
             padding: const EdgeInsets.only(
@@ -1098,12 +1144,16 @@ class _BottomChatFieldState
   Future<void> _handleContentInsertion(KeyboardInsertedContent content) async {
     try {
       final file = await getFileFromKeyboardInsertedContent(content);
-      if (file != null && await file.exists()) {
-        final isGif = content.mimeType.toLowerCase().contains('gif') ||
-            file.path.toLowerCase().endsWith('.gif');
+      if (file != null && file.existsSync() && file.lengthSync() > 0) {
+        final isGif = (content.mimeType.toLowerCase().contains('gif') ||
+                file.path.toLowerCase().endsWith('.gif')) &&
+            !content.mimeType.toLowerCase().contains('webp');
+        if (!mounted) return;
         setState(() {
           imageFile = file;
           messageType = isGif ? 'gif' : 'image';
+          _mediaFiles = [];
+          _mediaGroupType = '';
         });
       } else {
         throw Exception('Could not process inserted media');

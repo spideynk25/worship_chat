@@ -7,6 +7,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -40,10 +41,9 @@ class SetAsProfilePicSheet extends ConsumerStatefulWidget {
     String? sourceGroupName,
     String title = '',
   }) {
-    return showModalBottomSheet<void>(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
+      maxDialogWidth: 580,
       builder: (_) => SetAsProfilePicSheet(
         imageUrl: imageUrl,
         localPath: localPath,

@@ -232,6 +232,14 @@ class GroupTemplateHelper {
         family: _normalizeParsedFamily(cleanAfter.substring(0, idx)),
       );
     }
+    if (upper.contains('MYSTIQUE ')) {
+      final idx = upper.lastIndexOf('MYSTIQUE ');
+      return (
+        deityName: toTitleCase(cleanAfter.substring(idx + 9).trim()),
+        position: 'Mystique',
+        family: _normalizeParsedFamily(cleanAfter.substring(0, idx)),
+      );
+    }
     if (upper.contains('ENCHANTRESS ')) {
       final idx = upper.lastIndexOf('ENCHANTRESS ');
       return (
@@ -613,6 +621,23 @@ class GroupTemplateHelper {
           return 'Elfwitch $cleanName';
         }
 
+      case 'Mystique':
+        if (cleanFamily != null) {
+          final prefix = '$cleanFamily Mystique';
+          if (cleanName.toLowerCase().startsWith(prefix.toLowerCase())) {
+            return cleanName;
+          }
+          if (cleanName.toLowerCase().startsWith('mystique ')) {
+            cleanName = cleanName.substring(9).trim();
+          }
+          return '$prefix $cleanName';
+        } else {
+          if (cleanName.toLowerCase().startsWith('mystique ')) {
+            return cleanName;
+          }
+          return 'Mystique $cleanName';
+        }
+
       case 'Enchantress':
         if (cleanFamily != null) {
           final prefix = '$cleanFamily Enchantress';
@@ -846,6 +871,19 @@ class GroupTemplateHelper {
           return GroupTemplateResult(
             livingPlace: 'SHRINE OF $upperFamily ELFWITCH $upperName',
             wish: '🙇‍♀️🙇‍♀️ Hail $cleanFamily Elfwitch $wishName 🙇‍♀️🙇‍♀️',
+          );
+        }
+
+      case 'Mystique':
+        if (isMainOrNoneFamily) {
+          return GroupTemplateResult(
+            livingPlace: 'SHRINE OF MYSTIQUE $upperName',
+            wish: '🙇‍♀️🙇‍♀️ Hail Mystique $wishName 🙇‍♀️🙇‍♀️',
+          );
+        } else {
+          return GroupTemplateResult(
+            livingPlace: 'SHRINE OF $upperFamily MYSTIQUE $upperName',
+            wish: '🙇‍♀️🙇‍♀️ Hail $cleanFamily Mystique $wishName 🙇‍♀️🙇‍♀️',
           );
         }
 

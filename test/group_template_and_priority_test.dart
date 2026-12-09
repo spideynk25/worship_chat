@@ -144,6 +144,24 @@ void main() {
       expect(otherRes.wish, '🙇‍♀️🙇‍♀️ Hail Divine Elfwitch Pooja 🙇‍♀️🙇‍♀️');
     });
 
+    test('Mystique Main vs Other Families', () {
+      final mainRes = GroupTemplateHelper.generateTemplate(
+        position: 'Mystique',
+        name: 'Pooja',
+        family: 'None',
+      );
+      expect(mainRes.livingPlace, 'SHRINE OF MYSTIQUE POOJA');
+      expect(mainRes.wish, '🙇‍♀️🙇‍♀️ Hail Mystique Pooja 🙇‍♀️🙇‍♀️');
+
+      final otherRes = GroupTemplateHelper.generateTemplate(
+        position: 'Mystique',
+        name: 'Pooja',
+        family: 'Divine',
+      );
+      expect(otherRes.livingPlace, 'SHRINE OF DIVINE MYSTIQUE POOJA');
+      expect(otherRes.wish, '🙇‍♀️🙇‍♀️ Hail Divine Mystique Pooja 🙇‍♀️🙇‍♀️');
+    });
+
     test('Enchantress Main vs Other Families', () {
       final mainRes = GroupTemplateHelper.generateTemplate(
         position: 'Enchantress',
@@ -275,6 +293,7 @@ void main() {
       );
       expect(GroupTemplateHelper.categoryHasOtherFamilies('Goddess'), isTrue);
       expect(GroupTemplateHelper.categoryHasOtherFamilies('Elfwitch'), isTrue);
+      expect(GroupTemplateHelper.categoryHasOtherFamilies('Mystique'), isTrue);
       expect(
         GroupTemplateHelper.categoryHasOtherFamilies('Enchantress'),
         isTrue,

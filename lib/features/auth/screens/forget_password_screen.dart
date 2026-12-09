@@ -32,134 +32,111 @@ class _ForgetPasswordScreenState extends ConsumerState<ForgetPasswordScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          // Background Image
-          Positioned.fill(
-            child: Image.asset(
-              'assets/auth_images/queen_pooja.png',
-              fit: BoxFit.cover,
+    return DesktopAuthShell(
+      backgroundAsset: 'assets/auth_images/queen_pooja.png',
+      showcaseTagline: 'ACCOUNT RECOVERY',
+      showcaseTitle: 'Restore Your Sanctuary Access',
+      showcaseSubtitle:
+          'Enter your registered email address and we will send you a password reset link.',
+      formChild: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              "Reset Password",
+              style: TextStyle(
+                color: tabColor,
+                fontSize: 30,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            // child: Image.asset('assets/images/black.png', fit: BoxFit.cover),
-          ),
-
-          // Reset Password Form
-          AuthFormViewport(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0),
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 480),
-                padding: const EdgeInsets.all(25),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(35),
-                  border: Border.all(color: tabColor, width: 2),
+            const SizedBox(height: 20),
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) {
+                if (_formKey.currentState!.validate()) {
+                  resetPassword();
+                }
+              },
+              style: const TextStyle(color: textColor),
+              decoration: InputDecoration(
+                labelText: 'Email',
+                labelStyle: const TextStyle(color: textColor),
+                prefixIcon: const Icon(Icons.email, color: tabColor),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.2),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
                 ),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        "Reset Password",
-                        style: TextStyle(
-                          color: tabColor,
-                          fontSize: 30,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      // Email Field
-                      TextFormField(
-                        controller: _emailController,
-                        style: const TextStyle(color: textColor),
-                        decoration: InputDecoration(
-                          labelText: 'Email',
-                          labelStyle: const TextStyle(color: textColor),
-                          prefixIcon: const Icon(Icons.email, color: tabColor),
-                          filled: true,
-                          fillColor: Colors.white.withValues(alpha: 0.2),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: BorderSide.none,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: BorderSide.none,
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter your email';
-                          }
-                          if (!RegExp(
-                            r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,4}$',
-                          ).hasMatch(value)) {
-                            return 'Enter a valid email';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 20),
-
-                      // Reset Button
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: tabColor,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                          ),
-                          onPressed: () {
-                            if (_formKey.currentState!.validate()) {
-                              resetPassword();
-                            }
-                          },
-                          child: const Text(
-                            'Send Reset Link',
-                            style: TextStyle(fontSize: 18, color: textColor),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      // Navigate to Login
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const Text(
-                            "Remember your password?",
-                            style: TextStyle(color: textColor, fontSize: 16),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.pop(context);
-                            },
-                            child: const Text(
-                              'Login',
-                              style: TextStyle(color: tabColor, fontSize: 16),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return 'Please enter your email';
+                }
+                if (!RegExp(
+                  r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,4}$',
+                ).hasMatch(value)) {
+                  return 'Enter a valid email';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: tabColor,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(22),
                   ),
+                ),
+                onPressed: () {
+                  if (_formKey.currentState!.validate()) {
+                    resetPassword();
+                  }
+                },
+                child: const Text(
+                  'Send Reset Link',
+                  style: TextStyle(fontSize: 18, color: textColor),
                 ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  "Remember your password?",
+                  style: TextStyle(color: textColor, fontSize: 16),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                  },
+                  child: const Text(
+                    'Login',
+                    style: TextStyle(color: tabColor, fontSize: 16),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

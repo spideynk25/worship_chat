@@ -7,21 +7,25 @@ import 'package:material_ui/material_ui.dart';
 /// antique gold repoussé backing, and a master 24K gold circlet bandeau for the rear view.
 class CylinderCrownPainter extends CustomPainter {
   final ui.Image frontImage;
+  final ui.Image? profileImage;
   final ui.Image? rearImage;
   final double yaw;
   final double pitch;
   final Color glowColor;
   final double depthRatio;
   final bool hasVelvet;
+  final bool enableShadow;
 
   const CylinderCrownPainter({
     required this.frontImage,
+    this.profileImage,
     this.rearImage,
     required this.yaw,
     required this.pitch,
     required this.glowColor,
     this.depthRatio = 0.80,
     this.hasVelvet = false,
+    this.enableShadow = true,
   });
 
   @override
@@ -37,12 +41,16 @@ class CylinderCrownPainter extends CustomPainter {
     final absYaw = normYaw.abs();
     final isBackHalf = absYaw >= math.pi * 0.50;
 
-    _paintShadowAndAura(canvas, size, cx, cy, normYaw, pitch);
+    if (enableShadow) {
+      _paintShadowAndAura(canvas, size, cx, cy, normYaw, pitch);
+    }
 
-    final drawW = size.width * 0.82;
-    final drawH = size.height * 0.82;
+    final drawScale = enableShadow ? 0.82 : 0.94;
+    final verticalOffset = enableShadow ? (-size.height * 0.03) : 0.0;
+    final drawW = size.width * drawScale;
+    final drawH = size.height * drawScale;
     final destRect = Rect.fromCenter(
-      center: Offset(cx, cy - size.height * 0.03),
+      center: Offset(cx, cy + verticalOffset),
       width: drawW,
       height: drawH,
     );
@@ -50,6 +58,19 @@ class CylinderCrownPainter extends CustomPainter {
     // Soft, realistic directional jewelry lighting without harsh specular glare or jitter
     final cosLight = math.cos(normYaw);
     final light = (0.90 + 0.10 * cosLight - 0.06 * math.sin(normYaw)).clamp(0.78, 1.10);
+
+    if (profileImage != null && rearImage != null && !hasVelvet) {
+      _paintCardinal360(
+        canvas: canvas,
+        cx: cx,
+        cy: cy + verticalOffset,
+        destRect: destRect,
+        normYaw: normYaw,
+        pitch: pitch,
+        light: light,
+      );
+      return;
+    }
 
     final lightFilter = ColorFilter.matrix(<double>[
       light, 0, 0, 0, 0,
@@ -84,10 +105,10 @@ class CylinderCrownPainter extends CustomPainter {
 
       final transform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translateByDouble(cx, cy - size.height * 0.03, 0.0, 1.0)
+        ..translateByDouble(cx, cy + verticalOffset, 0.0, 1.0)
         ..rotateY(effectiveYaw)
         ..rotateX(pitch)
-        ..translateByDouble(-cx, -cy + size.height * 0.03, 0.0, 1.0);
+        ..translateByDouble(-cx, -cy - verticalOffset, 0.0, 1.0);
       canvas.transform(transform.storage);
 
       canvas.drawImageRect(
@@ -134,11 +155,11 @@ class CylinderCrownPainter extends CustomPainter {
 
       final bgTransform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translateByDouble(cx, cy - size.height * 0.03, 0.0, 1.0)
+        ..translateByDouble(cx, cy + verticalOffset, 0.0, 1.0)
         ..rotateY(effectiveBgYaw)
         ..rotateX(pitch)
         ..scaleByDouble(0.95, 0.95, 1.0, 1.0)
-        ..translateByDouble(-cx, -cy + size.height * 0.03, 0.0, 1.0);
+        ..translateByDouble(-cx, -cy - verticalOffset, 0.0, 1.0);
       canvas.transform(bgTransform.storage);
 
       // Warm Antique Gold Repoussé Backing
@@ -195,12 +216,13 @@ class CylinderCrownPainter extends CustomPainter {
   }) {
     canvas.save();
     if (isForeground) {
+      final verticalOffset = enableShadow ? (-size.height * 0.03) : 0.0;
       final fgTransform = Matrix4.identity()
         ..setEntry(3, 2, 0.0018)
-        ..translateByDouble(cx, cy - size.height * 0.03, 0.0, 1.0)
+        ..translateByDouble(cx, cy + verticalOffset, 0.0, 1.0)
         ..rotateY(yaw * 0.65)
         ..rotateX(pitch)
-        ..translateByDouble(-cx, -cy + size.height * 0.03, 0.0, 1.0);
+        ..translateByDouble(-cx, -cy - verticalOffset, 0.0, 1.0);
       canvas.transform(fgTransform.storage);
     }
 
@@ -380,7 +402,10 @@ class CylinderCrownPainter extends CustomPainter {
       ),
       Paint()
         ..color = Colors.black.withValues(alpha: 0.50)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          (w * 0.046).clamp(1.5, 12.0),
+        ),
     );
 
     // Soft Warm Royal Aura (no harsh glitter or bloom)
@@ -403,13 +428,116 @@ class CylinderCrownPainter extends CustomPainter {
     );
   }
 
+  /// Renders smooth true-3D 360° transitions between calibrated front (0°),
+  /// profile (±90°), and rear (180°) crown textures with perspective tilt.
+  void _paintCardinal360({
+    required Canvas canvas,
+    required double cx,
+    required double cy,
+    required Rect destRect,
+    required double normYaw,
+    required double pitch,
+    required double light,
+  }) {
+    final absYaw = normYaw.abs();
+    final sign = normYaw >= 0 ? 1.0 : -1.0;
+    final halfPi = math.pi * 0.50;
+
+    double smoothstep(double edge0, double edge1, double x) {
+      final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+      return t * t * (3.0 - 2.0 * t);
+    }
+
+    void drawView({
+      required ui.Image image,
+      required double localYaw,
+      required double opacity,
+      bool mirrorX = false,
+    }) {
+      if (opacity <= 0.01) return;
+      canvas.save();
+      final transform = Matrix4.identity()
+        ..setEntry(3, 2, 0.0018)
+        ..translateByDouble(cx, cy, 0.0, 1.0)
+        ..rotateY(localYaw)
+        ..rotateX(pitch)
+        ..translateByDouble(-cx, -cy, 0.0, 1.0);
+      canvas.transform(transform.storage);
+
+      if (mirrorX) {
+        canvas.translate(cx, cy);
+        canvas.scale(-1.0, 1.0);
+        canvas.translate(-cx, -cy);
+      }
+
+      final paint = Paint()
+        ..filterQuality = FilterQuality.high
+        ..isAntiAlias = true
+        ..colorFilter = ColorFilter.matrix(<double>[
+          light, 0, 0, 0, 0,
+          0, light, 0, 0, 0,
+          0, 0, light * 0.98, 0, 0,
+          0, 0, 0, opacity.clamp(0.0, 1.0), 0,
+        ]);
+
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        destRect,
+        paint,
+      );
+      canvas.restore();
+    }
+
+    const maxTiltRad = 0.64; // ~36.6° smooth perspective warp per cardinal face
+    if (absYaw <= halfPi) {
+      // Front (0°) <-> Profile (±90°)
+      final u = (absYaw / halfPi).clamp(0.0, 1.0);
+      final blend = smoothstep(0.42, 0.58, u);
+      final frontAlpha = 1.0 - blend;
+      final profileAlpha = blend;
+
+      drawView(
+        image: frontImage,
+        localYaw: sign * u * maxTiltRad,
+        opacity: frontAlpha,
+      );
+      drawView(
+        image: profileImage!,
+        localYaw: -sign * (1.0 - u) * maxTiltRad,
+        opacity: profileAlpha,
+        mirrorX: sign < 0,
+      );
+    } else {
+      // Profile (±90°) <-> Rear (±180°)
+      final u = ((absYaw - halfPi) / halfPi).clamp(0.0, 1.0);
+      final blend = smoothstep(0.42, 0.58, u);
+      final profileAlpha = 1.0 - blend;
+      final rearAlpha = blend;
+
+      drawView(
+        image: profileImage!,
+        localYaw: sign * u * maxTiltRad,
+        opacity: profileAlpha,
+        mirrorX: sign < 0,
+      );
+      drawView(
+        image: rearImage!,
+        localYaw: -sign * (1.0 - u) * maxTiltRad,
+        opacity: rearAlpha,
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(covariant CylinderCrownPainter old) =>
       old.yaw != yaw ||
       old.pitch != pitch ||
       old.frontImage != frontImage ||
+      old.profileImage != profileImage ||
       old.rearImage != rearImage ||
       old.glowColor != glowColor ||
       old.depthRatio != depthRatio ||
-      old.hasVelvet != hasVelvet;
+      old.hasVelvet != hasVelvet ||
+      old.enableShadow != enableShadow;
 }

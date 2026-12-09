@@ -8,6 +8,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
@@ -265,10 +266,9 @@ Future<GroupModel?> showQueendomGroupPicker(
   final cachedRashmika =
       groupCtrl.getCachedGroups('groups_rashmika_$currentUserId');
 
-  return showModalBottomSheet<GroupModel?>(
+  return showAdaptiveModalDialogOrSheet<GroupModel?>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    maxDialogWidth: 620,
     builder: (context) {
       return _QueendomGroupPickerSheet(
         groupCtrl: groupCtrl,

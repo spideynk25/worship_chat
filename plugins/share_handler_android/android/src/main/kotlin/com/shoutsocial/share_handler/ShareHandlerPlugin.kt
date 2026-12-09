@@ -202,20 +202,38 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
     }
   }
 
+  @Suppress("DEPRECATION")
   private fun attachmentsFromIntent(intent: Intent?): List<Messages.SharedAttachment>? {
     if (intent == null) return null
     return when (intent.action) {
       Intent.ACTION_SEND -> {
-        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return null
-        return listOf(attachmentForUri(uri)).mapNotNull { it }
+        val uris = mutableListOf<Uri>()
+        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.add(it) }
+        if (uris.isEmpty()) {
+          val clip = intent.clipData
+          if (clip != null && clip.itemCount > 0) {
+            for (i in 0 until clip.itemCount) {
+              clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+          }
+        }
+        if (uris.isEmpty()) return null
+        uris.mapNotNull { attachmentForUri(it) }
       }
 
       Intent.ACTION_SEND_MULTIPLE -> {
-        val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-        val value = uris?.mapNotNull { uri ->
-          attachmentForUri(uri)
-        }?.toList()
-        return value
+        val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.toMutableList()
+          ?: mutableListOf()
+        if (uris.isEmpty()) {
+          val clip = intent.clipData
+          if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+              clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+          }
+        }
+        if (uris.isEmpty()) return null
+        uris.mapNotNull { uri -> attachmentForUri(uri) }
       }
 
       else -> null
@@ -227,90 +245,162 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
 
     // Obtain the MIME type of the URI
     val mimeType = contentResolver.getType(uri)
+    val type = resolveAttachmentType(mimeType, uri.toString())
 
-    // Get the absolute path from the URI
-    val path = FileDirectory.getAbsolutePath(applicationContext, uri) ?: return null
-
-    val file = File(path)
-
-    // Check if the file name has an extension
-    if (file.extension.isNotEmpty()) {
-      // File has an extension; use it directly
-      val type = getAttachmentType(mimeType)
-      return Messages.SharedAttachment.Builder()
-        .setPath(file.absolutePath)
-        .setType(type)
-        .build()
-    } else {
-      // File does not have an extension; copy it to cache with the correct extension
-
-      // Obtain the file name from the URI, including extension
-      val fileName = getFileNameFromUri(contentResolver, uri, mimeType) ?: return null
-
-      // Create a new file in the cache directory with the correct file name
-      val newFile = File(applicationContext.cacheDir, fileName)
-
-      // Copy the contents from the URI to the new file
-      val success = copyFile(contentResolver, uri, newFile)
-      if (!success) {
-        return null
+    // 1. Direct file:// URI if readable and non-empty
+    if ("file".equals(uri.scheme, ignoreCase = true)) {
+      val directPath = uri.path
+      if (!directPath.isNullOrBlank()) {
+        val directFile = File(directPath)
+        if (directFile.exists() && directFile.isFile && directFile.canRead() && directFile.length() > 0 && directFile.extension.isNotEmpty()) {
+          return Messages.SharedAttachment.Builder()
+            .setPath(directFile.absolutePath)
+            .setType(resolveAttachmentType(mimeType, directFile.name))
+            .build()
+        }
       }
+    }
 
-      // Determine the attachment type using the MIME type
-      val type = getAttachmentType(mimeType)
+    // 2. Try FileDirectory resolution when the returned file is actually readable and non-empty
+    val resolvedPath = try {
+      FileDirectory.getAbsolutePath(applicationContext, uri)
+    } catch (e: Exception) {
+      Log.w("ShareHandlerPlugin", "FileDirectory fallback for $uri: ${e.message}")
+      null
+    }
 
-      // Return the attachment with the path to the copied file
-      return Messages.SharedAttachment.Builder()
-        .setPath(newFile.absolutePath)
-        .setType(type)
-        .build()
+    if (!resolvedPath.isNullOrBlank()) {
+      val resolvedFile = File(resolvedPath)
+      if (resolvedFile.exists() && resolvedFile.isFile && resolvedFile.canRead() && resolvedFile.length() > 0 && resolvedFile.extension.isNotEmpty()) {
+        return Messages.SharedAttachment.Builder()
+          .setPath(resolvedFile.absolutePath)
+          .setType(resolveAttachmentType(mimeType, resolvedFile.name))
+          .build()
+      }
+    }
+
+    // 3. Copy safely from contentResolver into an isolated, collision-safe cache directory
+    val fileName = getFileNameFromUri(contentResolver, uri, mimeType) ?: return null
+    val sharedDir = File(applicationContext.cacheDir, "shared_media").apply {
+      if (!exists()) mkdirs()
+    }
+    val safeName = sanitizeFileName(fileName)
+    val uniqueFile = File(sharedDir, "${System.nanoTime()}_$safeName")
+
+    val copied = copyFile(contentResolver, uri, uniqueFile)
+    if (!copied || !uniqueFile.exists() || uniqueFile.length() <= 0L) {
+      uniqueFile.delete()
+      return null
+    }
+
+    return Messages.SharedAttachment.Builder()
+      .setPath(uniqueFile.absolutePath)
+      .setType(resolveAttachmentType(mimeType, uniqueFile.name))
+      .build()
+  }
+
+  private fun sanitizeFileName(raw: String): String {
+    val base = File(raw).name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    return if (base.isBlank() || base == "." || base == "..") {
+      "shared_${System.nanoTime()}"
+    } else {
+      base
     }
   }
 
   // Function to get the file name from the URI
   private fun getFileNameFromUri(contentResolver: ContentResolver, uri: Uri, mimeType: String?): String? {
     var fileName: String? = null
-    val cursor = contentResolver.query(uri, null, null, null, null)
-    cursor?.use { c ->
-      if (c.moveToFirst()) {
-        val nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (nameIndex != -1) {
-          fileName = c.getString(nameIndex)
+    try {
+      contentResolver.query(uri, null, null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          val nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (nameIndex != -1) {
+            fileName = c.getString(nameIndex)
+          }
         }
       }
+    } catch (e: Exception) {
+      Log.w("ShareHandlerPlugin", "DISPLAY_NAME query failed for $uri: ${e.message}")
     }
 
-    // If the file name couldn't be obtained, generate one
-    if (fileName == null) {
-      fileName = "file_${System.currentTimeMillis()}"
-      // Add extension if possible
-      mimeType?.let {
-        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
-        if (extension != null) {
-          fileName += ".$extension"
-        }
+    var resolved = fileName?.trim()?.takeIf { it.isNotEmpty() }
+    if (resolved == null) {
+      val prefix = when {
+        mimeType?.startsWith("image") == true -> "IMG"
+        mimeType?.startsWith("video") == true -> "VID"
+        else -> "file"
+      }
+      resolved = "${prefix}_${System.currentTimeMillis()}"
+    }
+
+    val safeBase = File(resolved).name
+    if (File(safeBase).extension.isEmpty()) {
+      val ext = resolveExtensionFromMime(mimeType)
+      if (!ext.isNullOrBlank()) {
+        return "$safeBase.$ext"
       }
     }
+    return safeBase
+  }
 
-    return fileName
+  private fun resolveExtensionFromMime(mimeType: String?): String? {
+    val lower = mimeType?.lowercase()?.trim() ?: return null
+    return when {
+      lower.contains("jpeg") || lower.contains("jpg") -> "jpg"
+      lower.contains("png") -> "png"
+      lower.contains("webp") -> "webp"
+      lower.contains("gif") -> "gif"
+      lower.contains("heic") -> "heic"
+      lower.contains("heif") -> "heif"
+      lower.contains("bmp") -> "bmp"
+      lower.contains("tiff") || lower.contains("tif") -> "tiff"
+      lower.contains("avif") -> "avif"
+      else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(lower)
+    }
   }
 
   // Function to copy the file content from the URI to the destination file
   private fun copyFile(contentResolver: ContentResolver, uri: Uri, destinationFile: File): Boolean {
     return try {
-      contentResolver.openInputStream(uri)?.use { inputStream ->
-        FileOutputStream(destinationFile).use { outputStream ->
-          val buffer = ByteArray(8 * 1024) // 8KB buffer
+      val inputStream = contentResolver.openInputStream(uri) ?: return false
+      inputStream.use { input ->
+        FileOutputStream(destinationFile).use { output ->
+          val buffer = ByteArray(16 * 1024)
           var bytesRead: Int
-          while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-            outputStream.write(buffer, 0, bytesRead)
+          while (input.read(buffer).also { bytesRead = it } != -1) {
+            output.write(buffer, 0, bytesRead)
           }
+          output.flush()
         }
       }
-      true
+      destinationFile.exists() && destinationFile.length() > 0L
     } catch (e: Exception) {
       e.printStackTrace()
+      destinationFile.delete()
       false
+    }
+  }
+
+  private fun resolveAttachmentType(mimeType: String?, fileName: String): Messages.SharedAttachmentType {
+    val mimeLower = mimeType?.lowercase()
+    if (mimeLower != null) {
+      when {
+        mimeLower.startsWith("image") -> return Messages.SharedAttachmentType.image
+        mimeLower.startsWith("video") -> return Messages.SharedAttachmentType.video
+        mimeLower.startsWith("audio") -> return Messages.SharedAttachmentType.audio
+      }
+    }
+    val lower = fileName.lowercase()
+    return when {
+      lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
+        lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".heic") ||
+        lower.endsWith(".heif") || lower.endsWith(".bmp") || lower.endsWith(".tif") ||
+        lower.endsWith(".tiff") || lower.endsWith(".avif") -> Messages.SharedAttachmentType.image
+      lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".mkv") ||
+        lower.endsWith(".avi") || lower.endsWith(".webm") || lower.endsWith(".3gp") ->
+        Messages.SharedAttachmentType.video
+      else -> Messages.SharedAttachmentType.file
     }
   }
 

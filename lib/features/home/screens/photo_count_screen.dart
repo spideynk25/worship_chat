@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
@@ -173,73 +174,127 @@ class _PhotoCountScreenState extends ConsumerState<PhotoCountScreen> {
 
           final totalFilteredPhotos = filtered.fold<int>(0, (sum, g) => sum + g.galleryCount);
 
-          return CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              // ── Top Hero Analytics Header ──────────────────────────
-              SliverToBoxAdapter(
-                child: _buildHeroAnalyticsCard(
-                  totalPhotos: totalPhotos,
-                  poojaPhotos: poojaPhotos,
-                  rashmikaPhotos: rashmikaPhotos,
-                  allGroupsCount: allGroups.length,
-                ),
-              ),
+          final isWide = DesktopLayout.isWideViewport(context, minWidth: 720);
+          final horizontalPad = isWide ? 24.0 : 16.0;
+          final effectiveWidth = (MediaQuery.sizeOf(context).width -
+                  horizontalPad * 2)
+              .clamp(320.0, 1360.0);
+          final gridCols = DesktopLayout.gridColumnsForWidth(
+            effectiveWidth,
+            targetTileWidth: 245,
+            minCount: 2,
+            maxCount: 5,
+          );
+          final listCols = effectiveWidth >= 920 ? 2 : 1;
 
-              // ── Search & Filter Controls ───────────────────────────
-              SliverToBoxAdapter(
-                child: _buildControlsSection(
-                  totalFilteredPhotos: totalFilteredPhotos,
-                  filteredCount: filtered.length,
-                  allCount: allGroups.length,
-                ),
-              ),
-
-              // ── Sanctuaries List / Grid ────────────────────────────
-              if (filtered.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _buildEmptyState(),
-                )
-              else if (_isGridMode)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
-                  sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 0.88,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        return _buildSanctuaryGridCard(
-                          group: filtered[index],
-                          totalFilteredPhotos: totalFilteredPhotos,
-                          rank: index + 1,
-                        );
-                      },
-                      childCount: filtered.length,
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        return _buildSanctuaryListTile(
-                          group: filtered[index],
-                          totalFilteredPhotos: totalFilteredPhotos,
-                          rank: index + 1,
-                        );
-                      },
-                      childCount: filtered.length,
-                    ),
+          return DesktopConstrainedBody(
+            maxWidth: 1360,
+            child: CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                // ── Top Hero Analytics Header ──────────────────────────
+                SliverToBoxAdapter(
+                  child: _buildHeroAnalyticsCard(
+                    totalPhotos: totalPhotos,
+                    poojaPhotos: poojaPhotos,
+                    rashmikaPhotos: rashmikaPhotos,
+                    allGroupsCount: allGroups.length,
                   ),
                 ),
-            ],
+
+                // ── Search & Filter Controls ───────────────────────────
+                SliverToBoxAdapter(
+                  child: _buildControlsSection(
+                    totalFilteredPhotos: totalFilteredPhotos,
+                    filteredCount: filtered.length,
+                    allCount: allGroups.length,
+                  ),
+                ),
+
+                // ── Sanctuaries List / Grid ────────────────────────────
+                if (filtered.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _buildEmptyState(),
+                  )
+                else if (_isGridMode)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      4,
+                      horizontalPad,
+                      80,
+                    ),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: gridCols,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                        childAspectRatio: 0.88,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          return _buildSanctuaryGridCard(
+                            group: filtered[index],
+                            totalFilteredPhotos: totalFilteredPhotos,
+                            rank: index + 1,
+                          );
+                        },
+                        childCount: filtered.length,
+                      ),
+                    ),
+                  )
+                else if (listCols == 2)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      4,
+                      horizontalPad,
+                      80,
+                    ),
+                    sliver: SliverGrid(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 10,
+                        mainAxisExtent: 92,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          return _buildSanctuaryListTile(
+                            group: filtered[index],
+                            totalFilteredPhotos: totalFilteredPhotos,
+                            rank: index + 1,
+                          );
+                        },
+                        childCount: filtered.length,
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      4,
+                      horizontalPad,
+                      80,
+                    ),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          return _buildSanctuaryListTile(
+                            group: filtered[index],
+                            totalFilteredPhotos: totalFilteredPhotos,
+                            rank: index + 1,
+                          );
+                        },
+                        childCount: filtered.length,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),

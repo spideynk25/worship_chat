@@ -82,21 +82,26 @@ class GalleryMediaService {
        _downloadsDirectory = downloadsDirectory ?? getDownloadsDirectory,
        _documentsDirectory = documentsDirectory ?? getApplicationDocumentsDirectory;
 
-  Future<List<File>> pickImages() async {
-    if (isDesktop) {
+  Future<List<File>> pickImages({
+    Future<List<String>> Function()? pickerOverride,
+  }) async {
+    final List<String> rawPaths;
+    if (pickerOverride != null) {
+      rawPaths = await pickerOverride();
+    } else if (isDesktop) {
       final picked = await FilePicker.pickFiles(
         dialogTitle: 'Add photos to gallery',
         type: FileType.image,
       );
-      return picked
-          .map((image) => image.path)
-          .whereType<String>()
-          .map(File.new)
-          .toList();
+      rawPaths = picked.map((image) => image.path).whereType<String>().toList();
+    } else {
+      final picked = await ImagePicker().pickMultiImage();
+      rawPaths = picked.map((image) => image.path).toList();
     }
 
-    final picked = await ImagePicker().pickMultiImage();
-    return picked.map((image) => File(image.path)).toList();
+    if (rawPaths.isEmpty) return const <File>[];
+    final dir = await _temporaryDirectory();
+    return normalizeExternalImageFiles(rawPaths, outputDir: dir);
   }
 
   Future<List<File>> pickVideos() async {

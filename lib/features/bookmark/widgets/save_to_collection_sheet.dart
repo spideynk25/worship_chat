@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
 
@@ -25,10 +26,9 @@ class SaveToCollectionSheet extends ConsumerStatefulWidget {
     required String imageUrl,
     required String userId,
   }) {
-    return showModalBottomSheet(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      maxDialogWidth: 520,
       builder: (_) => SaveToCollectionSheet(
         bookmarkId: bookmarkId,
         imageUrl: imageUrl,

@@ -31,29 +31,16 @@ object FileDirectory {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && DocumentsContract.isDocumentUri(context, uri)) {
             // ExternalStorageProvider
             if (isExternalStorageDocument(uri)) {
-                val docId = DocumentsContract.getDocumentId(uri)
-                val split = docId.split(":".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
-                val type = split[0]
-
-                return if ("primary".equals(type, ignoreCase = true)) {
-                    context.getExternalFilesDir(null).toString() + "/" + split[1]
-                } else {
-                    getDataColumn(context, uri, null, null)
-                }
+                return copyUriToUniqueCacheFile(context, uri)
             } else if (isDownloadsDocument(uri)) {
-                return try {
-                    val id = DocumentsContract.getDocumentId(uri)
-                    val contentUri = ContentUris.withAppendedId(
-                        Uri.parse("content://downloads/public_downloads"), java.lang.Long.valueOf(id))
-
-                    getDataColumn(context, contentUri, null, null)
-                } catch (exception: Exception) {
-                    getDataColumn(context, uri, null, null)
-                }
+                return copyUriToUniqueCacheFile(context, uri)
             } else if (isMediaDocument(uri)) {
                 val docId = DocumentsContract.getDocumentId(uri)
                 val split = docId.split(":".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
-                val type = split[0]
+                val type = split.getOrNull(0)
+
+                val copied = copyUriToUniqueCacheFile(context, uri)
+                if (copied != null) return copied
 
                 var contentUri: Uri? = null
                 when (type) {
@@ -62,7 +49,7 @@ object FileDirectory {
                     "audio" -> contentUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
                 }
 
-                if (contentUri == null) return null
+                if (contentUri == null || split.size < 2) return null
 
                 val selection = "_id=?"
                 val selectionArgs = arrayOf(split[1])
@@ -70,10 +57,90 @@ object FileDirectory {
             }// MediaProvider
             // DownloadsProvider
         } else if ("content".equals(uri.scheme, ignoreCase = true)) {
-            return getDataColumn(context, uri, null, null)
+            return copyUriToUniqueCacheFile(context, uri)
+                ?: getDataColumn(context, uri, null, null)
         }
 
         return uri.path
+    }
+
+    private fun copyUriToUniqueCacheFile(context: Context, uri: Uri): String? {
+        return try {
+            val contentResolver = context.contentResolver
+            val mimeType = contentResolver.getType(uri)
+            var fileName: String? = null
+            contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val columnIndex = cursor.getColumnIndex("_display_name")
+                    if (columnIndex >= 0) {
+                        fileName = cursor.getString(columnIndex)
+                    }
+                }
+            }
+
+            val cleanName = fileName?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                File(raw).name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            }
+
+            var resolvedName = if (!cleanName.isNullOrBlank() && cleanName != "." && cleanName != "..") {
+                cleanName
+            } else {
+                val prefix = with(mimeType ?: "") {
+                    when {
+                        startsWith("image") -> "IMG"
+                        startsWith("video") -> "VID"
+                        else -> "FILE"
+                    }
+                }
+                "${prefix}_${System.currentTimeMillis()}"
+            }
+
+            if (File(resolvedName).extension.isEmpty()) {
+                val ext = resolveExtensionFromMime(mimeType)
+                if (!ext.isNullOrBlank()) {
+                    resolvedName = "$resolvedName.$ext"
+                }
+            }
+
+            val sharedDir = File(context.cacheDir, "shared_media").apply {
+                if (!exists()) mkdirs()
+            }
+            val targetFile = File(sharedDir, "${System.nanoTime()}_$resolvedName")
+
+            val stream = contentResolver.openInputStream(uri) ?: return null
+            stream.use { input ->
+                FileOutputStream(targetFile).use { fileOut ->
+                    input.copyTo(fileOut)
+                    fileOut.flush()
+                }
+            }
+
+            if (targetFile.exists() && targetFile.length() > 0L) {
+                targetFile.absolutePath
+            } else {
+                targetFile.delete()
+                null
+            }
+        } catch (e: Exception) {
+            Log.w("FileDirectory", "Failed copying content URI $uri: ${e.message}")
+            null
+        }
+    }
+
+    private fun resolveExtensionFromMime(mimeType: String?): String? {
+        val lower = mimeType?.lowercase()?.trim() ?: return null
+        return when {
+            lower.contains("jpeg") || lower.contains("jpg") -> "jpg"
+            lower.contains("png") -> "png"
+            lower.contains("webp") -> "webp"
+            lower.contains("gif") -> "gif"
+            lower.contains("heic") -> "heic"
+            lower.contains("heif") -> "heif"
+            lower.contains("bmp") -> "bmp"
+            lower.contains("tiff") || lower.contains("tif") -> "tiff"
+            lower.contains("avif") -> "avif"
+            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(lower)
+        }
     }
 
     /**
@@ -89,42 +156,8 @@ object FileDirectory {
     private fun getDataColumn(context: Context, uri: Uri, selection: String?,
                               selectionArgs: Array<String>?): String? {
 
-        if (uri.authority != null && selection==null) {
-            var cursor: Cursor? = null
-            val column = "_display_name"
-            val projection = arrayOf(column)
-            var targetFile: File? = null
-            try {
-                cursor = context.contentResolver.query(uri, projection, selection, selectionArgs, null)
-                if (cursor != null && cursor.moveToFirst()) {
-                    val columnIndex = cursor.getColumnIndexOrThrow(column)
-                    val fileName = cursor.getString(columnIndex)
-                    Log.i("FileDirectory", "File name: $fileName")
-                    targetFile = File(context.cacheDir, fileName)
-                }
-            } finally {
-                cursor?.close()
-            }
-
-            if (targetFile == null) {
-                val mimeType = context.contentResolver.getType(uri)
-                val prefix = with(mimeType ?: "") {
-                    when {
-                        startsWith("image") -> "IMG"
-                        startsWith("video") -> "VID"
-                        else -> "FILE"
-                    }
-                }
-                val type = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                targetFile = File(context.cacheDir, "${prefix}_${Date().time}.$type")
-            }
-            val uri = selectionArgs?.let { args -> uri.buildUpon().appendPath(args.first()).build() } ?: uri
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(targetFile).use { fileOut ->
-                    input.copyTo(fileOut)
-                }
-            }
-            return targetFile.path
+        if (uri.authority != null && selection == null) {
+            return copyUriToUniqueCacheFile(context, uri)
         }
 
         var cursor: Cursor? = null
@@ -134,9 +167,19 @@ object FileDirectory {
         try {
             cursor = context.contentResolver.query(uri, projection, selection, selectionArgs, null)
             if (cursor != null && cursor.moveToFirst()) {
-                val columnIndex = cursor.getColumnIndexOrThrow(column)
-                return cursor.getString(columnIndex)
+                val columnIndex = cursor.getColumnIndex(column)
+                if (columnIndex >= 0) {
+                    val path = cursor.getString(columnIndex)
+                    if (!path.isNullOrBlank()) {
+                        val f = File(path)
+                        if (f.exists() && f.isFile && f.canRead() && f.length() > 0L) {
+                            return f.absolutePath
+                        }
+                    }
+                }
             }
+        } catch (e: Exception) {
+            Log.w("FileDirectory", "getDataColumn failed for $uri: ${e.message}")
         } finally {
             cursor?.close()
         }

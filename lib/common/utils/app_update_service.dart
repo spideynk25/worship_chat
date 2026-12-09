@@ -459,6 +459,9 @@ class AppUpdateService {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
+      try {
+        await prefs.reload();
+      } catch (_) {}
       final lastCode = prefs.getInt(notifiedVersionCodePrefKey) ?? 0;
       final lastName = prefs.getString(notifiedVersionNamePrefKey) ?? '';
 

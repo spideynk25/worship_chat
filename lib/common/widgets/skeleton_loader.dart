@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 
 /// A reusable, smooth shimmer effect that sweeps across child skeleton shapes.
 class ShimmerEffect extends StatefulWidget {
@@ -563,15 +564,24 @@ class BookmarkGridSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final cols = width >= 720
+        ? DesktopLayout.gridColumnsForWidth(
+            width,
+            targetTileWidth: 205,
+            minCount: 3,
+            maxCount: 7,
+          )
+        : 3;
     return ShimmerEffect(
       child: GridView.builder(
-        padding: const EdgeInsets.all(3),
+        padding: EdgeInsets.all(width >= 720 ? 16 : 3),
         physics: const NeverScrollableScrollPhysics(),
         shrinkWrap: true,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          crossAxisSpacing: 3,
-          mainAxisSpacing: 3,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: cols,
+          crossAxisSpacing: width >= 720 ? 10 : 3,
+          mainAxisSpacing: width >= 720 ? 10 : 3,
         ),
         itemCount: itemCount,
         itemBuilder: (context, index) {

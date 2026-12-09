@@ -36,6 +36,7 @@ class MessageReplyPreview extends ConsumerWidget {
             ? CachedNetworkImage(
                 imageUrl: fileMessageData,
                 fit: BoxFit.cover,
+                memCacheWidth: 200,
                 placeholder: (context, url) => Center(
                   child: SizedBox(
                     width: 16,
@@ -55,6 +56,7 @@ class MessageReplyPreview extends ConsumerWidget {
             : Image.file(
                 File(fileMessageData),
                 fit: BoxFit.cover,
+                cacheWidth: 200,
                 errorBuilder: (context, error, stackTrace) => Icon(
                   Icons.image_outlined,
                   color: Colors.grey[600],

@@ -8,6 +8,7 @@ import 'package:photo_view/photo_view.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
@@ -598,17 +599,29 @@ class _SlideshowScreenState extends State<SlideshowScreen>
     }
 
     // 5+ photos: responsive grid
-    return GridView.builder(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: photos.length <= 6 ? 2 : 3,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 0.85,
-      ),
-      itemCount: photos.length,
-      itemBuilder: (ctx, idx) => _buildSlidePhotoTile(photos[idx]),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = DesktopLayout.isWideViewport(context, minWidth: 720)
+            ? DesktopLayout.gridColumnsForWidth(
+                constraints.maxWidth,
+                targetTileWidth: 240,
+                minCount: 2,
+                maxCount: 5,
+              )
+            : (photos.length <= 6 ? 2 : 3);
+        return GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 0.85,
+          ),
+          itemCount: photos.length,
+          itemBuilder: (ctx, idx) => _buildSlidePhotoTile(photos[idx]),
+        );
+      },
     );
   }
 

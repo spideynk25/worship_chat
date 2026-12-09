@@ -9,6 +9,9 @@ class QueendomEmblemHelper {
     'Aura Elixiria': 'assets/emojis/aura_elixiria.png',
     'Aura Elixiria Goddess': 'assets/emojis/aura_elixiria.png',
     'Aura Elixiria Goddesses': 'assets/emojis/aura_elixiria.png',
+    'Aura Elixeria': 'assets/emojis/aura_elixiria.png',
+    'Aura Elixeria Goddess': 'assets/emojis/aura_elixiria.png',
+    'Aura Elixeria Goddesses': 'assets/emojis/aura_elixiria.png',
     'Aura Goddesses': 'assets/emojis/aura_elixiria.png',
     'Aura Goddess': 'assets/emojis/aura_elixiria.png',
     'Core Supreme': 'assets/emojis/core_supreme.png',
@@ -31,6 +34,8 @@ class QueendomEmblemHelper {
     'Queen': 'assets/emojis/queen.png',
     'Elfwitches': 'assets/emojis/elfwitch.png',
     'Elfwitch': 'assets/emojis/elfwitch.png',
+    'Mystiques': 'assets/emojis/mystique.png',
+    'Mystique': 'assets/emojis/mystique.png',
     'Enchantresses': 'assets/emojis/enchantress.png',
     'Enchantress': 'assets/emojis/enchantress.png',
     'First Born Princess': 'assets/emojis/first_born_princess.png',
@@ -108,8 +113,17 @@ class QueendomEmblemHelper {
   /// Returns the asset path for a position name or title directly using photos without emojis.
   static String? getAsset({String? position, String? emoji}) {
     if (isWifeOrFuckToy(position)) return null;
-    if (position != null && _positionToAsset.containsKey(position)) {
-      return _positionToAsset[position];
+    if (position != null) {
+      final direct = _positionToAsset[position];
+      if (direct != null) return direct;
+      final lower = position.trim().toLowerCase();
+      if (lower.isNotEmpty) {
+        for (final entry in _positionToAsset.entries) {
+          if (entry.key.toLowerCase() == lower) {
+            return entry.value;
+          }
+        }
+      }
     }
     return null;
   }
@@ -120,7 +134,7 @@ class QueendomEmblemHelper {
     if (isWifeOrFuckToy(text)) return null;
     final upper = text.toUpperCase();
 
-    if (upper.contains('AURA ELIXIRIA')) {
+    if (upper.contains('AURA ELIXIRIA') || upper.contains('AURA ELIXERIA')) {
       return _positionToAsset['Aura Elixiria'];
     }
     if (upper.contains('CORE SUPREME')) {
@@ -149,6 +163,9 @@ class QueendomEmblemHelper {
     }
     if (upper.contains('ELFWITCH')) {
       return _positionToAsset['Elfwitch'];
+    }
+    if (upper.contains('MYSTIQUE')) {
+      return _positionToAsset['Mystique'];
     }
     if (upper.contains('ENCHANTRESS')) {
       return _positionToAsset['Enchantress'];
@@ -442,13 +459,18 @@ class QueendomEmblemWidget extends StatelessWidget {
         emoji: emoji,
         size: size,
         fallback: fallback,
+        enableShadow: size >= 64,
         enableInspect: enableInspect,
       );
     }
 
     final asset = QueendomEmblemHelper.getAsset(position: position);
     if (asset == null) {
-      return fallback ?? const SizedBox.shrink();
+      if (fallback != null) return fallback!;
+      if (emoji != null && emoji!.trim().isNotEmpty) {
+        return Text(emoji!, style: TextStyle(fontSize: size * 0.85));
+      }
+      return const SizedBox.shrink();
     }
 
     return Image.asset(

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_chat_bubble_card.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 
 class _SheetVoiceSpec {
@@ -153,10 +154,36 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktopDialog = DesktopLayout.useDesktopDialogForSheets(context);
+    final effectiveShowDrag = showDragHandle && !isDesktopDialog;
+
     return AiCompanionStateBuilder(
       builder: (context, aiEnabled, character) {
         if (!aiEnabled) {
-          if (!showDragHandle) return const SizedBox.shrink();
+          if (!effectiveShowDrag && !isDesktopDialog) {
+            return const SizedBox.shrink();
+          }
+          if (isDesktopDialog) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 10, 4),
+              child: Row(
+                children: [
+                  const Spacer(),
+                  ?trailing,
+                  IconButton(
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Colors.white60,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
           return Center(
             child: Container(
               width: 40,
@@ -183,7 +210,12 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: EdgeInsets.fromLTRB(16, showDragHandle ? 8 : 10, 14, 9),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                effectiveShowDrag ? 8 : 10,
+                isDesktopDialog && trailing == null ? 8 : 14,
+                9,
+              ),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -197,7 +229,7 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (showDragHandle)
+                  if (effectiveShowDrag)
                     Center(
                       child: Container(
                         width: 38,
@@ -267,6 +299,18 @@ class AiCompanionBottomSheetHeader extends StatelessWidget {
                       if (trailing != null) ...[
                         const SizedBox(width: 6),
                         trailing!,
+                      ] else if (isDesktopDialog) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Close',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => Navigator.maybePop(context),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Colors.white60,
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -345,6 +389,8 @@ class AiCompanionBottomSheet extends StatelessWidget {
     }
     final wrappedBody = SafeArea(top: false, child: contentChild);
 
+    final isDesktopDialog = DesktopLayout.useDesktopDialogForSheets(context);
+
     final sheet = AiCompanionStateBuilder(
       builder: (context, aiEnabled, character) {
         final effectiveBg = backgroundColor ?? const Color(0xFF171324);
@@ -354,7 +400,9 @@ class AiCompanionBottomSheet extends StatelessWidget {
             ? AiBubblePalette.fromCharacter(profile, effectiveAccent)
             : null;
 
-        const topRadius = BorderRadius.vertical(top: Radius.circular(24));
+        final sheetRadius = isDesktopDialog
+            ? const BorderRadius.all(Radius.circular(24))
+            : const BorderRadius.vertical(top: Radius.circular(24));
 
         return Container(
           key: cardKey ??
@@ -372,7 +420,7 @@ class AiCompanionBottomSheet extends StatelessWidget {
                     colors: [palette.surfaceStart, palette.surfaceEnd],
                   )
                 : null,
-            borderRadius: topRadius,
+            borderRadius: sheetRadius,
             border: Border.all(
               color: palette?.borderColor ??
                   effectiveAccent.withValues(alpha: 0.24),
@@ -382,18 +430,18 @@ class AiCompanionBottomSheet extends StatelessWidget {
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.62),
                 blurRadius: 24,
-                offset: const Offset(0, -6),
+                offset: isDesktopDialog ? const Offset(0, 12) : const Offset(0, -6),
               ),
               if (profile != null)
                 BoxShadow(
                   color: profile.primaryColor.withValues(alpha: 0.18),
                   blurRadius: 16,
-                  offset: const Offset(0, -2),
+                  offset: isDesktopDialog ? const Offset(0, 4) : const Offset(0, -2),
                 ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: topRadius,
+            borderRadius: sheetRadius,
             child: Column(
               mainAxisSize: expandChild ? MainAxisSize.max : MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,7 +452,7 @@ class AiCompanionBottomSheet extends StatelessWidget {
                     badgeIcon: badgeIcon,
                     companionCue: companionCue,
                     cueHint: cueHint,
-                    showDragHandle: showDragHandle,
+                    showDragHandle: showDragHandle && !isDesktopDialog,
                   ),
                 if (expandChild)
                   Expanded(child: wrappedBody)
@@ -448,7 +496,71 @@ Future<T?> showAiModalBottomSheet<T>({
   BoxConstraints? sheetConstraints,
   double? maxHeightFraction,
   EdgeInsetsGeometry? contentPadding,
+  double maxDesktopWidth = 560,
 }) {
+  if (DesktopLayout.useDesktopDialogForSheets(context)) {
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: isDismissible,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: barrierColor ?? Colors.black.withValues(alpha: 0.68),
+      useRootNavigator: useRootNavigator,
+      transitionDuration: const Duration(milliseconds: 190),
+      pageBuilder: (dialogCtx, _, _) {
+        final size = MediaQuery.sizeOf(dialogCtx);
+        final effectiveMaxWidth = (sheetConstraints != null &&
+                sheetConstraints.maxWidth.isFinite)
+            ? sheetConstraints.maxWidth
+            : maxDesktopWidth.clamp(340.0, size.width - 48);
+        final effectiveMaxHeight = (sheetConstraints != null &&
+                sheetConstraints.maxHeight.isFinite)
+            ? sheetConstraints.maxHeight
+            : size.height * (maxHeightFraction ?? 0.86);
+        final effectiveConstraints = (sheetConstraints ?? const BoxConstraints())
+            .copyWith(
+              maxWidth: effectiveMaxWidth,
+              maxHeight: effectiveMaxHeight.clamp(260.0, size.height - 40),
+            );
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: Material(
+              color: Colors.transparent,
+              child: AiCompanionBottomSheet(
+                accentColor: accentColor,
+                badgeIcon: badgeIcon,
+                companionCue: companionCue,
+                cueHint: cueHint,
+                backgroundColor: backgroundColor,
+                showHeader: showHeader,
+                showDragHandle: false,
+                avoidKeyboard: avoidKeyboard,
+                scrollable: scrollable,
+                constraints: effectiveConstraints,
+                padding: contentPadding,
+                child: builder(dialogCtx),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet<T>(
     context: context,
     backgroundColor: Colors.transparent,

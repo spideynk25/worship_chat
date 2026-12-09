@@ -26,6 +26,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/chat/widgets/my_message_card.dart';
+import 'package:worship_chat/features/chat/widgets/smooth_swipe_to_reply.dart';
 import 'package:worship_chat/features/group/widgets/roleplay_message_card.dart';
 import 'package:worship_chat/models/user_model.dart';
 
@@ -1180,28 +1181,41 @@ class _GroupMessageItemWidget extends ConsumerWidget {
         caption: firstMsg.text,
       );
 
+      void handleReply() {
+        onMessageSwipe(
+          firstMsg.text,
+          row.isMyMessage,
+          firstMsg.messageType,
+          _extractGroupFileUrl(firstMsg.fileMessageData),
+        );
+      }
+
       return Column(
         children: [
           if (showDateSeparator)
             _buildDateSeparator(firstMsg.timeSent),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: row.isMyMessage
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      groupWidget,
-                      _buildProfileAvatar(myPic, true),
-                    ],
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _buildProfileAvatar(senderPic, false),
-                      groupWidget,
-                    ],
-                  ),
+          SmoothSwipeToReply(
+            onLeftSwipe: row.isMyMessage ? handleReply : null,
+            onRightSwipe: row.isMyMessage ? null : handleReply,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: row.isMyMessage
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        groupWidget,
+                        _buildProfileAvatar(myPic, true),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _buildProfileAvatar(senderPic, false),
+                        groupWidget,
+                      ],
+                    ),
+            ),
           ),
         ],
       );

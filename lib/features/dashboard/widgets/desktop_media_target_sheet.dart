@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -54,10 +55,9 @@ class DesktopMediaTargetSheet extends ConsumerStatefulWidget {
     )? onUploadToGroupOverride,
     Future<void> Function()? onPostStatusOverride,
   }) {
-    return showModalBottomSheet<void>(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      maxDialogWidth: 580,
       builder: (_) => DesktopMediaTargetSheet(
         imageFiles: imageFiles,
         videoFiles: videoFiles,

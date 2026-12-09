@@ -8,6 +8,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
@@ -30,11 +31,14 @@ class RecentGalleryPhotosSection extends ConsumerStatefulWidget {
   @visibleForTesting
   final List<GroupGalleryImage>? overrideImages;
 
+  final bool useGridLayout;
+
   const RecentGalleryPhotosSection({
     super.key,
     required this.currentUserId,
     this.overrideGroups,
     this.overrideImages,
+    this.useGridLayout = false,
   });
 
   @override
@@ -371,6 +375,31 @@ class RecentGalleryPhotosSectionState
                 ),
               ),
               const SizedBox(width: 6),
+              if (widget.useGridLayout && _photos.isNotEmpty) ...[
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => RecentGalleryPhotosScreen(
+                          initialImages: _photos,
+                          groups: groups,
+                        ),
+                      ),
+                    ),
+                    child: const Text(
+                      'See all',
+                      style: TextStyle(
+                        color: Color(0xFF00E5FF),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               IconButton(
                 tooltip: 'Refresh recent photos',
                 onPressed: _isLoading
@@ -546,12 +575,189 @@ class RecentGalleryPhotosSectionState
     );
   }
 
+  Widget _buildPhotoCard(
+    BuildContext context, {
+    required int index,
+    required List<GroupModel> groups,
+    required Map<String, GroupModel> groupsById,
+    required QueendomCustomizationState? customization,
+    double? width,
+  }) {
+    final photo = _photos[index];
+    final group = groupsById[photo.groupId];
+    final accent = resolveGroupAccentColor(group, customization);
+    final thumbUrl = getOptimizedRoleplayImageUrl(
+      photo.imageUrl,
+      width: 340,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => _openPhotoViewer(index, groups),
+        onLongPress: group != null
+            ? () {
+                HapticFeedback.mediumImpact();
+                _openOriginGroupGallery(group, customization);
+              }
+            : null,
+        child: Container(
+          width: width,
+          decoration: BoxDecoration(
+            color: mobileChatBoxColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.35),
+              width: 1.1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.32),
+                blurRadius: 6,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Hero(
+                  tag: 'recent_gallery_${photo.imageId}',
+                  child: CachedNetworkImage(
+                    imageUrl: thumbUrl,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 320,
+                    placeholder: (_, _) => Container(
+                      color: const Color(0xFF1F1F2E),
+                      child: Center(
+                        child: Icon(
+                          Icons.image_outlined,
+                          color: Colors.grey[700],
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                    errorWidget: (_, _, _) => Container(
+                      color: const Color(0xFF1F1F2E),
+                      child: const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white38,
+                      ),
+                    ),
+                  ),
+                ),
+
+                Positioned(
+                  top: 6,
+                  left: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      formatRecentGalleryTimeAgo(photo.uploadedAt),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+
+                if (group != null && group.groupPic.trim().isNotEmpty)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _openOriginGroupGallery(
+                        group,
+                        customization,
+                      ),
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: accent,
+                            width: 1.2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black54,
+                              blurRadius: 4,
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: CachedNetworkImage(
+                            imageUrl: group.groupPic,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 96,
+                            memCacheHeight: 96,
+                            errorWidget: (_, _, _) => Container(
+                              color: accent.withValues(alpha: 0.3),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPhotosStrip(
     BuildContext context,
     List<GroupModel> groups,
     Map<String, GroupModel> groupsById,
     QueendomCustomizationState? customization,
   ) {
+    if (widget.useGridLayout) {
+      final visible = _photos.take(8).toList();
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final cols = DesktopLayout.gridColumnsForWidth(
+            constraints.maxWidth,
+            targetTileWidth: 145,
+            minCount: 3,
+            maxCount: 4,
+          );
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: visible.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 0.78,
+            ),
+            itemBuilder: (context, index) => _buildPhotoCard(
+              context,
+              index: index,
+              groups: groups,
+              groupsById: groupsById,
+              customization: customization,
+            ),
+          );
+        },
+      );
+    }
+
     return SizedBox(
       height: 148,
       child: ListView.separated(
@@ -559,142 +765,14 @@ class RecentGalleryPhotosSectionState
         physics: const BouncingScrollPhysics(),
         itemCount: _photos.length,
         separatorBuilder: (_, _) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final photo = _photos[index];
-          final group = groupsById[photo.groupId];
-          final accent = resolveGroupAccentColor(group, customization);
-          final thumbUrl = getOptimizedRoleplayImageUrl(
-            photo.imageUrl,
-            width: 340,
-          );
-
-          return GestureDetector(
-            onTap: () => _openPhotoViewer(index, groups),
-            onLongPress: group != null
-                ? () {
-                    HapticFeedback.mediumImpact();
-                    _openOriginGroupGallery(group, customization);
-                  }
-                : null,
-            child: Container(
-              width: 110,
-              decoration: BoxDecoration(
-                color: mobileChatBoxColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: accent.withValues(alpha: 0.35),
-                  width: 1.1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.32),
-                    blurRadius: 6,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Hero(
-                      tag: 'recent_gallery_${photo.imageId}',
-                      child: CachedNetworkImage(
-                        imageUrl: thumbUrl,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 320,
-                        placeholder: (_, _) => Container(
-                          color: const Color(0xFF1F1F2E),
-                          child: Center(
-                            child: Icon(
-                              Icons.image_outlined,
-                              color: Colors.grey[700],
-                              size: 22,
-                            ),
-                          ),
-                        ),
-                        errorWidget: (_, _, _) => Container(
-                          color: const Color(0xFF1F1F2E),
-                          child: const Icon(
-                            Icons.broken_image_outlined,
-                            color: Colors.white38,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Relative time pill (top-left)
-                    Positioned(
-                      top: 6,
-                      left: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.68),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          formatRecentGalleryTimeAgo(photo.uploadedAt),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Optional small circular group badge bottom-right (no name text)
-                    if (group != null && group.groupPic.trim().isNotEmpty)
-                      Positioned(
-                        bottom: 6,
-                        right: 6,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openOriginGroupGallery(
-                            group,
-                            customization,
-                          ),
-                          child: Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: accent,
-                                width: 1.2,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black54,
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                            child: ClipOval(
-                              child: CachedNetworkImage(
-                                imageUrl: group.groupPic,
-                                fit: BoxFit.cover,
-                                memCacheWidth: 96,
-                                memCacheHeight: 96,
-                                errorWidget: (_, _, _) => Container(
-                                  color: accent.withValues(alpha: 0.3),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+        itemBuilder: (context, index) => _buildPhotoCard(
+          context,
+          index: index,
+          groups: groups,
+          groupsById: groupsById,
+          customization: customization,
+          width: 110,
+        ),
       ),
     );
   }

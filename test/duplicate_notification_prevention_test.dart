@@ -1,0 +1,242 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/utils/notification_media_helper.dart';
+import 'package:worship_chat/features/assistant/services/ai_notification_helper.dart';
+import 'package:worship_chat/models/group_chat_message_model.dart';
+import 'package:worship_chat/models/group_gallery_image.dart';
+import 'package:worship_chat/models/one_to_one_message_model.dart';
+import 'package:worship_chat/models/user_model.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tempDir;
+  final List<MethodCall> notificationCalls = [];
+
+  void configurePlatform(TargetPlatform platform) {
+    AppCapabilities.debugOverride = AppCapabilities(
+      platform: platform,
+      isTablet: false,
+    );
+    debugDefaultTargetPlatformOverride = platform;
+    if (platform == TargetPlatform.iOS) {
+      FlutterLocalNotificationsPlatform.instance = IOSFlutterLocalNotificationsPlugin();
+    } else {
+      FlutterLocalNotificationsPlatform.instance =
+          AndroidFlutterLocalNotificationsPlugin();
+    }
+  }
+
+  setUp(() async {
+    tempDir = Directory.systemTemp.createTempSync('dup_notif_test_');
+    Hive.init(tempDir.path);
+    if (!Hive.isAdapterRegistered(0)) Hive.registerAdapter(UserModelAdapter());
+    if (!Hive.isAdapterRegistered(1)) {
+      Hive.registerAdapter(OneToOneMessageModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(2)) {
+      Hive.registerAdapter(GroupChatMessageModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(10)) {
+      Hive.registerAdapter(GroupGalleryImageAdapter());
+    }
+
+    NotificationMediaHelper.debugCacheDirOverride = tempDir;
+    AiNotificationHelper.resetForTests();
+    FirebaseNotificationService.resetForTests();
+    configurePlatform(TargetPlatform.android);
+
+    SharedPreferences.setMockInitialValues({
+      'cached_current_user_id': 'user_me_123',
+      'cached_current_user_name': 'Tester',
+    });
+    notificationCalls.clear();
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dexterous.com/flutter/local_notifications'),
+          (MethodCall call) async {
+            notificationCalls.add(call);
+            return true;
+          },
+        );
+  });
+
+  tearDown(() async {
+    await Hive.close();
+    NotificationMediaHelper.debugCacheDirOverride = null;
+    AiNotificationHelper.resetForTests();
+    FirebaseNotificationService.resetForTests();
+    AppCapabilities.resetForTests();
+    debugDefaultTargetPlatformOverride = null;
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dexterous.com/flutter/local_notifications'),
+          null,
+        );
+
+    if (tempDir.existsSync()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  group('Duplicate notification prevention', () {
+    test('empty data messageId falls back cleanly to FCM messageId and deduplicates', () async {
+      const msg = RemoteMessage(
+        messageId: 'fcm-empty-fallback-1',
+        data: {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'name': 'Alice',
+          'messageId': '',
+          'text': 'Hello!',
+        },
+      );
+
+      await Future.wait([
+        FirebaseNotificationService.showNotificationFromRemoteMessage(msg),
+        FirebaseNotificationService.showNotificationFromRemoteMessage(msg),
+      ]);
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        msg,
+        isForeground: true,
+      );
+
+      final showCalls = notificationCalls.where((c) => c.method == 'show').toList();
+      expect(showCalls, hasLength(1));
+    });
+
+    test('suppresses self-sent notification echoes', () async {
+      const selfEcho = RemoteMessage(
+        messageId: 'fcm-self-1',
+        data: {
+          'type': 'group',
+          'groupId': 'grp_1',
+          'groupName': 'Royal Court',
+          'senderUid': 'user_me_123',
+          'name': 'Tester',
+          'messageId': 'msg-self-1',
+          'text': 'My own message echoed back',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(selfEcho);
+
+      final showCalls = notificationCalls.where((c) => c.method == 'show').toList();
+      expect(showCalls, isEmpty);
+    });
+
+    test('deduplicates repeated story notifications by statusId', () async {
+      const storyMsg = RemoteMessage(
+        data: {
+          'type': 'story',
+          'uid': 'alice_uid',
+          'senderUid': 'alice_uid',
+          'statusId': 'story_999',
+          'name': 'Alice',
+          'title': 'Alice added a new story',
+          'body': 'View new story photo from Alice',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(storyMsg);
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(storyMsg);
+
+      final showCalls = notificationCalls.where((c) => c.method == 'show').toList();
+      expect(showCalls, hasLength(1));
+    });
+
+    test('suppresses delivery already recorded on disk by another isolate', () async {
+      SharedPreferences.setMockInitialValues({
+        'cached_current_user_id': 'user_me_123',
+        'fcm_processed_delivery_keys_v1': jsonEncode({
+          'id|alice_uid|msg-cross-isolate-1':
+              DateTime.now().millisecondsSinceEpoch - 500,
+        }),
+      });
+
+      const msg = RemoteMessage(
+        messageId: 'fcm-second-delivery',
+        data: {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'name': 'Alice',
+          'messageId': 'msg-cross-isolate-1',
+          'text': 'Should not appear twice',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        msg,
+        isForeground: true,
+      );
+
+      final showCalls = notificationCalls.where((c) => c.method == 'show').toList();
+      expect(showCalls, isEmpty);
+    });
+
+    test('iOS skips background local banner when APNs already presented alert, but shows foreground banner', () async {
+      configurePlatform(TargetPlatform.iOS);
+
+      final bgMsg = RemoteMessage(
+        messageId: 'ios-bg-1',
+        notification: const RemoteNotification(
+          title: 'Alice',
+          body: 'Background message',
+        ),
+        data: const {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'receiverId': 'user_me_123',
+          'name': 'Alice',
+          'messageId': 'msg-ios-bg-1',
+          'messageType': 'text',
+          'text': 'Background message',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(bgMsg);
+      expect(notificationCalls.where((c) => c.method == 'show'), isEmpty);
+
+      // Hive message must still have been ingested in background!
+      final box = Hive.box('messages');
+      final cached = box.get('user_me_123_alice_uid') as List?;
+      expect(cached, isNotNull);
+      expect(cached!.length, 1);
+
+      const fgMsg = RemoteMessage(
+        messageId: 'ios-fg-2',
+        notification: RemoteNotification(
+          title: 'Alice',
+          body: 'Foreground message',
+        ),
+        data: {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'receiverId': 'user_me_123',
+          'name': 'Alice',
+          'messageId': 'msg-ios-fg-2',
+          'messageType': 'text',
+          'text': 'Foreground message',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        fgMsg,
+        isForeground: true,
+      );
+      expect(notificationCalls.where((c) => c.method == 'show'), hasLength(1));
+    });
+  });
+}

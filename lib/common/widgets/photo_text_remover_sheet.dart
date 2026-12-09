@@ -9,6 +9,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
@@ -109,10 +110,9 @@ class PhotoTextRemoverSheet {
 
       latestCleaned = edited;
 
-      final result = await showModalBottomSheet<_PostEditResult>(
+      final result = await showAdaptiveModalDialogOrSheet<_PostEditResult>(
         context: context,
-        backgroundColor: Colors.transparent,
-        isScrollControlled: true,
+        maxDialogWidth: 560,
         builder: (_) => _CleanedPhotoResultSheet(
           cleanedFile: edited,
           origin: origin,

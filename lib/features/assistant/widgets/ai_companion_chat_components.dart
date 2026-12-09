@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
@@ -889,26 +890,49 @@ class AiCompanionChatInputBar extends StatelessWidget {
               const SizedBox(width: 2),
             ],
             Expanded(
-              child: TextField(
-                controller: controller,
-                maxLines: 4,
-                minLines: 1,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: hintText,
-                  hintStyle: const TextStyle(
-                    color: Colors.white38,
-                    fontSize: 14,
-                  ),
-                  isDense: true,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 10,
+              child: Focus(
+                onKeyEvent: (node, event) {
+                  if (!AppCapabilities.current.isDesktop ||
+                      event is! KeyDownEvent) {
+                    return KeyEventResult.ignored;
+                  }
+                  final isEnter =
+                      event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.numpadEnter;
+                  if (!isEnter) return KeyEventResult.ignored;
+                  final keyboard = HardwareKeyboard.instance;
+                  if (keyboard.isShiftPressed ||
+                      keyboard.isControlPressed ||
+                      keyboard.isMetaPressed ||
+                      keyboard.isAltPressed) {
+                    return KeyEventResult.ignored;
+                  }
+                  if (!isSending) {
+                    onSend();
+                  }
+                  return KeyEventResult.handled;
+                },
+                child: TextField(
+                  controller: controller,
+                  maxLines: 4,
+                  minLines: 1,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => onSend(),
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: hintText,
+                    hintStyle: const TextStyle(
+                      color: Colors.white38,
+                      fontSize: 14,
+                    ),
+                    isDense: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 10,
+                    ),
                   ),
                 ),
               ),

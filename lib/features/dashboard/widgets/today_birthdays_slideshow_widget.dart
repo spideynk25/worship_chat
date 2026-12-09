@@ -67,6 +67,7 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
         lowerText.contains('demi') ||
         lowerText.contains('elixiria') ||
         lowerText.contains('enchantress') ||
+        lowerText.contains('mystique') ||
         lowerText.contains('elfwitch') ||
         lowerText.contains('eternal') ||
         lowerText.contains('aura') ||
@@ -206,6 +207,7 @@ class TodayBirthdaysSlideshowWidget extends ConsumerStatefulWidget {
         cleaned.contains('goddess') ||
         cleaned.contains('angel') ||
         cleaned.contains('enchantress') ||
+        cleaned.contains('mystique') ||
         cleaned.contains('elfwitch') ||
         cleaned.contains('wife') ||
         cleaned.contains('toy') ||
@@ -1736,6 +1738,8 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
         lowerTitle.contains('dark angel');
     final isEnchantress = lowerName.contains('enchantress') ||
         lowerTitle.contains('enchantress');
+    final isMystique = lowerName.contains('mystique') ||
+        lowerTitle.contains('mystique');
     final isElfwitch = lowerName.contains('elfwitch') ||
         lowerTitle.contains('elfwitch');
     final isGoddess = lowerName.contains('goddess') || lowerTitle.contains('goddess');
@@ -1748,6 +1752,8 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
       celebrationCategory = 'DARK ANGEL BIRTHDAY CELEBRATION';
     } else if (isEnchantress) {
       celebrationCategory = 'ENCHANTRESS BIRTHDAY CELEBRATION';
+    } else if (isMystique) {
+      celebrationCategory = 'MYSTIQUE BIRTHDAY CELEBRATION';
     } else if (isElfwitch) {
       celebrationCategory = 'ELFWITCH BIRTHDAY CELEBRATION';
     } else if (isGoddess) {
@@ -1766,13 +1772,15 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                     ? 'assets/emojis/dark_angel.png'
                     : isEnchantress
                         ? 'assets/emojis/enchantress.png'
-                        : isElfwitch
-                            ? 'assets/emojis/elfwitch.png'
-                            : isGoddess
-                                ? 'assets/emojis/goddess.png'
-                                : isPrincess
-                                    ? 'assets/emojis/first_born_princess.png'
-                                    : null);
+                        : isMystique
+                            ? 'assets/emojis/mystique.png'
+                            : isElfwitch
+                                ? 'assets/emojis/elfwitch.png'
+                                : isGoddess
+                                    ? 'assets/emojis/goddess.png'
+                                    : isPrincess
+                                        ? 'assets/emojis/first_born_princess.png'
+                                        : null);
 
     return GestureDetector(
       onLongPress: _navigateToGroup,

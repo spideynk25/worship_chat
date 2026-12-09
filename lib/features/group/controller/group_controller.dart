@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
+import 'package:worship_chat/common/utils/share_intent_service.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/repository/group_repository.dart';
 import 'package:worship_chat/models/chat_contact.dart';
@@ -190,6 +192,7 @@ class GroupController {
     MessageReply? messageReplyOverride,
     bool clearReply = false,
   }) async {
+    MediaSendTracker.clear();
     try {
       final messageReply = clearReply
           ? null
@@ -226,7 +229,11 @@ class GroupController {
       }
 
       if (userDataAsync == null) {
+        MediaSendTracker.recordFailure('Unable to verify user profile');
         log("User data is null in group_controller");
+        if (context.mounted) {
+          AppSnackBar.error(context, 'Unable to send message');
+        }
         return;
       }
 
@@ -248,6 +255,7 @@ class GroupController {
       // ✅ Use .notifier.state instead of deprecated .state provider
       ref.read(messageReplyProvider.notifier).set(null);
     } catch (e) {
+      MediaSendTracker.recordFailure(e);
       log("error in send text message group_controller: $e");
     }
   }

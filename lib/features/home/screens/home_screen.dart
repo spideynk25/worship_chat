@@ -16,6 +16,7 @@ import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -29,11 +30,15 @@ import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/widgets/all_user_screen.dart';
 import 'package:worship_chat/features/dashboard/screens/dashboard_page.dart';
+import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
+import 'package:worship_chat/features/dashboard/widgets/todo_page.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/create_group_screen.dart';
+import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/queen_pooja_queendom_screen.dart';
 import 'package:worship_chat/features/group/screens/queen_rashmika_queendom_screen.dart';
+import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.dart';
 import 'package:worship_chat/features/home/screens/photo_count_screen.dart';
 import 'package:worship_chat/features/home/screens/profile_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
@@ -72,6 +77,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _initialShareProcessed = false;
   bool _isShareScreenOpen = false;
   bool _isCommandPaletteOpen = false;
+  bool _isSidebarCollapsed = false;
   AuthController? _authController;
   bool _isActiveInTree = true;
 
@@ -193,12 +199,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       try {
         final initial = await handler.getInitialSharedMedia();
         if (initial != null && mounted) {
-          final payload = extractSharedPayload(initial);
-          if (payload.isNotEmpty) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _openShareUpload(payload);
-            });
-          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_handleIncomingSharedMedia(initial));
+            }
+          });
         }
       } catch (_) {
         // No initial share intent — safe to ignore
@@ -208,11 +213,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // ── Handle share while app is already open ────────────────────────
     await _shareSubscription?.cancel();
     _shareSubscription = handler.sharedMediaStream.listen((SharedMedia media) {
-      final payload = extractSharedPayload(media);
-      if (payload.isNotEmpty && mounted) {
-        _openShareUpload(payload);
-      }
+      unawaited(_handleIncomingSharedMedia(media));
     });
+  }
+
+  Future<void> _handleIncomingSharedMedia(SharedMedia media) async {
+    final rawPayload = extractSharedPayload(media);
+    if (rawPayload.isEmpty || !mounted) return;
+
+    final sanitized = await sanitizeSharedPayloadForLaunch(rawPayload);
+    if (!mounted) return;
+
+    if (sanitized.payload.isEmpty) {
+      if (rawPayload.files.isNotEmpty) {
+        try {
+          await ShareHandlerPlatform.instance.resetInitialSharedMedia();
+        } catch (_) {}
+        if (!mounted) return;
+        AppSnackBar.error(
+          context,
+          'Could not access the shared image or file.',
+        );
+      }
+      return;
+    }
+
+    _openShareUpload(sanitized.payload);
   }
 
   void _openShareUpload(SharedPayload payload) {
@@ -488,6 +514,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       selectedIndex: _selectedIndex,
                       onItemTapped: _onItemTapped,
                       isWide: true,
+                      isExpandedDesktopSidebar:
+                          AppCapabilities.current.isDesktop &&
+                          MediaQuery.sizeOf(context).width >=
+                              DesktopLayout.fullSidebarBreakpoint &&
+                          !_isSidebarCollapsed,
+                      canToggleDesktopSidebar:
+                          AppCapabilities.current.isDesktop &&
+                          MediaQuery.sizeOf(context).width >=
+                              DesktopLayout.fullSidebarBreakpoint,
+                      onToggleSidebarCollapsed: () => setState(
+                        () => _isSidebarCollapsed = !_isSidebarCollapsed,
+                      ),
+                      onOpenCommandPalette: _openCommandPalette,
                     ),
                     VerticalDivider(
                       width: 1,
@@ -740,10 +779,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       centerTitle: false,
       titleSpacing: 16,
       toolbarHeight: headerHeight,
-      backgroundColor: appBarColor,
+      backgroundColor: AppCapabilities.current.isDesktop &&
+              MediaQuery.sizeOf(context).width >= DesktopLayout.compactRailBreakpoint
+          ? const Color(0xFF13111E)
+          : appBarColor,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
+      bottom: AppCapabilities.current.isDesktop &&
+              MediaQuery.sizeOf(context).width >= DesktopLayout.compactRailBreakpoint
+          ? PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(
+                height: 1,
+                thickness: 1,
+                color: Colors.white.withValues(alpha: 0.07),
+              ),
+            )
+          : null,
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1250,11 +1303,19 @@ class _HomeScreenNavHost extends ConsumerStatefulWidget {
   final int selectedIndex;
   final ValueChanged<int> onItemTapped;
   final bool isWide;
+  final bool isExpandedDesktopSidebar;
+  final bool canToggleDesktopSidebar;
+  final VoidCallback? onToggleSidebarCollapsed;
+  final VoidCallback? onOpenCommandPalette;
 
   const _HomeScreenNavHost({
     required this.selectedIndex,
     required this.onItemTapped,
     required this.isWide,
+    this.isExpandedDesktopSidebar = false,
+    this.canToggleDesktopSidebar = false,
+    this.onToggleSidebarCollapsed,
+    this.onOpenCommandPalette,
   });
 
   @override
@@ -1353,11 +1414,21 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
       ];
 
       return widget.isWide
-          ? _HomeScreenSideNavRail(
-              selectedIndex: widget.selectedIndex,
-              onItemTapped: widget.onItemTapped,
-              navItems: navItems,
-            )
+          ? (widget.isExpandedDesktopSidebar
+              ? _HomeScreenDesktopSidebar(
+                  selectedIndex: widget.selectedIndex,
+                  onItemTapped: widget.onItemTapped,
+                  navItems: navItems,
+                  onCollapse: widget.onToggleSidebarCollapsed,
+                  onOpenCommandPalette: widget.onOpenCommandPalette,
+                )
+              : _HomeScreenSideNavRail(
+                  selectedIndex: widget.selectedIndex,
+                  onItemTapped: widget.onItemTapped,
+                  navItems: navItems,
+                  canExpand: widget.canToggleDesktopSidebar,
+                  onExpand: widget.onToggleSidebarCollapsed,
+                ))
           : _buildModernBottomNavBar(navItems: navItems);
     }
 
@@ -1433,11 +1504,21 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
                 ];
 
                 return widget.isWide
-                    ? _HomeScreenSideNavRail(
-                        selectedIndex: widget.selectedIndex,
-                        onItemTapped: widget.onItemTapped,
-                        navItems: navItems,
-                      )
+                    ? (widget.isExpandedDesktopSidebar
+                        ? _HomeScreenDesktopSidebar(
+                            selectedIndex: widget.selectedIndex,
+                            onItemTapped: widget.onItemTapped,
+                            navItems: navItems,
+                            onCollapse: widget.onToggleSidebarCollapsed,
+                            onOpenCommandPalette: widget.onOpenCommandPalette,
+                          )
+                        : _HomeScreenSideNavRail(
+                            selectedIndex: widget.selectedIndex,
+                            onItemTapped: widget.onItemTapped,
+                            navItems: navItems,
+                            canExpand: widget.canToggleDesktopSidebar,
+                            onExpand: widget.onToggleSidebarCollapsed,
+                          ))
                     : _buildModernBottomNavBar(navItems: navItems);
               },
             );
@@ -1656,11 +1737,15 @@ class _HomeScreenSideNavRail extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onItemTapped;
   final List<_NavBarItemConfig> navItems;
+  final bool canExpand;
+  final VoidCallback? onExpand;
 
   const _HomeScreenSideNavRail({
     required this.selectedIndex,
     required this.onItemTapped,
     required this.navItems,
+    this.canExpand = false,
+    this.onExpand,
   });
 
   @override
@@ -1687,7 +1772,23 @@ class _HomeScreenSideNavRail extends StatelessWidget {
         right: false,
         child: Column(
           children: [
-            const SizedBox(height: 12),
+            if (canExpand && onExpand != null) ...[
+              const SizedBox(height: 8),
+              Tooltip(
+                message: 'Expand sidebar',
+                child: IconButton(
+                  onPressed: onExpand,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.keyboard_double_arrow_right_rounded,
+                    size: 18,
+                    color: Colors.white.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+            ] else
+              const SizedBox(height: 12),
             Expanded(
               child: ListView.separated(
                 itemCount: navItems.length,
@@ -1697,67 +1798,70 @@ class _HomeScreenSideNavRail extends StatelessWidget {
                   final item = navItems[index];
                   final isSelected = selectedIndex == index;
 
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onItemTapped(index);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeInOutCubic,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      decoration: isSelected
-                          ? BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  tabColor.withValues(alpha: 0.22),
-                                  accentOrange.withValues(alpha: 0.12),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: tabColor.withValues(alpha: 0.45),
-                                width: 1,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: tabColor.withValues(alpha: 0.18),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
+                  return MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onItemTapped(index);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeInOutCubic,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 4,
+                        ),
+                        decoration: isSelected
+                            ? BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    tabColor.withValues(alpha: 0.22),
+                                    accentOrange.withValues(alpha: 0.12),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
                                 ),
-                              ],
-                            )
-                          : BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
-                              color: Colors.transparent,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: tabColor.withValues(alpha: 0.45),
+                                  width: 1,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: tabColor.withValues(alpha: 0.18),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              )
+                            : BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                color: Colors.transparent,
+                              ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildRailNavIcon(item: item, isSelected: isSelected),
+                            const SizedBox(height: 5),
+                            Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isSelected
+                                    ? tabColor
+                                    : Colors.white.withValues(alpha: 0.6),
+                                fontSize: 11,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                letterSpacing: 0.2,
+                              ),
                             ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildRailNavIcon(item: item, isSelected: isSelected),
-                          const SizedBox(height: 5),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: isSelected
-                                  ? tabColor
-                                  : Colors.white.withValues(alpha: 0.6),
-                              fontSize: 11,
-                              fontWeight: isSelected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -1825,6 +1929,476 @@ class _HomeScreenSideNavRail extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Expanded Desktop Navigation Sidebar (macOS / Windows >= 1040px)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _HomeScreenDesktopSidebar extends ConsumerWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onItemTapped;
+  final List<_NavBarItemConfig> navItems;
+  final VoidCallback? onCollapse;
+  final VoidCallback? onOpenCommandPalette;
+
+  const _HomeScreenDesktopSidebar({
+    required this.selectedIndex,
+    required this.onItemTapped,
+    required this.navItems,
+    this.onCollapse,
+    this.onOpenCommandPalette,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isApple = isAppleDesktopPlatform();
+    final modKey = isApple ? '⌘' : 'Ctrl+';
+    final aiSettings = ref.watch(aiAssistantSettingsProvider);
+    final aiProfile = aiCharacterById(aiSettings.character);
+
+    return Container(
+      key: const ValueKey('desktop_expanded_sidebar'),
+      width: 244,
+      decoration: BoxDecoration(
+        color: const Color(0xFF12101B),
+        border: Border(
+          right: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 1.0,
+          ),
+        ),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Sidebar header: Quick Jump trigger & collapse button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: onOpenCommandPalette,
+                        borderRadius: BorderRadius.circular(11),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.09),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 15,
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  'Quick search',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.55),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Text(
+                                  '${modKey}K',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.65),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (onCollapse != null) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Collapse sidebar',
+                      child: IconButton(
+                        onPressed: onCollapse,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 30,
+                          minHeight: 30,
+                        ),
+                        icon: Icon(
+                          Icons.keyboard_double_arrow_left_rounded,
+                          size: 17,
+                          color: Colors.white.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
+                children: [
+                  _sidebarSectionLabel('SANCTUARY'),
+                  const SizedBox(height: 6),
+                  for (var index = 0; index < navItems.length; index++) ...[
+                    _DesktopSidebarNavRow(
+                      item: navItems[index],
+                      isSelected: selectedIndex == index,
+                      shortcutLabel: '$modKey${index + 1}',
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onItemTapped(index);
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  const SizedBox(height: 14),
+                  Divider(
+                    height: 1,
+                    color: Colors.white.withValues(alpha: 0.07),
+                  ),
+                  const SizedBox(height: 14),
+                  _sidebarSectionLabel('WORKSPACE'),
+                  const SizedBox(height: 6),
+                  if (aiSettings.enabled)
+                    _DesktopSidebarToolTile(
+                      leading: AiCompanionMiniAvatar(
+                        size: 24,
+                        character: aiProfile.id,
+                      ),
+                      title: aiProfile.name,
+                      accentColor: aiProfile.primaryColor,
+                      onTap: () => Navigator.pushNamed(
+                        context,
+                        AiAssistantScreen.routeName,
+                      ),
+                    ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.bookmark_rounded,
+                    title: 'Bookmarks',
+                    accentColor: const Color(0xFFFFD700),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const BookmarkScreen()),
+                    ),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.folder_open_rounded,
+                    title: 'Local Files & ZIP',
+                    accentColor: const Color(0xFF64B5F6),
+                    onTap: () => FolderGalleryScreen.showPickerOptions(context),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.shuffle_rounded,
+                    title: 'Multi-Shuffle',
+                    accentColor: const Color(0xFFBA68C8),
+                    onTap: () => MultiGalleryShuffleSheet.show(context),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.compare_rounded,
+                    title: 'Duplicate Finder',
+                    accentColor: const Color(0xFFFFB74D),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const DuplicateFinderScreen(),
+                      ),
+                    ),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.collections_rounded,
+                    title: 'Photo Counts',
+                    accentColor: const Color(0xFFFFD700),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PhotoCountScreen(),
+                      ),
+                    ),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.checklist_rounded,
+                    title: 'Tasks',
+                    accentColor: const Color(0xFF4DD0E1),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const TodoPage()),
+                    ),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.calendar_today_rounded,
+                    title: 'Calendar',
+                    accentColor: const Color(0xFFFF8A65),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const EventsCalendarPage(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Pinned Settings footer
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.07),
+                  ),
+                ),
+              ),
+              child: _DesktopSidebarToolTile(
+                icon: Icons.settings_rounded,
+                title: 'Settings',
+                accentColor: const Color(0xFF00D2D3),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    settings: const RouteSettings(
+                      name: SettingsScreen.routeName,
+                    ),
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebarSectionLabel(String title) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.42),
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSidebarNavRow extends StatefulWidget {
+  final _NavBarItemConfig item;
+  final bool isSelected;
+  final String shortcutLabel;
+  final VoidCallback onTap;
+
+  const _DesktopSidebarNavRow({
+    required this.item,
+    required this.isSelected,
+    required this.shortcutLabel,
+    required this.onTap,
+  });
+
+  @override
+  State<_DesktopSidebarNavRow> createState() => _DesktopSidebarNavRowState();
+}
+
+class _DesktopSidebarNavRowState extends State<_DesktopSidebarNavRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSelected = widget.isSelected;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: isSelected
+                ? LinearGradient(
+                    colors: [
+                      tabColor.withValues(alpha: 0.22),
+                      accentOrange.withValues(alpha: 0.12),
+                    ],
+                  )
+                : null,
+            color: isSelected
+                ? null
+                : (_hovered
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.transparent),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? tabColor.withValues(alpha: 0.42)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 30,
+                height: 30,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _HomeScreenSideNavRail._buildRailNavIcon(
+                      item: widget.item,
+                      isSelected: isSelected,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isSelected
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.78),
+                    fontSize: 13.5,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              Text(
+                widget.shortcutLabel,
+                style: TextStyle(
+                  color: isSelected
+                      ? tabColor.withValues(alpha: 0.9)
+                      : Colors.white.withValues(alpha: 0.28),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSidebarToolTile extends StatefulWidget {
+  final IconData? icon;
+  final Widget? leading;
+  final String title;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _DesktopSidebarToolTile({
+    this.icon,
+    this.leading,
+    required this.title,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  State<_DesktopSidebarToolTile> createState() =>
+      _DesktopSidebarToolTileState();
+}
+
+class _DesktopSidebarToolTileState extends State<_DesktopSidebarToolTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          margin: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              widget.leading ??
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: widget.accentColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Icon(
+                      widget.icon,
+                      size: 14,
+                      color: widget.accentColor,
+                    ),
+                  ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _hovered
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.78),
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
@@ -13,6 +16,85 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
+
+const int _galleryOptimizeThresholdBytes = 2500000;
+const int _galleryMaxUploadDimension = 2880;
+
+typedef GalleryMediaUploader = Future<String?> Function(
+  File file,
+  String type, {
+  void Function(int sent, int total)? onProgress,
+});
+
+bool _imageHasTransparentPixels(img.Image image) {
+  if (image.numChannels < 4) return false;
+  final stepX = (image.width / 64).ceil().clamp(1, image.width);
+  final stepY = (image.height / 64).ceil().clamp(1, image.height);
+  for (int y = 0; y < image.height; y += stepY) {
+    for (int x = 0; x < image.width; x += stepX) {
+      if (image.getPixel(x, y).a < 252) return true;
+    }
+  }
+  return false;
+}
+
+/// Optimizes oversized (> 2.5 MB) raster images in a background isolate before upload
+/// while preserving smaller files, GIF animations, and transparent assets untouched.
+Future<String?> _optimizeGalleryImageToTempPath(String sourcePath) async {
+  try {
+    final ext = p.extension(sourcePath).toLowerCase();
+    if (ext == '.gif') return null;
+
+    final file = File(sourcePath);
+    if (!await file.exists()) return null;
+    final rawLength = await file.length();
+    if (rawLength <= _galleryOptimizeThresholdBytes) return null;
+
+    final rawBytes = await file.readAsBytes();
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return null;
+
+    var processed = img.bakeOrientation(decoded);
+    final maxDim = math.max(processed.width, processed.height);
+    final wasResized = maxDim > _galleryMaxUploadDimension;
+    if (wasResized) {
+      final scale = _galleryMaxUploadDimension / maxDim;
+      processed = img.copyResize(
+        processed,
+        width: (processed.width * scale).round().clamp(1, _galleryMaxUploadDimension),
+        height: (processed.height * scale).round().clamp(1, _galleryMaxUploadDimension),
+        interpolation: img.Interpolation.average,
+      );
+    }
+
+    final hasAlpha = _imageHasTransparentPixels(processed);
+    if (hasAlpha && !wasResized) {
+      return null;
+    }
+
+    final List<int> encoded = hasAlpha
+        ? img.encodePng(processed)
+        : img.encodeJpg(processed, quality: 90);
+    if (encoded.isEmpty || encoded.length >= (rawBytes.length * 0.85)) {
+      return null;
+    }
+
+    final outExt = hasAlpha ? 'png' : 'jpg';
+    final tempDir = Directory(
+      p.join(Directory.systemTemp.path, 'worship_chat_upload_opt'),
+    );
+    if (!await tempDir.exists()) {
+      await tempDir.create(recursive: true);
+    }
+    final outFile = File(
+      p.join(tempDir.path, 'opt_${const Uuid().v4()}.$outExt'),
+    );
+    await outFile.writeAsBytes(encoded, flush: false);
+    return outFile.path;
+  } catch (_) {
+    return null;
+  }
+}
 
 final groupGalleryRepositoryProvider = Provider(
   (ref) => GroupGalleryRepository(
@@ -24,8 +106,15 @@ final groupGalleryRepositoryProvider = Provider(
 class GroupGalleryRepository {
   final FirebaseFirestore firestore;
   final FirebaseAuth auth;
+  final GalleryMediaUploader? imageUploader;
+  final GalleryMediaUploader? videoUploader;
 
-  GroupGalleryRepository({required this.firestore, required this.auth});
+  GroupGalleryRepository({
+    required this.firestore,
+    required this.auth,
+    this.imageUploader,
+    this.videoUploader,
+  });
 
   // ── Stream all gallery images for a group ─────────────────────────────────
   Stream<List<GroupGalleryImage>> getGalleryStream(String groupId) {
@@ -111,124 +200,16 @@ class GroupGalleryRepository {
     required String uploaderName,
     String? caption,
     void Function(int uploaded, int total)? onProgress,
-  }) async {
-    final currentUserId = auth.currentUser?.uid;
-    if (currentUserId == null) {
-      log('❌ uploadImages: no current user');
-      return 0;
-    }
-
-    if (imageFiles.isEmpty) return 0;
-
-    int? activeTaskId;
-    final totalUnits = imageFiles.length * 100;
-    return await BackgroundTaskService.instance.runWithBackgroundTask<int>(
-      title: 'Uploading to Gallery',
-      initialMessage: 'Uploading 1 of ${imageFiles.length} photos...',
-      successMessage: '${imageFiles.length} photo${imageFiles.length == 1 ? '' : 's'} added to gallery',
-      kind: AiLiveTaskKind.galleryUpload,
-      maxProgress: totalUnits,
-      previewFile: imageFiles.first,
-      currentItemLabel: 'Photo 1 of ${imageFiles.length}',
-      onTaskStarted: (id) => activeTaskId = id,
-      task: (updateProgress) async {
-        int successCount = 0;
-
-        for (int i = 0; i < imageFiles.length; i++) {
-          try {
-            final file = imageFiles[i];
-            final itemLabel = 'Photo ${i + 1} of ${imageFiles.length}';
-            if (activeTaskId != null) {
-              BackgroundTaskService.instance.updateLiveContext(
-                activeTaskId!,
-                previewFile: file,
-                currentItemLabel: itemLabel,
-              );
-            }
-            updateProgress(
-              'Uploading photo ${i + 1} of ${imageFiles.length}...',
-              progress: i * 100,
-              maxProgress: totalUnits,
-            );
-
-            var lastLiveUpdate = DateTime.fromMillisecondsSinceEpoch(0);
-            // Upload to Cloudinary (reuse existing util)
-            final imageUrl = await uploadImageToCloudinary(
-              file,
-              'gallery',
-              onProgress: (sent, totalBytes) {
-                if (activeTaskId == null || totalBytes <= 0) return;
-                final now = DateTime.now();
-                final fraction = (sent / totalBytes).clamp(0.0, 1.0);
-                if (now.difference(lastLiveUpdate).inMilliseconds < 120 &&
-                    sent < totalBytes) {
-                  return;
-                }
-                lastLiveUpdate = now;
-                final cumulative =
-                    ((i + fraction) * 100).round().clamp(0, totalUnits);
-                BackgroundTaskService.instance.updateLiveContext(
-                  activeTaskId!,
-                  progress: cumulative,
-                  maxProgress: totalUnits,
-                  bytesSent: sent,
-                  totalBytes: totalBytes,
-                  currentItemLabel: itemLabel,
-                );
-              },
-            );
-            if (imageUrl == null || imageUrl.isEmpty) {
-              log('⚠️ Cloudinary upload returned null for file $i');
-              continue;
-            }
-
-            final imageId = const Uuid().v1();
-            final galleryImage = GroupGalleryImage(
-              imageId: imageId,
-              groupId: groupId,
-              imageUrl: imageUrl,
-              uploadedBy: currentUserId,
-              uploadedByName: uploaderName,
-              uploadedAt: DateTime.now(),
-              caption: (caption != null && caption.trim().isNotEmpty)
-                  ? caption.trim()
-                  : null,
-            );
-
-            await firestore
-                .collection('groups')
-                .doc(groupId)
-                .collection('gallery')
-                .doc(imageId)
-                .set(galleryImage.toMap());
-
-            successCount++;
-            log('✅ Uploaded gallery image ${i + 1}/${imageFiles.length}');
-            onProgress?.call(successCount, imageFiles.length);
-            updateProgress(
-              'Uploaded $successCount of ${imageFiles.length} photos',
-              progress: successCount * 100,
-              maxProgress: totalUnits,
-            );
-          } catch (e) {
-            log('❌ Error uploading gallery image $i: $e');
-          }
-        }
-
-        // Update group doc with gallery count
-        try {
-          await firestore.collection('groups').doc(groupId).update({
-            'galleryCount': FieldValue.increment(successCount),
-            'lastGalleryUpdate': DateTime.now().millisecondsSinceEpoch,
-          });
-        } catch (e) {
-          log('⚠️ Could not update galleryCount on group doc: $e');
-        }
-
-        return successCount;
-      },
-    );
-  }
+  }) => _uploadMediaBatch(
+    groupId: groupId,
+    files: imageFiles,
+    isVideo: false,
+    uploaderName: uploaderName,
+    caption: caption,
+    maxConcurrent: 4,
+    uploader: imageUploader ?? uploadImageToCloudinary,
+    onProgress: onProgress,
+  );
 
   // ── Upload multiple videos ────────────────────────────────────────────────
   /// Returns the count of successfully uploaded videos.
@@ -238,119 +219,196 @@ class GroupGalleryRepository {
     required String uploaderName,
     String? caption,
     void Function(int uploaded, int total)? onProgress,
+  }) => _uploadMediaBatch(
+    groupId: groupId,
+    files: videoFiles,
+    isVideo: true,
+    uploaderName: uploaderName,
+    caption: caption,
+    maxConcurrent: 2,
+    uploader: videoUploader ?? uploadVideoToCloudinary,
+    onProgress: onProgress,
+  );
+
+  Future<int> _uploadMediaBatch({
+    required String groupId,
+    required List<File> files,
+    required bool isVideo,
+    required String uploaderName,
+    required int maxConcurrent,
+    required GalleryMediaUploader uploader,
+    String? caption,
+    void Function(int uploaded, int total)? onProgress,
   }) async {
     final currentUserId = auth.currentUser?.uid;
     if (currentUserId == null) {
-      log('❌ uploadVideos: no current user');
+      log('❌ ${isVideo ? 'uploadVideos' : 'uploadImages'}: no current user');
       return 0;
     }
 
-    if (videoFiles.isEmpty) return 0;
+    if (files.isEmpty) return 0;
 
-    int? activeVideoTaskId;
-    final totalVideoUnits = videoFiles.length * 100;
+    int? activeTaskId;
+    final totalUnits = files.length * 100;
+    final singular = isVideo ? 'video' : 'photo';
+    final plural = isVideo ? 'videos' : 'photos';
+    final itemTitlePrefix = isVideo ? 'Video' : 'Photo';
+
     return await BackgroundTaskService.instance.runWithBackgroundTask<int>(
       title: 'Uploading to Gallery',
-      initialMessage: 'Uploading 1 of ${videoFiles.length} videos...',
+      initialMessage: 'Uploading 1 of ${files.length} $plural...',
       successMessage:
-          '${videoFiles.length} video${videoFiles.length == 1 ? '' : 's'} added to gallery',
+          '${files.length} ${files.length == 1 ? singular : plural} added to gallery',
       kind: AiLiveTaskKind.galleryUpload,
-      maxProgress: totalVideoUnits,
-      currentItemLabel: 'Video 1 of ${videoFiles.length}',
-      onTaskStarted: (id) => activeVideoTaskId = id,
+      maxProgress: totalUnits,
+      previewFile: isVideo ? null : files.first,
+      currentItemLabel: '$itemTitlePrefix 1 of ${files.length}',
+      onTaskStarted: (id) => activeTaskId = id,
       task: (updateProgress) async {
         int successCount = 0;
+        int completedCount = 0;
+        int nextIndex = 0;
+        final fractions = List<double>.filled(files.length, 0.0);
+        final sentPerFile = List<int>.filled(files.length, 0);
+        final totalPerFile = List<int>.filled(files.length, 0);
+        var lastLiveUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+        final batchBaseTime = DateTime.now();
 
-        for (int i = 0; i < videoFiles.length; i++) {
-          try {
-            final file = videoFiles[i];
-            final itemLabel = 'Video ${i + 1} of ${videoFiles.length}';
-            if (activeVideoTaskId != null) {
-              BackgroundTaskService.instance.updateLiveContext(
-                activeVideoTaskId!,
-                currentItemLabel: itemLabel,
-              );
-            }
-            updateProgress(
-              'Uploading video ${i + 1} of ${videoFiles.length}...',
-              progress: i * 100,
-              maxProgress: totalVideoUnits,
-            );
+        void emitAggregateProgress({
+          File? previewFile,
+          bool force = false,
+        }) {
+          if (activeTaskId == null) return;
+          final now = DateTime.now();
+          if (!force && now.difference(lastLiveUpdate).inMilliseconds < 120) {
+            return;
+          }
+          lastLiveUpdate = now;
 
-            var lastLiveUpdate = DateTime.fromMillisecondsSinceEpoch(0);
-            // Upload video to Cloudinary
-            final videoUrl = await uploadVideoToCloudinary(
-              file,
-              'gallery',
-              onProgress: (sent, totalBytes) {
-                if (activeVideoTaskId == null || totalBytes <= 0) return;
-                final now = DateTime.now();
-                final fraction = (sent / totalBytes).clamp(0.0, 1.0);
-                if (now.difference(lastLiveUpdate).inMilliseconds < 120 &&
-                    sent < totalBytes) {
-                  return;
-                }
-                lastLiveUpdate = now;
-                final cumulative = ((i + fraction) * 100)
-                    .round()
-                    .clamp(0, totalVideoUnits);
-                BackgroundTaskService.instance.updateLiveContext(
-                  activeVideoTaskId!,
-                  progress: cumulative,
-                  maxProgress: totalVideoUnits,
-                  bytesSent: sent,
-                  totalBytes: totalBytes,
-                  currentItemLabel: itemLabel,
+          final totalFraction = fractions.fold<double>(0.0, (a, b) => a + b);
+          final cumulative = (totalFraction * 100).round().clamp(0, totalUnits);
+          final totalSent = sentPerFile.fold<int>(0, (a, b) => a + b);
+          final totalBytesKnown = totalPerFile.fold<int>(0, (a, b) => a + b);
+          final displayStep = (completedCount + 1).clamp(1, files.length);
+
+          BackgroundTaskService.instance.updateLiveContext(
+            activeTaskId!,
+            progress: cumulative,
+            maxProgress: totalUnits,
+            bytesSent: totalBytesKnown > 0 ? totalSent : null,
+            totalBytes: totalBytesKnown > 0 ? totalBytesKnown : null,
+            previewFile: previewFile,
+            currentItemLabel: '$itemTitlePrefix $displayStep of ${files.length}',
+          );
+        }
+
+        Future<void> runWorker() async {
+          while (true) {
+            final idx = nextIndex;
+            if (idx >= files.length) break;
+            nextIndex++;
+
+            final originalFile = files[idx];
+            File uploadFile = originalFile;
+            File? tempOptimizedFile;
+
+            try {
+              if (!isVideo) {
+                final optimizedPath = await compute(
+                  _optimizeGalleryImageToTempPath,
+                  originalFile.path,
                 );
-              },
-            );
-            if (videoUrl == null || videoUrl.isEmpty) {
-              log('⚠️ Cloudinary video upload returned null for file $i');
-              continue;
+                if (optimizedPath != null && optimizedPath.isNotEmpty) {
+                  tempOptimizedFile = File(optimizedPath);
+                  uploadFile = tempOptimizedFile;
+                }
+              }
+
+              final mediaUrl = await uploader(
+                uploadFile,
+                'gallery',
+                onProgress: (sent, totalBytes) {
+                  if (totalBytes <= 0) return;
+                  sentPerFile[idx] = sent;
+                  totalPerFile[idx] = totalBytes;
+                  fractions[idx] = (sent / totalBytes).clamp(0.0, 1.0);
+                  emitAggregateProgress(
+                    previewFile: isVideo ? null : originalFile,
+                    force: sent >= totalBytes,
+                  );
+                },
+              );
+
+              if (mediaUrl == null || mediaUrl.isEmpty) {
+                log('⚠️ Cloudinary $singular upload returned null for file $idx');
+                continue;
+              }
+
+              final imageId = const Uuid().v1();
+              final galleryMedia = GroupGalleryImage(
+                imageId: imageId,
+                groupId: groupId,
+                imageUrl: mediaUrl,
+                uploadedBy: currentUserId,
+                uploadedByName: uploaderName,
+                uploadedAt: batchBaseTime.add(
+                  Duration(milliseconds: files.length - idx),
+                ),
+                caption: (caption != null && caption.trim().isNotEmpty)
+                    ? caption.trim()
+                    : null,
+                mediaType: isVideo ? 'video' : 'image',
+              );
+
+              await firestore
+                  .collection('groups')
+                  .doc(groupId)
+                  .collection('gallery')
+                  .doc(imageId)
+                  .set(galleryMedia.toMap());
+
+              fractions[idx] = 1.0;
+              successCount++;
+              log('✅ Uploaded gallery $singular ${idx + 1}/${files.length}');
+              onProgress?.call(successCount, files.length);
+            } catch (e) {
+              log('❌ Error uploading gallery $singular $idx: $e');
+              fractions[idx] = 1.0;
+            } finally {
+              completedCount++;
+              final totalFraction =
+                  fractions.fold<double>(0.0, (a, b) => a + b);
+              updateProgress(
+                'Uploaded $successCount of ${files.length} $plural',
+                progress: (totalFraction * 100).round().clamp(0, totalUnits),
+                maxProgress: totalUnits,
+              );
+              if (tempOptimizedFile != null) {
+                try {
+                  if (await tempOptimizedFile.exists()) {
+                    await tempOptimizedFile.delete();
+                  }
+                } catch (_) {}
+              }
             }
-
-            final imageId = const Uuid().v1();
-            final galleryVideo = GroupGalleryImage(
-              imageId: imageId,
-              groupId: groupId,
-              imageUrl: videoUrl,
-              uploadedBy: currentUserId,
-              uploadedByName: uploaderName,
-              uploadedAt: DateTime.now(),
-              caption: (caption != null && caption.trim().isNotEmpty)
-                  ? caption.trim()
-                  : null,
-              mediaType: 'video',
-            );
-
-            await firestore
-                .collection('groups')
-                .doc(groupId)
-                .collection('gallery')
-                .doc(imageId)
-                .set(galleryVideo.toMap());
-
-            successCount++;
-            log('✅ Uploaded gallery video ${i + 1}/${videoFiles.length}');
-            onProgress?.call(successCount, videoFiles.length);
-            updateProgress(
-              'Uploaded $successCount of ${videoFiles.length} videos',
-              progress: successCount * 100,
-              maxProgress: totalVideoUnits,
-            );
-          } catch (e) {
-            log('❌ Error uploading gallery video $i: $e');
           }
         }
 
+        final workerCount = math.min(maxConcurrent, files.length);
+        await Future.wait(
+          List.generate(workerCount, (_) => runWorker()),
+        );
+
         // Update group doc with gallery count
-        try {
-          await firestore.collection('groups').doc(groupId).update({
-            'galleryCount': FieldValue.increment(successCount),
-            'lastGalleryUpdate': DateTime.now().millisecondsSinceEpoch,
-          });
-        } catch (e) {
-          log('⚠️ Could not update galleryCount on group doc: $e');
+        if (successCount > 0) {
+          try {
+            await firestore.collection('groups').doc(groupId).update({
+              'galleryCount': FieldValue.increment(successCount),
+              'lastGalleryUpdate': DateTime.now().millisecondsSinceEpoch,
+            });
+          } catch (e) {
+            log('⚠️ Could not update galleryCount on group doc: $e');
+          }
         }
 
         return successCount;

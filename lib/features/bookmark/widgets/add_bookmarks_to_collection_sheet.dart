@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
 import 'package:worship_chat/models/bookmark_model.dart';
@@ -23,10 +24,9 @@ class AddBookmarksToCollectionSheet extends ConsumerStatefulWidget {
     required BookmarkCollectionModel collection,
     required List<BookmarkModel> allBookmarks,
   }) {
-    return showModalBottomSheet(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      maxDialogWidth: 680,
       builder: (_) => AddBookmarksToCollectionSheet(
         collection: collection,
         allBookmarks: allBookmarks,

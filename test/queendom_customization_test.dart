@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:hive_ce/hive.dart';
@@ -35,11 +36,18 @@ void main() {
       expect(state.allFamilies.contains('Velisse'), isTrue);
       expect(state.familyOrder.length, 13);
 
-      // Default 13 categories + 'None'
+      // Default categories + 'None', with Mystique between Elfwitch and Enchantress
       expect(state.allPositions.contains('None'), isTrue);
       expect(state.allPositions.contains('Aura Elixiria'), isTrue);
       expect(state.allPositions.contains('Goddess'), isTrue);
-      expect(state.allCategories.length, 13);
+      expect(state.allCategories.length, 14);
+      final posList = state.allCategories.map((c) => c.position).toList();
+      final elfIdx = posList.indexOf('Elfwitch');
+      final encIdx = posList.indexOf('Enchantress');
+      final mysIdx = posList.indexOf('Mystique');
+      expect(elfIdx, greaterThanOrEqualTo(0));
+      expect(mysIdx, equals(elfIdx + 1));
+      expect(encIdx, equals(mysIdx + 1));
     });
 
     test('Adding, editing, deleting, and resetting families works and persists', () async {
@@ -200,7 +208,7 @@ void main() {
         container.read(queendomCustomizationProvider).allPositions.contains('Goddess'),
         isTrue,
       );
-      expect(container.read(queendomCustomizationProvider).allCategories.length, 13);
+      expect(container.read(queendomCustomizationProvider).allCategories.length, 14);
     });
 
     test('Template generator formats deity name and wishes for custom category', () async {
@@ -249,6 +257,38 @@ void main() {
       expect(state.getCategoryByPosition('Aura Elixiria')?.title, 'Aura Elixiria Goddesses');
       expect(state.getCategoryByPosition('Core Supreme Goddess')?.title, 'Custom Supreme Title');
       expect(state.getCategoryByPosition('Golden Blossom Goddess')?.title, 'Golden Blossom Goddesses');
+    });
+
+    test('Promotes pre-existing user Mystique category between Elfwitch and Enchantress', () async {
+      final legacyDefaults = QueendomCategory.defaultCategories
+          .where((c) => c.position != 'Mystique')
+          .map((c) => jsonEncode(c.toJson()))
+          .toList();
+      legacyDefaults.add(
+        '{"title":"Mystique","position":"Mystique","color":4293848814,"emoji":"🔮","hasOtherFamilies":false,"isCustom":true}',
+      );
+      SharedPreferences.setMockInitialValues({
+        QueendomCustomizationNotifier.allCategoriesPrefKey: legacyDefaults,
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(queendomCustomizationProvider);
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      final state = container.read(queendomCustomizationProvider);
+      final positions = state.allCategories.map((c) => c.position).toList();
+      expect(positions.where((p) => p == 'Mystique').length, 1);
+      final elfIdx = positions.indexOf('Elfwitch');
+      final mysIdx = positions.indexOf('Mystique');
+      final encIdx = positions.indexOf('Enchantress');
+      expect(mysIdx, elfIdx + 1);
+      expect(encIdx, mysIdx + 1);
+
+      final mystique = state.getCategoryByPosition('Mystique');
+      expect(mystique, isNotNull);
+      expect(mystique!.isCustom, isFalse);
+      expect(mystique.color.toARGB32(), 4293848814);
     });
   });
 
@@ -478,6 +518,51 @@ void main() {
         ),
       );
       expect(find.text('Celestial'), findsOneWidget);
+    });
+
+    testWidgets(
+        'User-added categories appear uniformly under Queendom Categories without Custom label',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: QueendomManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('QUEENDOM CATEGORIES (14)'), findsOneWidget);
+      expect(find.textContaining('CUSTOM CATEGORIES'), findsNothing);
+      expect(find.text('Custom'), findsNothing);
+      expect(find.text('Default'), findsNothing);
+
+      await tester.tap(find.text('Add New Category / Position'));
+      await tester.pumpAndSettle();
+
+      final textFields = find.byType(TextField);
+      await tester.enterText(textFields.at(0), 'Valkyrie');
+      await tester.enterText(textFields.at(1), 'Valkyries');
+      await tester.tap(find.text('Save Category'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('QUEENDOM CATEGORIES (15)'), findsOneWidget);
+      expect(find.textContaining('CUSTOM CATEGORIES'), findsNothing);
+      expect(find.text('Custom'), findsNothing);
+      expect(find.text('Default'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Valkyries'),
+        200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.text('Valkyries'), findsOneWidget);
     });
 
     test(

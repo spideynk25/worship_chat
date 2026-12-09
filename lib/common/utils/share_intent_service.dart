@@ -1,6 +1,23 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_handler/share_handler.dart';
+import 'package:worship_chat/common/utils/utils.dart';
+
+/// Tracks the latest chat/group send error without altering controller signatures.
+class MediaSendTracker {
+  MediaSendTracker._();
+
+  static String? _lastError;
+  static String? get lastError => _lastError;
+
+  static void clear() {
+    _lastError = null;
+  }
+
+  static void recordFailure(Object error) {
+    _lastError = error.toString();
+  }
+}
 
 enum SharedPayloadType {
   image,
@@ -75,7 +92,9 @@ class SharedFilesNotifier extends Notifier<List<File>> {
   void clear() {
     state = [];
     // Reset the native intent so it doesn't replay on next app restart
-    ShareHandler.instance.resetInitialSharedMedia();
+    try {
+      ShareHandler.instance.resetInitialSharedMedia();
+    } catch (_) {}
   }
 }
 
@@ -92,7 +111,9 @@ class SharedPayloadNotifier extends Notifier<SharedPayload?> {
 
   void clear() {
     state = null;
-    ShareHandler.instance.resetInitialSharedMedia();
+    try {
+      ShareHandler.instance.resetInitialSharedMedia();
+    } catch (_) {}
   }
 }
 
@@ -110,7 +131,7 @@ SharedPayload extractSharedPayload(SharedMedia media) {
     bool hasFile = false;
 
     for (final a in attachments) {
-      final path = a.path;
+      final path = normalizeExternalFilePath(a.path);
       if (path.isEmpty) continue;
       final file = File(path);
       files.add(file);
@@ -125,13 +146,7 @@ SharedPayload extractSharedPayload(SharedMedia media) {
           lower.endsWith('.3gp')) {
         hasVideo = true;
       } else if (a.type == SharedAttachmentType.image ||
-          lower.endsWith('.jpg') ||
-          lower.endsWith('.jpeg') ||
-          lower.endsWith('.png') ||
-          lower.endsWith('.webp') ||
-          lower.endsWith('.gif') ||
-          lower.endsWith('.heic') ||
-          lower.endsWith('.bmp')) {
+          isSupportedExternalImagePath(path)) {
         hasImage = true;
       } else {
         hasFile = true;
@@ -161,16 +176,46 @@ SharedPayload extractSharedPayload(SharedMedia media) {
 List<File> extractImageFiles(SharedMedia media) {
   if (media.attachments == null) return [];
   return media.attachments!
-      .where(
-        (a) =>
-            a != null &&
-            (a.type == SharedAttachmentType.image ||
-                a.path.toLowerCase().endsWith('.jpg') ||
-                a.path.toLowerCase().endsWith('.jpeg') ||
-                a.path.toLowerCase().endsWith('.png') ||
-                a.path.toLowerCase().endsWith('.webp') ||
-                a.path.toLowerCase().endsWith('.gif')),
-      )
-      .map((a) => File(a!.path))
+      .where((a) {
+        if (a == null) return false;
+        final path = normalizeExternalFilePath(a.path);
+        if (path.isEmpty) return false;
+        return a.type == SharedAttachmentType.image ||
+            isSupportedExternalImagePath(path);
+      })
+      .map((a) => File(normalizeExternalFilePath(a!.path)))
       .toList();
+}
+
+/// Validates and normalizes files in a real external share payload before opening UI.
+Future<({SharedPayload payload, int droppedCount})>
+    sanitizeSharedPayloadForLaunch(
+  SharedPayload payload, {
+  Directory? outputDir,
+}) async {
+  if (payload.files.isEmpty) {
+    return (payload: payload, droppedCount: 0);
+  }
+
+  final rawPaths = payload.files
+      .map((f) => normalizeExternalFilePath(f.path))
+      .where((path) => path.isNotEmpty)
+      .toList();
+
+  final validFiles = await normalizeExternalImageFiles(
+    rawPaths,
+    outputDir: outputDir,
+    requireExisting: true,
+    convertRasterToPng: payload.type == SharedPayloadType.image,
+  );
+  final droppedCount = (payload.files.length - validFiles.length).clamp(0, payload.files.length);
+
+  return (
+    payload: SharedPayload(
+      files: validFiles,
+      text: payload.text,
+      type: payload.type,
+    ),
+    droppedCount: droppedCount,
+  );
 }

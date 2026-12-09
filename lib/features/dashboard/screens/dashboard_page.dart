@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
@@ -49,11 +50,15 @@ class DashboardPage extends ConsumerStatefulWidget {
   @visibleForTesting
   final List<GroupGalleryImage>? overrideGalleryImages;
 
+  @visibleForTesting
+  final String? overrideCurrentUserId;
+
   const DashboardPage({
     super.key,
     this.overrideStatuses,
     this.overrideGalleryGroups,
     this.overrideGalleryImages,
+    this.overrideCurrentUserId,
   });
 
   @override
@@ -73,6 +78,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   DateTime? _lastShortcutPasteAt;
 
   String get currentUserId {
+    if (widget.overrideCurrentUserId != null) {
+      return widget.overrideCurrentUserId!;
+    }
     try {
       return FirebaseAuth.instance.currentUser?.uid ?? '';
     } catch (_) {
@@ -305,6 +313,119 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   Widget build(BuildContext context) {
     final showDashboardSocialAndGallery = !AppCapabilities.current.chatEnabled;
     final isDesktop = AppCapabilities.current.isDesktop;
+    final width = MediaQuery.sizeOf(context).width;
+    final useWideBento = width >= 940;
+
+    final Widget scrollChild;
+    if (useWideBento) {
+      scrollChild = DesktopConstrainedBody(
+        maxWidth: 1400,
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 36),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _BannerSection(
+              imageLoadFailed: _imageLoadFailed,
+              currentUserId: currentUserId,
+              isDesktopHero: true,
+              onDesktopPasteTap: isDesktop ? () => _handleDesktopPaste() : null,
+              onDesktopBrowseTap: isDesktop
+                  ? () => FolderGalleryScreen.showPickerOptions(context)
+                  : null,
+            ),
+            const SizedBox(height: 22),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 7,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const TodayBirthdaysSlideshowWidget(),
+                      _RecentBookmarks(
+                        currentUserId: currentUserId,
+                        useGridLayout: true,
+                        bottomSpacing: showDashboardSocialAndGallery ? 20 : 0,
+                      ),
+                      if (showDashboardSocialAndGallery)
+                        _DesktopSectionShell(
+                          child: RecentGalleryPhotosSection(
+                            key: _recentGalleryKey,
+                            currentUserId: currentUserId,
+                            overrideGroups: widget.overrideGalleryGroups,
+                            overrideImages: widget.overrideGalleryImages,
+                            useGridLayout: true,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 22),
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showDashboardSocialAndGallery) ...[
+                        _DesktopSectionShell(
+                          padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
+                          child: StatusStoriesStrip(
+                            currentUserUid: currentUserId,
+                            showSectionHeader: true,
+                            showBottomDivider: false,
+                            overrideStatuses: widget.overrideStatuses,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                      const _DesktopSectionShell(
+                        padding: EdgeInsets.fromLTRB(0, 14, 0, 14),
+                        child: EventShortcutsWidget(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    } else {
+      scrollChild = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _BannerSection(
+            imageLoadFailed: _imageLoadFailed,
+            currentUserId: currentUserId,
+          ),
+          const TodayBirthdaysSlideshowWidget(),
+          if (showDashboardSocialAndGallery) ...[
+            const SizedBox(height: 20),
+            StatusStoriesStrip(
+              currentUserUid: currentUserId,
+              showSectionHeader: true,
+              showBottomDivider: false,
+              overrideStatuses: widget.overrideStatuses,
+            ),
+          ],
+          const SizedBox(height: 24),
+          const EventShortcutsWidget(),
+          if (showDashboardSocialAndGallery) ...[
+            const SizedBox(height: 24),
+            RecentGalleryPhotosSection(
+              key: _recentGalleryKey,
+              currentUserId: currentUserId,
+              overrideGroups: widget.overrideGalleryGroups,
+              overrideImages: widget.overrideGalleryImages,
+            ),
+          ],
+          const SizedBox(height: 24),
+          _RecentBookmarks(currentUserId: currentUserId),
+          const SizedBox(height: 36),
+        ],
+      );
+    }
 
     Widget content = Stack(
       children: [
@@ -316,51 +437,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Banner: hero + stickers + action pills overlaid ──────────
-                _BannerSection(
-                  imageLoadFailed: _imageLoadFailed,
-                  currentUserId: currentUserId,
-                ),
-
-                // ── Today's Birthday Celebrations Slideshow (Active on birthdays) ──
-                const TodayBirthdaysSlideshowWidget(),
-
-                // ── Status / Stories strip on desktop & tablet dashboards ────
-                if (showDashboardSocialAndGallery) ...[
-                  const SizedBox(height: 20),
-                  StatusStoriesStrip(
-                    currentUserUid: currentUserId,
-                    showSectionHeader: true,
-                    showBottomDivider: false,
-                    overrideStatuses: widget.overrideStatuses,
-                  ),
-                ],
-
-                // ── Birthday & Event Shortcuts ────────────────────────────────
-                const SizedBox(height: 24),
-                const EventShortcutsWidget(),
-
-                // ── Recently added gallery photos on desktop & tablet dashboards ─
-                if (showDashboardSocialAndGallery) ...[
-                  const SizedBox(height: 24),
-                  RecentGalleryPhotosSection(
-                    key: _recentGalleryKey,
-                    currentUserId: currentUserId,
-                    overrideGroups: widget.overrideGalleryGroups,
-                    overrideImages: widget.overrideGalleryImages,
-                  ),
-                ],
-
-                // ── Recent bookmarks ──────────────────────────────────────────
-                const SizedBox(height: 24),
-                _RecentBookmarks(currentUserId: currentUserId),
-
-                const SizedBox(height: 36),
-              ],
-            ),
+            child: scrollChild,
           ),
         ),
         if (_isDragHovering)
@@ -398,9 +475,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 class _BannerSection extends ConsumerWidget {
   final bool imageLoadFailed;
   final String currentUserId;
+  final bool isDesktopHero;
+  final VoidCallback? onDesktopPasteTap;
+  final VoidCallback? onDesktopBrowseTap;
   const _BannerSection({
     required this.imageLoadFailed,
     required this.currentUserId,
+    this.isDesktopHero = false,
+    this.onDesktopPasteTap,
+    this.onDesktopBrowseTap,
   });
 
   @override
@@ -417,20 +500,160 @@ class _BannerSection extends ConsumerWidget {
             .handleError((_) {})
         : Stream.value(0);
 
-    const double bannerHeight = 250.0;
+    if (isDesktopHero) {
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF141122),
+              Color(0xFF1E172F),
+              Color(0xFF110E1B),
+            ],
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.10),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.42),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(21),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -60,
+                top: -70,
+                width: 340,
+                height: 340,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          tabColor.withValues(alpha: 0.22),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(26, 20, 20, 20),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      flex: 10,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 22),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StreamBuilder<int>(
+                              stream: bookmarkCount,
+                              initialData: 0,
+                              builder: (context, snap) {
+                                final pills = _buildActionPills(
+                                  context,
+                                  ref,
+                                  snap.data ?? 0,
+                                );
+                                return Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: pills,
+                                );
+                              },
+                            ),
+                            if (onDesktopPasteTap != null &&
+                                onDesktopBrowseTap != null) ...[
+                              const SizedBox(height: 18),
+                              _DesktopIntakeHintCard(
+                                onPasteTap: onDesktopPasteTap!,
+                                onBrowseTap: onDesktopBrowseTap!,
+                                embeddedInHero: true,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 11,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 320),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.14),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: AspectRatio(
+                                aspectRatio: 12 / 7,
+                                child: Image.asset(
+                                  'assets/images/img1.png',
+                                  fit: BoxFit.contain,
+                                  filterQuality: FilterQuality.high,
+                                  errorBuilder: (_, _, _) =>
+                                      Container(color: Colors.grey[900]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
-    return SizedBox(
-      width: double.infinity,
-      height: bannerHeight,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
+    const double bannerHeight = 250.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useUncroppedContain = constraints.maxWidth > 460;
+        return SizedBox(
+          width: double.infinity,
+          height: bannerHeight,
+          child: ColoredBox(
+            color: const Color(0xFF110F1D),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
                 Image.asset(
                   'assets/images/img1.png',
-                  fit: BoxFit.cover,
+                  fit: useUncroppedContain ? BoxFit.contain : BoxFit.cover,
+                  alignment: Alignment.center,
                   filterQuality: FilterQuality.high,
-                  errorBuilder: (_, _, _) =>
-                      Container(color: Colors.grey[900]),
+                  errorBuilder: (_, _, _) => Container(color: Colors.grey[900]),
                 ),
 
                 // Dark gradient — bottom 1/2 dims for pill readability
@@ -449,13 +672,12 @@ class _BannerSection extends ConsumerWidget {
                           Color(0xCC000000),
                           Colors.black,
                         ],
-                        stops: [0.0, 0.7, 1.0],
+                        stops: [0.0, 0.65, 1.0],
                       ),
                     ),
                   ),
                 ),
 
-                // Side vignette
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -481,76 +703,19 @@ class _BannerSection extends ConsumerWidget {
                     stream: bookmarkCount,
                     initialData: 0,
                     builder: (context, snap) {
-                      final count = snap.data ?? 0;
+                      final pills = _buildActionPills(
+                        context,
+                        ref,
+                        snap.data ?? 0,
+                      );
                       return SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         physics: const BouncingScrollPhysics(),
                         child: Row(
                           children: [
-                            // Bookmark pill
-                            _ActionPill(
-                              icon: Icons.bookmark_rounded,
-                              iconColor: Colors.amber,
-                              label: 'Bookmarks',
-                              badge: count > 0 ? '$count' : null,
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const BookmarkScreen(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            // Tasks pill
-                            _ActionPill(
-                              icon: Icons.task_alt_rounded,
-                              iconColor: accentOrange,
-                              label: 'Tasks',
-                              onTap: () => Navigator.pushNamed(
-                                context,
-                                TodoPage.routeName,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            // Calendar pill
-                            _ActionPill(
-                              icon: Icons.calendar_today_rounded,
-                              iconColor: tabColor,
-                              label: 'Calendar',
-                              onTap: () => Navigator.pushNamed(
-                                context,
-                                EventsCalendarPage.routeName,
-                              ),
-                            ),
-                            if (ref.watch(
-                              aiAssistantSettingsProvider
-                                  .select((s) => s.enabled),
-                            )) ...[
-                              const SizedBox(width: 10),
-                              // Selected AI companion pill
-                              Builder(
-                                builder: (context) {
-                                  final aiProfile = aiCharacterById(
-                                    ref.watch(
-                                      aiAssistantSettingsProvider
-                                          .select((s) => s.character),
-                                    ),
-                                  );
-                                  return _ActionPill(
-                                    icon: Icons.auto_awesome_rounded,
-                                    iconColor: aiProfile.primaryColor,
-                                    leadingWidget: AiCompanionMiniAvatar(
-                                      size: 30,
-                                      character: aiProfile.id,
-                                    ),
-                                    label: aiProfile.pillLabel,
-                                    onTap: () => Navigator.pushNamed(
-                                      context,
-                                      AiAssistantScreen.routeName,
-                                    ),
-                                  );
-                                },
-                              ),
+                            for (int i = 0; i < pills.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 10),
+                              pills[i],
                             ],
                           ],
                         ),
@@ -560,7 +725,68 @@ class _BannerSection extends ConsumerWidget {
                 ),
               ],
             ),
-          );
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildActionPills(BuildContext context, WidgetRef ref, int count) {
+    final aiEnabled = ref.watch(
+      aiAssistantSettingsProvider.select((s) => s.enabled),
+    );
+    final aiProfile = aiEnabled
+        ? aiCharacterById(
+            ref.watch(aiAssistantSettingsProvider.select((s) => s.character)),
+          )
+        : null;
+
+    return [
+      _ActionPill(
+        icon: Icons.bookmark_rounded,
+        iconColor: Colors.amber,
+        label: 'Bookmarks',
+        badge: count > 0 ? '$count' : null,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const BookmarkScreen(),
+          ),
+        ),
+      ),
+      _ActionPill(
+        icon: Icons.task_alt_rounded,
+        iconColor: accentOrange,
+        label: 'Tasks',
+        onTap: () => Navigator.pushNamed(
+          context,
+          TodoPage.routeName,
+        ),
+      ),
+      _ActionPill(
+        icon: Icons.calendar_today_rounded,
+        iconColor: tabColor,
+        label: 'Calendar',
+        onTap: () => Navigator.pushNamed(
+          context,
+          EventsCalendarPage.routeName,
+        ),
+      ),
+      if (aiProfile != null)
+        _ActionPill(
+          icon: Icons.auto_awesome_rounded,
+          iconColor: aiProfile.primaryColor,
+          leadingWidget: AiCompanionMiniAvatar(
+            size: 30,
+            character: aiProfile.id,
+          ),
+          label: aiProfile.pillLabel,
+          onTap: () => Navigator.pushNamed(
+            context,
+            AiAssistantScreen.routeName,
+          ),
+        ),
+    ];
   }
 }
 
@@ -674,7 +900,21 @@ class _ActionPill extends StatelessWidget {
 
 class _RecentBookmarks extends ConsumerWidget {
   final String currentUserId;
-  const _RecentBookmarks({required this.currentUserId});
+  final bool useGridLayout;
+  final double bottomSpacing;
+  const _RecentBookmarks({
+    required this.currentUserId,
+    this.useGridLayout = false,
+    this.bottomSpacing = 0,
+  });
+
+  Widget _withBottomSpacing(Widget child) {
+    if (bottomSpacing <= 0) return child;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomSpacing),
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -683,14 +923,14 @@ class _RecentBookmarks extends ConsumerWidget {
       stream: ref.watch(bookmarkControllerProvider).myBookmarks(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const RecentBookmarksSkeleton();
+          return _withBottomSpacing(const RecentBookmarksSkeleton());
         }
         final bookmarks = snapshot.data ?? [];
         if (bookmarks.isEmpty) return const SizedBox.shrink();
 
-        final recent = bookmarks.take(6).toList();
+        final recent = bookmarks.take(useGridLayout ? 8 : 6).toList();
 
-        return Column(
+        final content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
@@ -700,24 +940,27 @@ class _RecentBookmarks extends ConsumerWidget {
                   Text(
                     'RECENT BOOKMARKS',
                     style: TextStyle(
-                      color: Colors.grey[500],
+                      color: Colors.grey[400],
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.2,
                     ),
                   ),
                   const Spacer(),
-                  GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const BookmarkScreen()),
-                    ),
-                    child: Text(
-                      'See all',
-                      style: TextStyle(
-                        color: tabColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const BookmarkScreen()),
+                      ),
+                      child: Text(
+                        'See all',
+                        style: TextStyle(
+                          color: tabColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -725,84 +968,294 @@ class _RecentBookmarks extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              height: 110,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
+            if (useGridLayout)
+              Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: recent.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final bm = recent[index];
-                  return GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const BookmarkScreen()),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = DesktopLayout.gridColumnsForWidth(
+                      constraints.maxWidth,
+                      targetTileWidth: 145,
+                      minCount: 3,
+                      maxCount: 4,
+                    );
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: recent.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 0.92,
+                      ),
+                      itemBuilder: (context, index) => _BookmarkThumbTile(
+                        bm: recent[index],
+                        fillParent: true,
+                      ),
+                    );
+                  },
+                ),
+              )
+            else
+              SizedBox(
+                height: 110,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: recent.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) =>
+                      _BookmarkThumbTile(bm: recent[index]),
+                ),
+              ),
+          ],
+        );
+
+        if (!useGridLayout) return _withBottomSpacing(content);
+        return _withBottomSpacing(
+          _DesktopSectionShell(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: content,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BookmarkThumbTile extends StatelessWidget {
+  final BookmarkModel bm;
+  final bool fillParent;
+
+  const _BookmarkThumbTile({
+    required this.bm,
+    this.fillParent = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const BookmarkScreen()),
+        ),
+        child: Stack(
+          fit: fillParent ? StackFit.expand : StackFit.loose,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: fillParent
+                  ? CachedNetworkImage(
+                      imageUrl: bm.imageUrl,
+                      fit: BoxFit.cover,
+                    )
+                  : CachedNetworkImage(
+                      imageUrl: bm.imageUrl,
+                      width: 110,
+                      height: 110,
+                      fit: BoxFit.cover,
                     ),
-                    child: Stack(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: CachedNetworkImage(
-                            imageUrl: bm.imageUrl,
-                            width: 110,
-                            height: 110,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        // Group name chip at bottom
-                        Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Colors.black87],
-                              ),
-                              borderRadius: BorderRadius.vertical(
-                                bottom: Radius.circular(12),
-                              ),
-                            ),
-                            child: Text(
-                              bm.groupName,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 9,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        // Bookmark icon
-                        const Positioned(
-                          top: 4,
-                          right: 4,
-                          child: Icon(
-                            Icons.bookmark,
-                            color: Colors.amber,
-                            size: 14,
-                            shadows: [
-                              Shadow(color: Colors.black54, blurRadius: 4),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+            ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 4,
+                ),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black87],
+                  ),
+                  borderRadius: BorderRadius.vertical(
+                    bottom: Radius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  bm.groupName,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const Positioned(
+              top: 6,
+              right: 6,
+              child: Icon(
+                Icons.bookmark,
+                color: Colors.amber,
+                size: 14,
+                shadows: [
+                  Shadow(color: Colors.black54, blurRadius: 4),
+                ],
               ),
             ),
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSectionShell extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  const _DesktopSectionShell({
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(vertical: 14),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: const Color(0xFF141122),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.08),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DesktopIntakeHintCard extends StatelessWidget {
+  final VoidCallback onPasteTap;
+  final VoidCallback onBrowseTap;
+  final bool embeddedInHero;
+
+  const _DesktopIntakeHintCard({
+    required this.onPasteTap,
+    required this.onBrowseTap,
+    this.embeddedInHero = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final modKey = isAppleDesktopPlatform() ? '⌘V' : 'Ctrl+V';
+    final inner = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: tabColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tabColor.withValues(alpha: 0.35)),
+              ),
+              child: const Icon(
+                Icons.file_upload_outlined,
+                color: tabColor,
+                size: 19,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Quick Desktop Drop',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Drop photos, videos, directories, or ZIP archives here',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: onPasteTap,
+              icon: const Icon(Icons.content_paste_rounded, size: 15),
+              label: Text('Paste ($modKey)'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFFF8DB8),
+                side: BorderSide(color: tabColor.withValues(alpha: 0.4)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: onBrowseTap,
+              icon: const Icon(Icons.folder_open_rounded, size: 15),
+              label: const Text('Open Local'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF7DD3FC),
+                side: BorderSide(
+                  color: const Color(0xFF7DD3FC).withValues(alpha: 0.4),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (embeddedInHero) {
+      return Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.045),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.10),
+          ),
+        ),
+        child: inner,
+      );
+    }
+
+    return _DesktopSectionShell(
+      padding: const EdgeInsets.all(18),
+      child: inner,
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:developer';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:worship_chat/common/utils/utils.dart';
 
 final Dio _uploadDio = Dio(
@@ -12,11 +13,26 @@ final Dio _uploadDio = Dio(
   ),
 );
 
+String _normalizedUploadFileName(File file, {String fallbackExt = '.mp4'}) {
+  final rawName = p.basename(file.path).trim();
+  final ext = p.extension(rawName).toLowerCase();
+  if (ext.isEmpty || ext == '.temp' || ext == '.tmp') {
+    final stem = p.basenameWithoutExtension(rawName).trim();
+    final safeStem = stem.isEmpty ? 'upload_${DateTime.now().millisecondsSinceEpoch}' : stem;
+    return '$safeStem$fallbackExt';
+  }
+  return rawName;
+}
+
 Future<String?> uploadImageToCloudinary(
   File file,
   String type, {
   void Function(int sent, int total)? onProgress,
 }) async {
+  if (!await file.exists() || await file.length() <= 0) {
+    debugPrint('Cannot upload image: missing or empty file (${file.path})');
+    return null;
+  }
   int attempts = 0;
   while (attempts < 3) {
     attempts++;
@@ -25,7 +41,10 @@ Future<String?> uploadImageToCloudinary(
       const url = 'https://api.cloudinary.com/v1_1/debeuo9x0/upload';
 
       final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(file.path),
+        'file': await MultipartFile.fromFile(
+          file.path,
+          filename: _normalizedUploadFileName(file, fallbackExt: '.jpg'),
+        ),
         'upload_preset': 'ml_default',
       });
 
@@ -61,6 +80,10 @@ Future<String?> uploadVideoToCloudinary(
   String type, {
   void Function(int sent, int total)? onProgress,
 }) async {
+  if (!await file.exists() || await file.length() <= 0) {
+    debugPrint('Cannot upload video: missing or empty file (${file.path})');
+    return null;
+  }
   int attempts = 0;
   while (attempts < 3) {
     attempts++;
@@ -68,13 +91,20 @@ Future<String?> uploadVideoToCloudinary(
       const url = 'https://api.cloudinary.com/v1_1/debeuo9x0/auto/upload';
 
       final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(file.path),
+        'file': await MultipartFile.fromFile(
+          file.path,
+          filename: _normalizedUploadFileName(file, fallbackExt: '.mp4'),
+        ),
         'upload_preset': 'ml_default',
       });
 
       final response = await _uploadDio.post(
         url,
         data: formData,
+        options: Options(
+          sendTimeout: const Duration(minutes: 5),
+          receiveTimeout: const Duration(minutes: 5),
+        ),
         onSendProgress: onProgress,
       );
       log("Upload response $response");

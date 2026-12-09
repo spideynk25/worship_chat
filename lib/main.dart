@@ -10,6 +10,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/firebase_options.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
@@ -320,6 +321,16 @@ class MyApp extends ConsumerStatefulWidget {
         fontSize: 13.5,
       ),
     ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: WidgetStateProperty.resolveWith((states) {
+        return states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.dragged);
+      }),
+      thickness: const WidgetStatePropertyAll(6),
+      radius: const Radius.circular(6),
+      thumbColor: WidgetStatePropertyAll(Colors.white.withValues(alpha: 0.24)),
+      trackColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
   );
 
   @override
@@ -359,6 +370,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'Worship Chat',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const DesktopAppScrollBehavior(),
       navigatorKey: navigatorKey,
       navigatorObservers: [
         DiagnosticsNavigatorObserver(),
@@ -445,7 +457,9 @@ class _RootGateState extends State<RootGate> {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _watchdogTimer?.cancel();
-    AiCompanionOverlayController.instance.setAuthenticated(target is HomeScreen);
+    AiCompanionOverlayController.instance.setAuthenticated(
+      target is HomeScreen,
+    );
     AiCompanionOverlayController.instance.setBootGateActive(false);
     FirebaseNotificationService.isAppReady = true;
     unawaited(

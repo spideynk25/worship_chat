@@ -5,10 +5,14 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -75,26 +79,181 @@ void showSnackBar({
 }
 
 /// Picks a single image from [source] (gallery or camera on mobile, file picker on desktop).
+const Set<String> supportedExternalImageExtensions = {
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.heic',
+  '.heif',
+  '.bmp',
+  '.tif',
+  '.tiff',
+  '.avif',
+};
+
+const Set<String> convertibleRasterImageExtensions = {
+  '.bmp',
+  '.tif',
+  '.tiff',
+};
+
+/// Decodes `file://` URIs and strips wrapping quotes from external file paths.
+String normalizeExternalFilePath(String rawPath) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return '';
+  final unquoted = (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+          (trimmed.startsWith("'") && trimmed.endsWith("'"))
+      ? trimmed.substring(1, trimmed.length - 1).trim()
+      : trimmed;
+  if (unquoted.startsWith('file://')) {
+    final uri = Uri.tryParse(unquoted);
+    if (uri != null && uri.scheme == 'file') {
+      try {
+        return p.normalize(uri.toFilePath());
+      } catch (_) {}
+    }
+    try {
+      return p.normalize(Uri.decodeFull(unquoted.replaceFirst('file://', '')));
+    } catch (_) {
+      return p.normalize(unquoted.replaceFirst('file://', ''));
+    }
+  }
+  return p.normalize(unquoted);
+}
+
+bool isSupportedExternalImagePath(String rawPath) {
+  final clean = normalizeExternalFilePath(rawPath);
+  if (clean.isEmpty) return false;
+  return supportedExternalImageExtensions.contains(
+    p.extension(clean).toLowerCase(),
+  );
+}
+
+/// Top-level isolate entrypoint that converts `.bmp` / `.tif` / `.tiff` raster files to PNG.
+Future<Uint8List?> convertRasterImageFileToPng(String filePath) async {
+  try {
+    final file = File(filePath);
+    if (!file.existsSync() || file.lengthSync() <= 0) return null;
+    final rawBytes = await file.readAsBytes();
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return null;
+    final baked = img.bakeOrientation(decoded);
+    return Uint8List.fromList(img.encodePng(baked));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Normalizes external image paths, filters out missing or empty files, and converts
+/// desktop/external raster-only formats (`.bmp`/`.tif`/`.tiff`) to `.png`.
+Future<List<File>> normalizeExternalImageFiles(
+  Iterable<String> rawPaths, {
+  Directory? outputDir,
+  bool requireExisting = true,
+  bool convertRasterToPng = true,
+}) async {
+  final seen = <String>{};
+  final candidates = <String>[];
+
+  for (final raw in rawPaths) {
+    final cleanPath = normalizeExternalFilePath(raw);
+    if (cleanPath.isEmpty || !seen.add(cleanPath)) continue;
+    if (requireExisting) {
+      try {
+        final file = File(cleanPath);
+        if (!file.existsSync() || file.lengthSync() <= 0) continue;
+      } catch (_) {
+        continue;
+      }
+    }
+    candidates.add(cleanPath);
+  }
+
+  if (candidates.isEmpty) return const <File>[];
+
+  final result = List<File?>.filled(candidates.length, null);
+  final convertibleIndices = <int>[];
+
+  for (var i = 0; i < candidates.length; i++) {
+    final path = candidates[i];
+    final ext = p.extension(path).toLowerCase();
+    if (convertRasterToPng && convertibleRasterImageExtensions.contains(ext)) {
+      convertibleIndices.add(i);
+    } else {
+      result[i] = File(path);
+    }
+  }
+
+  if (convertibleIndices.isNotEmpty) {
+    final tempDir = outputDir ??
+        Directory(p.join(Directory.systemTemp.path, 'worship_chat_external_img'));
+    if (!tempDir.existsSync()) {
+      tempDir.createSync(recursive: true);
+    }
+    const batchSize = 4;
+    for (var start = 0; start < convertibleIndices.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, convertibleIndices.length);
+      final chunk = convertibleIndices.sublist(start, end);
+      await Future.wait(
+        chunk.map((idx) async {
+          final path = candidates[idx];
+          try {
+            final pngBytes = await compute(convertRasterImageFileToPng, path);
+            if (pngBytes != null && pngBytes.isNotEmpty) {
+              final pngFile = File(
+                p.join(tempDir.path, 'ext_${const Uuid().v4()}.png'),
+              );
+              await pngFile.writeAsBytes(pngBytes, flush: false);
+              result[idx] = pngFile;
+              return;
+            }
+          } catch (e) {
+            log('Failed converting external image $path to PNG: $e');
+          }
+          result[idx] = File(path);
+        }),
+      );
+    }
+  }
+
+  return result.whereType<File>().toList();
+}
+
 Future<File?> pickImageFromSource(
   BuildContext context, {
   ImageSource source = ImageSource.gallery,
+  Future<String?> Function()? pickerOverride,
 }) async {
-  File? image;
   try {
-    if (AppCapabilities.current.isDesktop) {
+    String? rawPath;
+    if (pickerOverride != null) {
+      rawPath = await pickerOverride();
+    } else if (AppCapabilities.current.isDesktop) {
       final files = await FilePicker.pickFiles(type: FileType.image);
-      final path = files.isEmpty ? null : files.first.path;
-      return path == null ? null : File(path);
+      rawPath = files.isEmpty ? null : files.first.path;
+    } else {
+      final pickedImage = await ImagePicker().pickImage(source: source);
+      rawPath = pickedImage?.path;
     }
-    final pickedImage = await ImagePicker().pickImage(source: source);
-    if (pickedImage != null) {
-      image = File(pickedImage.path);
+
+    if (rawPath == null || rawPath.trim().isEmpty) return null;
+    final normalized = await normalizeExternalImageFiles([rawPath]);
+    if (normalized.isEmpty) {
+      if (context.mounted) {
+        AppSnackBar.error(
+          context,
+          'Selected image file was empty or unavailable.',
+        );
+      }
+      return null;
     }
-    return image;
+    return normalized.first;
   } catch (e) {
-    log("$e");
+    log('pickImageFromSource error: $e');
     if (context.mounted) {
-      showSnackBar(context: context, content: e.toString());
+      AppSnackBar.error(context, 'Could not pick image: $e');
     }
   }
   return null;
@@ -104,22 +263,38 @@ Future<File?> pickImageFromGallery(BuildContext context) =>
     pickImageFromSource(context, source: ImageSource.gallery);
 
 /// Pick multiple images from the gallery (returns a list, possibly empty).
-Future<List<File>> pickMultipleImagesFromGallery(BuildContext context) async {
+Future<List<File>> pickMultipleImagesFromGallery(
+  BuildContext context, {
+  Future<List<String>> Function()? pickerOverride,
+}) async {
   try {
-    if (AppCapabilities.current.isDesktop) {
+    final List<String> rawPaths;
+    if (pickerOverride != null) {
+      rawPaths = await pickerOverride();
+    } else if (AppCapabilities.current.isDesktop) {
       final files = await FilePicker.pickFiles(type: FileType.image);
-      return files
-          .where((file) => file.path != null)
-          .map((file) => File(file.path!))
-          .toList();
+      rawPaths = files.map((file) => file.path).whereType<String>().toList();
+    } else {
+      final pickedImages = await ImagePicker().pickMultiImage();
+      rawPaths = pickedImages.map((x) => x.path).toList();
     }
-    final pickedImages = await ImagePicker().pickMultiImage();
-    if (pickedImages.isNotEmpty) {
-      return pickedImages.map((x) => File(x.path)).toList();
+
+    final nonEmptyRaw = rawPaths.where((r) => r.trim().isNotEmpty).toList();
+    if (nonEmptyRaw.isEmpty) return [];
+
+    final normalized = await normalizeExternalImageFiles(nonEmptyRaw);
+    if (normalized.isEmpty && context.mounted) {
+      AppSnackBar.error(
+        context,
+        'Selected image files were empty or inaccessible.',
+      );
     }
+    return normalized;
   } catch (e) {
     log('pickMultipleImagesFromGallery: $e');
-    showSnackBar(context: context, content: e.toString());
+    if (context.mounted) {
+      AppSnackBar.error(context, 'Could not pick images: $e');
+    }
   }
   return [];
 }
@@ -139,6 +314,35 @@ Future<File?> pickVideoFromGallery(BuildContext context) async {
     showSnackBar(context: context, content: e.toString());
   }
   return null;
+}
+
+/// Records a video using the device camera and validates that the output file is non-empty.
+Future<File?> recordVideoFromCamera(
+  BuildContext context, {
+  Future<XFile?> Function()? pickerOverride,
+}) async {
+  try {
+    final picked = await (pickerOverride?.call() ??
+        ImagePicker().pickVideo(source: ImageSource.camera));
+    if (picked == null) return null;
+    final file = File(picked.path);
+    if (!file.existsSync() || file.lengthSync() <= 0) {
+      if (context.mounted) {
+        AppSnackBar.error(
+          context,
+          'Recorded video file was empty. Please try again.',
+        );
+      }
+      return null;
+    }
+    return file;
+  } catch (e) {
+    log('recordVideoFromCamera error: $e');
+    if (context.mounted) {
+      AppSnackBar.error(context, 'Could not record video: $e');
+    }
+    return null;
+  }
 }
 
 /// Pick multiple videos from the gallery using FilePicker (returns a list).
@@ -177,16 +381,39 @@ Future<File?> getFileFromKeyboardInsertedContent(
       ext = 'webp';
     } else if (mime.contains('gif')) {
       ext = 'gif';
+    } else if (mime.contains('heic')) {
+      ext = 'heic';
+    } else if (mime.contains('heif')) {
+      ext = 'heif';
+    } else if (mime.contains('bmp')) {
+      ext = 'bmp';
+    } else if (mime.contains('tiff') || mime.contains('tif')) {
+      ext = 'tiff';
+    } else if (mime.contains('avif')) {
+      ext = 'avif';
     } else if (content.uri.contains('.')) {
-      final uriExt = content.uri.split('.').last.split('?').first.toLowerCase();
-      if (['gif', 'png', 'jpg', 'jpeg', 'webp'].contains(uriExt)) {
+      final uriExt = content.uri.split('.').last.split('?').first.split('#').first.toLowerCase();
+      if (const [
+        'gif',
+        'png',
+        'jpg',
+        'jpeg',
+        'webp',
+        'heic',
+        'heif',
+        'bmp',
+        'tif',
+        'tiff',
+        'avif',
+      ].contains(uriExt)) {
         ext = uriExt;
       }
+    } else if (mime.startsWith('image/')) {
+      ext = 'jpg';
     }
 
     final dir = targetDir ?? await getTemporaryDirectory();
-    final tempFilePath =
-        '${dir.path}/kb_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final tempFilePath = p.join(dir.path, 'kb_${const Uuid().v4()}.$ext');
     final tempFile = File(tempFilePath);
 
     // 1. Direct inline data
@@ -195,7 +422,11 @@ Future<File?> getFileFromKeyboardInsertedContent(
       log(
         '✅ Saved keyboard content directly from bytes (${content.data!.length} bytes) to $tempFilePath',
       );
-      return tempFile;
+      final normalized = await normalizeExternalImageFiles(
+        [tempFile.path],
+        outputDir: dir,
+      );
+      return normalized.isEmpty ? null : normalized.first;
     }
 
     final uriStr = content.uri.trim();
@@ -211,10 +442,13 @@ Future<File?> getFileFromKeyboardInsertedContent(
         if (pathResult != null &&
             pathResult is String &&
             pathResult.isNotEmpty) {
-          final f = File(pathResult);
-          if (await f.exists()) {
-            log('✅ Retrieved file path from platform channel: $pathResult');
-            return f;
+          final normalized = await normalizeExternalImageFiles(
+            [pathResult],
+            outputDir: dir,
+          );
+          if (normalized.isNotEmpty) {
+            log('✅ Retrieved file path from platform channel: ${normalized.first.path}');
+            return normalized.first;
           }
         }
       } catch (e) {
@@ -232,7 +466,11 @@ Future<File?> getFileFromKeyboardInsertedContent(
             log(
               '✅ Read bytes from content URI via platform channel (${bytes.length} bytes)',
             );
-            return tempFile;
+            final normalized = await normalizeExternalImageFiles(
+              [tempFile.path],
+              outputDir: dir,
+            );
+            return normalized.isEmpty ? null : normalized.first;
           }
         }
       } catch (e) {
@@ -240,27 +478,38 @@ Future<File?> getFileFromKeyboardInsertedContent(
       }
     }
 
-    // 3. file:// URI or local file path
-    if (uriStr.startsWith('file://')) {
-      final f = File(uriStr.replaceFirst('file://', ''));
-      if (await f.exists()) return f;
-    } else if (!uriStr.startsWith('http://') &&
-        !uriStr.startsWith('https://')) {
-      final f = File(uriStr);
-      if (await f.exists()) return f;
+    // 3. file:// URI (with URL decoding) or local file path
+    if (uriStr.startsWith('file://') ||
+        (!uriStr.startsWith('http://') && !uriStr.startsWith('https://'))) {
+      final normalized = await normalizeExternalImageFiles(
+        [uriStr],
+        outputDir: dir,
+      );
+      if (normalized.isNotEmpty) return normalized.first;
     }
 
     // 4. Remote network URL (some keyboards provide http/https URLs)
     if (uriStr.startsWith('http://') || uriStr.startsWith('https://')) {
-      final dio = Dio();
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 20),
+        ),
+      );
       final response = await dio.get<List<int>>(
         uriStr,
         options: Options(responseType: ResponseType.bytes),
       );
-      if (response.statusCode == 200 && response.data != null) {
+      if (response.statusCode == 200 &&
+          response.data != null &&
+          response.data!.isNotEmpty) {
         await tempFile.writeAsBytes(response.data!);
         log('✅ Downloaded keyboard content from URL to $tempFilePath');
-        return tempFile;
+        final normalized = await normalizeExternalImageFiles(
+          [tempFile.path],
+          outputDir: dir,
+        );
+        return normalized.isEmpty ? null : normalized.first;
       }
     }
   } catch (e) {
@@ -414,4 +663,54 @@ String getImageExtensionFromUrl(String url, {String defaultExt = 'jpg'}) {
     }
   } catch (_) {}
   return defaultExt;
+}
+
+/// Safe thumbnail renderer for local external images with memory caps (`cacheWidth`)
+/// and a clean placeholder fallback when an image format or file fails to decode.
+class ExternalImageThumbnail extends StatelessWidget {
+  final File file;
+  final double? width;
+  final double? height;
+  final int cacheWidth;
+  final BoxFit fit;
+  final IconData fallbackIcon;
+  final double fallbackIconSize;
+
+  const ExternalImageThumbnail({
+    super.key,
+    required this.file,
+    this.width,
+    this.height,
+    this.cacheWidth = 220,
+    this.fit = BoxFit.cover,
+    this.fallbackIcon = Icons.broken_image_outlined,
+    this.fallbackIconSize = 24,
+  });
+
+  Widget _buildFallback() => Container(
+        width: width,
+        height: height,
+        color: const Color(0xFF1E1A2E),
+        alignment: Alignment.center,
+        child: Icon(
+          fallbackIcon,
+          color: Colors.white.withValues(alpha: 0.45),
+          size: fallbackIconSize,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!file.existsSync() || file.lengthSync() <= 0) {
+      return _buildFallback();
+    }
+    return Image.file(
+      file,
+      width: width,
+      height: height,
+      fit: fit,
+      cacheWidth: cacheWidth,
+      errorBuilder: (_, _, _) => _buildFallback(),
+    );
+  }
 }

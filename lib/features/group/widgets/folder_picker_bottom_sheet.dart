@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
 import 'package:worship_chat/features/group/services/recent_folders_service.dart';
 
@@ -20,10 +21,10 @@ class FolderPickerBottomSheet extends StatefulWidget {
     BuildContext context, {
     Color accentColor = tabColor,
   }) {
-    return showModalBottomSheet(
+    return showAdaptiveModalDialogOrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      accentColor: accentColor,
+      maxDialogWidth: 560,
       builder: (_) => FolderPickerBottomSheet(accentColor: accentColor),
     );
   }

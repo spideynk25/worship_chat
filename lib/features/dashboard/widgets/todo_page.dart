@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/dashboard/controller/todo_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
@@ -423,25 +424,19 @@ class _TodoPageState extends ConsumerState<TodoPage> {
             );
           }
 
-          return ListView.separated(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 85),
-            itemCount: visibleTodos.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final todo = visibleTodos[index];
-              final progress = todo.progress;
-              final isCompleted =
-                  progress == 1.0 && todo.totalSubtasks > 0;
-              final percent = (progress * 100).toInt();
+          final isWide = DesktopLayout.isWideViewport(context, minWidth: 860);
+          Widget buildTodoItem(int index) {
+            final todo = visibleTodos[index];
+            final progress = todo.progress;
+            final isCompleted = progress == 1.0 && todo.totalSubtasks > 0;
+            final percent = (progress * 100).toInt();
 
-              String formattedDate = '';
-              if (todo.createdAt != null) {
-                formattedDate =
-                    DateFormat('MMM d, h:mm a').format(todo.createdAt!);
-              }
+            String formattedDate = '';
+            if (todo.createdAt != null) {
+              formattedDate = DateFormat('MMM d, h:mm a').format(todo.createdAt!);
+            }
 
-              return SwipeToDeleteCard(
+            return SwipeToDeleteCard(
                 itemKey: ValueKey('todo_${todo.id ?? index}'),
                 onConfirmDelete: () => _confirmDeleteTodoDialog(todo),
                 onDeleted: () => _deleteTodoConfirmed(todo),
@@ -677,7 +672,42 @@ class _TodoPageState extends ConsumerState<TodoPage> {
                 ),
                 ),
               );
-            },
+            }
+
+          if (isWide) {
+            final rowCount = (visibleTodos.length + 1) ~/ 2;
+            return DesktopConstrainedBody(
+              maxWidth: 1180,
+              child: ListView.separated(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 90),
+                itemCount: rowCount,
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
+                itemBuilder: (context, rowIndex) {
+                  final firstIdx = rowIndex * 2;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: buildTodoItem(firstIdx)),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: firstIdx + 1 < visibleTodos.length
+                            ? buildTodoItem(firstIdx + 1)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+          }
+
+          return ListView.separated(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 85),
+            itemCount: visibleTodos.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) => buildTodoItem(index),
           );
         },
         loading: () => const TaskPageSkeleton(),

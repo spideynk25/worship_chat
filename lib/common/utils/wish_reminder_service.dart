@@ -224,7 +224,7 @@ class WishReminderService {
             isGoddess;
 
       case WishWindowType.afternoon:
-        // Dark Angels, Queens, Elfwitches, Enchantresses
+        // Dark Angels, Queens, Elfwitches, Mystiques, Enchantresses
         final isDarkAngel = pos.contains('dark angel') ||
             name.contains('dark angel') ||
             fullName.contains('dark angel');
@@ -235,10 +235,13 @@ class WishReminderService {
             pos.contains('elf witch') ||
             name.contains('elfwitch') ||
             fullName.contains('elfwitch');
+        final isMystique = pos.contains('mystique') ||
+            name.contains('mystique') ||
+            fullName.contains('mystique');
         final isEnchantress = pos.contains('enchantress') ||
             name.contains('enchantress') ||
             fullName.contains('enchantress');
-        return isDarkAngel || isQueen || isElfwitch || isEnchantress;
+        return isDarkAngel || isQueen || isElfwitch || isMystique || isEnchantress;
     }
   }
 
@@ -422,6 +425,11 @@ class WishReminderService {
     }
 
     final prefs = _prefsOverride ?? await SharedPreferences.getInstance();
+    if (_prefsOverride == null) {
+      try {
+        await prefs.reload();
+      } catch (_) {}
+    }
     final currentUserId = (_authOverride ?? FirebaseAuth.instance).currentUser?.uid ??
         prefs.getString('cached_current_user_id');
 

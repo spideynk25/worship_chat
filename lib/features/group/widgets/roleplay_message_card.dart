@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:swipe_to/swipe_to.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
@@ -13,6 +12,7 @@ import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/features/chat/widgets/display_messages.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/chat/widgets/message_reaction_dialog.dart';
+import 'package:worship_chat/features/chat/widgets/smooth_swipe_to_reply.dart';
 import 'package:worship_chat/features/settings/providers/chat_bubble_settings_provider.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
 
@@ -368,9 +368,10 @@ class _RoleplayMessageCardState extends State<RoleplayMessageCard>
       opacity: _entranceFadeAnimation,
       child: ScaleTransition(
         scale: _entranceScaleAnimation,
-        child: SwipeTo(
-          onRightSwipe: (_) => widget.onSwipe(),
-          onLeftSwipe: (_) => widget.onSwipe(),
+        child: SmoothSwipeToReply(
+          onRightSwipe: widget.onSwipe,
+          onLeftSwipe: widget.onSwipe,
+          accentColor: accent,
           child: Center(
             child: Container(
               margin: EdgeInsets.only(

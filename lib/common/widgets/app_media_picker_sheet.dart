@@ -8,6 +8,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/square_image_crop_screen.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
@@ -241,10 +242,9 @@ class AppMediaPickerSheet extends ConsumerStatefulWidget {
     String? initialGroupId,
     String? initialGroupName,
   }) {
-    return showModalBottomSheet<PickedAppMedia?>(
+    return showAdaptiveModalDialogOrSheet<PickedAppMedia?>(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
+      maxDialogWidth: 720,
       builder: (_) => AppMediaPickerSheet(
         initialTab: initialTab,
         initialGroupId: initialGroupId,
@@ -606,15 +606,25 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(6),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 4,
-        mainAxisSpacing: 4,
-      ),
-      itemCount: items.length,
-      itemBuilder: (_, index) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = DesktopLayout.isWideViewport(context, minWidth: 720)
+            ? DesktopLayout.gridColumnsForWidth(
+                constraints.maxWidth,
+                targetTileWidth: 140,
+                minCount: 3,
+                maxCount: 6,
+              )
+            : 3;
+        return GridView.builder(
+          padding: const EdgeInsets.all(6),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+          ),
+          itemCount: items.length,
+          itemBuilder: (_, index) {
         final item = items[index];
         final label = (item.caption?.trim().isNotEmpty ?? false)
             ? item.caption!.trim()
@@ -667,6 +677,8 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
                 ),
             ],
           ),
+        );
+      },
         );
       },
     );
@@ -788,15 +800,25 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(6),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 4,
-        mainAxisSpacing: 4,
-      ),
-      itemCount: items.length,
-      itemBuilder: (_, index) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = DesktopLayout.isWideViewport(context, minWidth: 720)
+            ? DesktopLayout.gridColumnsForWidth(
+                constraints.maxWidth,
+                targetTileWidth: 140,
+                minCount: 3,
+                maxCount: 6,
+              )
+            : 3;
+        return GridView.builder(
+          padding: const EdgeInsets.all(6),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+          ),
+          itemCount: items.length,
+          itemBuilder: (_, index) {
         final bm = items[index];
         return GestureDetector(
           onTap: () => _selectImageUrl(bm.imageUrl, label: bm.groupName),
@@ -846,6 +868,8 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
                 ),
             ],
           ),
+        );
+      },
         );
       },
     );

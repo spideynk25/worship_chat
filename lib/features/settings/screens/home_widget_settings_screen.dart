@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
@@ -797,27 +798,37 @@ class _HomeWidgetSettingsScreenState
   }
 
   Widget _buildPlaylistGrid(HomeWidgetConfig config) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 0.8,
-      ),
-      itemCount: config.photos.length,
-      itemBuilder: (_, idx) {
-        final photo = config.photos[idx];
-        final isActive = idx == config.currentIndex;
-        final exists = File(photo.localPath).existsSync();
-        return GestureDetector(
-          onTap: () => HomeWidgetService.instance.selectIndex(idx),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isActive ? const Color(0xFFFFD700) : Colors.white12,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = DesktopLayout.isWideViewport(context, minWidth: 720)
+            ? DesktopLayout.gridColumnsForWidth(
+                constraints.maxWidth,
+                targetTileWidth: 150,
+                minCount: 3,
+                maxCount: 6,
+              )
+            : 3;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            childAspectRatio: 0.8,
+          ),
+          itemCount: config.photos.length,
+          itemBuilder: (_, idx) {
+            final photo = config.photos[idx];
+            final isActive = idx == config.currentIndex;
+            final exists = File(photo.localPath).existsSync();
+            return GestureDetector(
+              onTap: () => HomeWidgetService.instance.selectIndex(idx),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isActive ? const Color(0xFFFFD700) : Colors.white12,
                 width: isActive ? 2.0 : 0.8,
               ),
             ),
@@ -875,6 +886,8 @@ class _HomeWidgetSettingsScreenState
               ],
             ),
           ),
+        );
+      },
         );
       },
     );

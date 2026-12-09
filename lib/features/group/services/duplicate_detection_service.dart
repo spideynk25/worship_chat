@@ -8,6 +8,17 @@ import 'package:image/image.dart' as img;
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
+Future<String?> _computeDHashFromFilePathIsolate(String filePath) async {
+  try {
+    final file = File(filePath);
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    return DuplicateDetectionService.computeDHashFromBytes(bytes);
+  } catch (_) {
+    return null;
+  }
+}
+
 enum DuplicateMatchType {
   exactUrl,
   normalizedUrl,
@@ -576,39 +587,82 @@ class DuplicateDetectionService {
     return finalResults;
   }
 
+  static Future<List<({GroupGalleryImage image, String hash})>>
+      _loadCachedGalleryHashes(List<GroupGalleryImage> existingImages) async {
+    final cached = <({GroupGalleryImage image, String hash})>[];
+    for (final existing in existingImages) {
+      if (!existing.isImage) continue;
+      final imageKey = existing.imageId.isNotEmpty
+          ? existing.imageId
+          : md5.convert(utf8.encode(existing.imageUrl)).toString();
+      final cachedHash = await getCachedHash(imageKey);
+      if (cachedHash != null) {
+        cached.add((image: existing, hash: cachedHash));
+      }
+    }
+    return cached;
+  }
+
+  static GroupGalleryImage? _matchCachedHash(
+    String localDHash,
+    List<({GroupGalleryImage image, String hash})> cached,
+  ) {
+    for (final entry in cached) {
+      if (hammingDistance(localDHash, entry.hash) <= 2) {
+        return entry.image;
+      }
+    }
+    return null;
+  }
+
+  static Future<String?> _safeComputeDHashForFile(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      return await compute(_computeDHashFromFilePathIsolate, file.path);
+    } catch (e) {
+      log('Error checking local file for duplicate: $e');
+      return null;
+    }
+  }
+
+  /// Checks a batch of local [files] against cached gallery hashes off the
+  /// main UI isolate, returning those that appear to duplicate existing items.
+  static Future<List<File>> findDuplicatesForLocalFiles({
+    required List<File> files,
+    required List<GroupGalleryImage> existingImages,
+  }) async {
+    if (files.isEmpty || existingImages.isEmpty) return const <File>[];
+    final cached = await _loadCachedGalleryHashes(existingImages);
+    if (cached.isEmpty) return const <File>[];
+
+    final duplicates = <File>[];
+    const batchSize = 4;
+    for (var start = 0; start < files.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, files.length);
+      final slice = files.sublist(start, end);
+      final hashes = await Future.wait(slice.map(_safeComputeDHashForFile));
+      for (var i = 0; i < slice.length; i++) {
+        final localHash = hashes[i];
+        if (localHash != null && _matchCachedHash(localHash, cached) != null) {
+          duplicates.add(slice[i]);
+        }
+      }
+    }
+    return duplicates;
+  }
+
   /// Checks if a local file being uploaded already exists in target gallery images
-  /// by comparing file hash (MD5) or perceptual dHash.
+  /// by comparing file hash (MD5) or perceptual dHash off the main UI isolate.
   static Future<GroupGalleryImage?> findDuplicateForLocalFile({
     required File file,
     required List<GroupGalleryImage> existingImages,
   }) async {
-    if (!file.existsSync() || existingImages.isEmpty) return null;
+    if (existingImages.isEmpty || !await file.exists()) return null;
+    final cached = await _loadCachedGalleryHashes(existingImages);
+    if (cached.isEmpty) return null;
 
-    try {
-      final bytes = await file.readAsBytes();
-      final localDHash = computeDHashFromBytes(bytes);
-      if (localDHash == null) return null;
-
-      for (final existing in existingImages) {
-        if (!existing.isImage) continue;
-
-        // Check if existing image is cached locally and has identical dHash
-        final imageKey = existing.imageId.isNotEmpty
-            ? existing.imageId
-            : md5.convert(utf8.encode(existing.imageUrl)).toString();
-
-        final cachedHash = await getCachedHash(imageKey);
-        if (cachedHash != null) {
-          final distance = hammingDistance(localDHash, cachedHash);
-          if (distance <= 2) {
-            // Highly identical duplicate found
-            return existing;
-          }
-        }
-      }
-    } catch (e) {
-      log('Error checking local file for duplicate: $e');
-    }
-    return null;
+    final localDHash = await _safeComputeDHashForFile(file);
+    if (localDHash == null) return null;
+    return _matchCachedHash(localDHash, cached);
   }
 }

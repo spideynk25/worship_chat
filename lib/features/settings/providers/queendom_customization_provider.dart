@@ -36,6 +36,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
   static const String allFamiliesPrefKey = 'queendom_all_families_key';
   static const String allCategoriesPrefKey = 'queendom_all_categories_key';
   static const String suppressedFamiliesPrefKey = 'queendom_suppressed_families_key';
+  static const String suppressedCategoriesPrefKey = 'queendom_suppressed_categories_key';
 
   // Legacy keys for backwards-compatibility
   static const String legacyCustomFamiliesPrefKey = 'queendom_custom_families_key';
@@ -43,11 +44,13 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
   Future<void>? _initialLoadFuture;
   Set<String> _suppressedFamilies = {};
+  Set<String> _suppressedCategories = {};
   int _mutationEpoch = 0;
 
   @override
   QueendomCustomizationState build() {
     _suppressedFamilies = {};
+    _suppressedCategories = {};
     _mutationEpoch = 0;
     _initialLoadFuture = _loadFromPrefs();
     return const QueendomCustomizationState();
@@ -80,6 +83,78 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     return cat;
   }
 
+  /// Promotes/inserts the built-in Mystique category directly between Elfwitch
+  /// and Enchantress (even when previously saved as a trailing user category).
+  static ({List<QueendomCategory> categories, bool changed}) _reconcileBuiltInCategories(
+    List<QueendomCategory> source, {
+    required Set<String> suppressedCategories,
+  }) {
+    final result = <QueendomCategory>[];
+    final seenLower = <String>{};
+    QueendomCategory? existingMystique;
+
+    for (final raw in source) {
+      final migrated = _migrateDefaultTitleIfNeeded(raw);
+      final posLower = migrated.position.trim().toLowerCase();
+      final titleLower = migrated.title.trim().toLowerCase();
+      final isMystique = posLower == 'mystique' ||
+          titleLower == 'mystique' ||
+          titleLower == 'mystiques';
+      if (isMystique) {
+        existingMystique ??= migrated;
+        continue;
+      }
+      if (posLower.isEmpty || !seenLower.add(posLower)) continue;
+      result.add(migrated);
+    }
+
+    final elfIndex = result.indexWhere(
+      (c) => c.position.trim().toLowerCase() == 'elfwitch',
+    );
+    final encIndex = result.indexWhere(
+      (c) => c.position.trim().toLowerCase() == 'enchantress',
+    );
+    final mystiqueDefault = QueendomCategory.defaultCategories.firstWhere(
+      (c) => c.position == 'Mystique',
+    );
+
+    if (existingMystique != null) {
+      final promoted = existingMystique.copyWith(
+        position: 'Mystique',
+        title: existingMystique.title.trim().isNotEmpty
+            ? existingMystique.title.trim()
+            : mystiqueDefault.title,
+        isCustom: false,
+      );
+      final insertIdx = elfIndex != -1
+          ? elfIndex + 1
+          : (encIndex != -1 ? encIndex : result.length);
+      result.insert(insertIdx, promoted);
+    } else if (!suppressedCategories.contains('mystique') &&
+        (elfIndex != -1 || encIndex != -1)) {
+      final insertIdx = elfIndex != -1 ? elfIndex + 1 : encIndex;
+      result.insert(insertIdx, mystiqueDefault);
+    }
+
+    bool changed = result.length != source.length;
+    if (!changed) {
+      for (int i = 0; i < result.length; i++) {
+        final a = result[i];
+        final b = source[i];
+        if (a.title != b.title ||
+            a.position != b.position ||
+            a.color.toARGB32() != b.color.toARGB32() ||
+            a.emoji != b.emoji ||
+            a.hasOtherFamilies != b.hasOtherFamilies ||
+            a.isCustom != b.isCustom) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    return (categories: result, changed: changed);
+  }
+
   Future<void> _ensureInitialized() async {
     await (_initialLoadFuture ?? Future<void>.value());
   }
@@ -91,6 +166,12 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
       final rawSuppressed = prefs.getStringList(suppressedFamiliesPrefKey) ?? [];
       final loadedSuppressed = rawSuppressed
+          .map((s) => s.trim().toLowerCase())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      final rawSuppressedCats =
+          prefs.getStringList(suppressedCategoriesPrefKey) ?? [];
+      final loadedSuppressedCategories = rawSuppressedCats
           .map((s) => s.trim().toLowerCase())
           .where((s) => s.isNotEmpty)
           .toSet();
@@ -125,7 +206,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
 
       // 2. Load categories (prefer allCategoriesPrefKey; fall back to legacy custom categories)
       List<QueendomCategory> loadedCategories = [];
-      bool migratedTitles = false;
+      bool saveReconciledCategories = false;
       if (prefs.containsKey(allCategoriesPrefKey)) {
         final rawList = prefs.getStringList(allCategoriesPrefKey) ?? [];
         for (final raw in rawList) {
@@ -135,7 +216,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
             if (cat.position.isNotEmpty) {
               final migrated = _migrateDefaultTitleIfNeeded(cat);
               if (migrated.title != cat.title) {
-                migratedTitles = true;
+                saveReconciledCategories = true;
               }
               loadedCategories.add(migrated);
             }
@@ -143,8 +224,18 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
         }
         if (loadedCategories.isEmpty) {
           loadedCategories = List.from(QueendomCategory.defaultCategories);
-        } else if (migratedTitles) {
-          await _saveCategories(loadedCategories);
+        } else {
+          final reconciled = _reconcileBuiltInCategories(
+            loadedCategories,
+            suppressedCategories: loadedSuppressedCategories,
+          );
+          if (reconciled.changed) {
+            loadedCategories = reconciled.categories;
+            saveReconciledCategories = true;
+          }
+          if (saveReconciledCategories) {
+            await _saveCategories(loadedCategories, syncCloud: false);
+          }
         }
       } else if (prefs.containsKey(legacyCustomCategoriesPrefKey)) {
         final legacyRaw = prefs.getStringList(legacyCustomCategoriesPrefKey) ?? [];
@@ -158,13 +249,18 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
             }
           } catch (_) {}
         }
-        loadedCategories = [...QueendomCategory.defaultCategories, ...customCats];
+        final reconciled = _reconcileBuiltInCategories(
+          [...QueendomCategory.defaultCategories, ...customCats],
+          suppressedCategories: loadedSuppressedCategories,
+        );
+        loadedCategories = reconciled.categories;
       } else {
         loadedCategories = List.from(QueendomCategory.defaultCategories);
       }
 
       if (!ref.mounted || startEpoch != _mutationEpoch) return;
       _suppressedFamilies = loadedSuppressed;
+      _suppressedCategories = loadedSuppressedCategories;
       state = state.copyWith(
         families: mergedFamilies,
         categories: loadedCategories,
@@ -267,6 +363,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       List<String> workingFamilies = List<String>.from(state.families);
       List<QueendomCategory> workingCategories = List<QueendomCategory>.from(state.categories);
       final workingSuppressed = Set<String>.from(_suppressedFamilies);
+      final workingSuppressedCategories = Set<String>.from(_suppressedCategories);
       bool changed = false;
 
       // 1. Pull cloud customization backup from users/<uid>
@@ -283,6 +380,16 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
             final s = item?.toString().trim().toLowerCase() ?? '';
             if (s.isNotEmpty && !workingFamilies.any((f) => f.toLowerCase() == s)) {
               if (workingSuppressed.add(s)) changed = true;
+            }
+          }
+        }
+        final cloudSuppressedCats = rawCloud['suppressedCategories'];
+        if (cloudSuppressedCats is List) {
+          for (final item in cloudSuppressedCats) {
+            final s = item?.toString().trim().toLowerCase() ?? '';
+            if (s.isNotEmpty &&
+                !workingCategories.any((c) => c.position.toLowerCase() == s)) {
+              if (workingSuppressedCategories.add(s)) changed = true;
             }
           }
         }
@@ -317,6 +424,15 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
         }
       }
 
+      final reconciledCloud = _reconcileBuiltInCategories(
+        workingCategories,
+        suppressedCategories: workingSuppressedCategories,
+      );
+      if (reconciledCloud.changed) {
+        workingCategories = reconciledCloud.categories;
+        changed = true;
+      }
+
       // 2. Discover any family names already stored on user's Firestore groups
       final groupsSnap = await firestore
           .collection('groups')
@@ -340,12 +456,14 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
       if (changed) {
         _mutationEpoch++;
         _suppressedFamilies = workingSuppressed;
+        _suppressedCategories = workingSuppressedCategories;
         state = state.copyWith(
           families: workingFamilies,
           categories: workingCategories,
         );
         QueendomCustomizationService.instance.updateState(state);
         await _saveSuppressedFamilies(workingSuppressed);
+        await _saveSuppressedCategories(workingSuppressedCategories);
         await _saveFamilies(workingFamilies, syncCloud: false);
         await _saveCategories(workingCategories, syncCloud: false);
       }
@@ -373,6 +491,13 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     } catch (_) {}
   }
 
+  Future<void> _saveSuppressedCategories(Set<String> suppressed) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(suppressedCategoriesPrefKey, suppressed.toList());
+    } catch (_) {}
+  }
+
   Future<void> _backupToFirestore({
     required List<String> families,
     required List<QueendomCategory> categories,
@@ -386,6 +511,7 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
         'queendomCustomization': {
           'families': families,
           'suppressedFamilies': suppressedFamilies.toList(),
+          'suppressedCategories': _suppressedCategories.toList(),
           'categories': categories.map((c) => c.toJson()).toList(),
         },
       }, SetOptions(merge: true));
@@ -571,13 +697,22 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     }
 
     _mutationEpoch++;
+    if (_suppressedCategories.remove(cleanPos.toLowerCase())) {
+      await _saveSuppressedCategories(_suppressedCategories);
+    }
+
+    final isBuiltIn = state.isDefaultCategory(cleanPos);
     final categoryToSave = newCategory.copyWith(
       position: cleanPos,
       title: cleanTitle,
-      isCustom: true,
+      isCustom: !isBuiltIn,
     );
 
-    final updatedCategories = [...state.categories, categoryToSave];
+    final reconciled = _reconcileBuiltInCategories(
+      [...state.categories, categoryToSave],
+      suppressedCategories: _suppressedCategories,
+    );
+    final updatedCategories = reconciled.categories;
     state = state.copyWith(categories: updatedCategories);
     QueendomCustomizationService.instance.updateState(state);
 
@@ -649,6 +784,10 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     }
 
     _mutationEpoch++;
+    if (_suppressedCategories.add(target.toLowerCase())) {
+      await _saveSuppressedCategories(_suppressedCategories);
+    }
+
     final updatedCategories = state.categories
         .where((c) => c.position.toLowerCase() != target.toLowerCase())
         .toList();
@@ -659,10 +798,13 @@ class QueendomCustomizationNotifier extends Notifier<QueendomCustomizationState>
     return (success: true, message: 'Category "$target" removed successfully');
   }
 
-  /// Resets all categories back to original 13 defaults.
+  /// Resets all categories back to defaults.
   Future<({bool success, String message})> resetCategoriesToDefault() async {
     await _ensureInitialized();
     _mutationEpoch++;
+    _suppressedCategories.clear();
+    await _saveSuppressedCategories(_suppressedCategories);
+
     final defaultCats = List<QueendomCategory>.from(QueendomCategory.defaultCategories);
     state = state.copyWith(categories: defaultCats);
     QueendomCustomizationService.instance.updateState(state);

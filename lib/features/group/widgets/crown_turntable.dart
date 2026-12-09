@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/features/group/widgets/aura_elixiria_3d_crown.dart';
 import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
 
 /// Set to true if dragging feels like it rotates the crown the wrong way.
@@ -31,6 +32,14 @@ class CrownTurntableCache {
   static bool isReady(String key) {
     final f = _frames[key];
     return f != null && !f.any((e) => e == null);
+  }
+
+  static void clear() {
+    _frames.clear();
+    _listeners.clear();
+    _loading.clear();
+    _missing.clear();
+    _order.clear();
   }
 
   static List<ui.Image?>? framesFor(String key) =>
@@ -100,32 +109,39 @@ class TurntableCrownPainter extends CustomPainter {
   final List<ui.Image?> frames;
   final double yaw;
   final Color glowColor;
+  final bool enableShadow;
 
   const TurntableCrownPainter({
     required this.frames,
     required this.yaw,
     required this.glowColor,
+    this.enableShadow = true,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height, cx = w / 2, cy = h / 2;
 
-    // Floor shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, cy + h * 0.40),
-        width: w * 0.70,
-        height: w * 0.16,
-      ),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.45)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
-    );
+    if (enableShadow) {
+      // Floor shadow
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(cx, cy + h * 0.40),
+          width: w * 0.70,
+          height: w * 0.16,
+        ),
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.45)
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.normal,
+            (w * 0.046).clamp(1.5, 12.0),
+          ),
+      );
+    }
 
     // Soft aura
     final auraRect = Rect.fromCenter(
-      center: Offset(cx, cy + h * 0.05),
+      center: Offset(cx, enableShadow ? (cy + h * 0.05) : cy),
       width: w,
       height: h * 0.85,
     );
@@ -174,18 +190,43 @@ class TurntableCrownPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant TurntableCrownPainter old) =>
-      old.yaw != yaw || old.frames != frames || old.glowColor != glowColor;
+      old.yaw != yaw ||
+      old.frames != frames ||
+      old.glowColor != glowColor ||
+      old.enableShadow != enableShadow;
 }
 
-/// Real 3D frames if they exist for this crown, otherwise the universal royal 3D painter.
+/// Returns true when [assetPath] refers to the Aura Elixiria royal crown
+/// which uses a full real-time 3D multi-part mesh model.
+bool isAuraElixiriaCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'aura_elixiria' || lower == 'aura_elixeria';
+}
+
+/// Real 3D mesh model when supported for this crown, pre-rendered frames if
+/// present, or the universal cylinder painter fallback.
 CustomPainter buildCrownPainter({
   required String assetPath,
-  required ui.Image frontImage,
+  ui.Image? frontImage,
+  ui.Image? profileImage,
   ui.Image? rearImage,
   required double yaw,
   required double pitch,
   required Color glowColor,
+  bool enableShadow = true,
+  double zoom = 1.0,
+  bool wireframeOverlay = false,
 }) {
+  if (isAuraElixiriaCrownAsset(assetPath)) {
+    return AuraElixiria3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
   final key = CrownTurntableCache.keyFromAsset(assetPath);
   final frames = CrownTurntableCache.framesFor(key);
   if (frames != null) {
@@ -193,15 +234,18 @@ CustomPainter buildCrownPainter({
       frames: frames,
       yaw: yaw,
       glowColor: glowColor,
+      enableShadow: enableShadow,
     );
   }
   final isQueenImperial = assetPath.toLowerCase().contains('queen.png');
   return CylinderCrownPainter(
-    frontImage: frontImage,
+    frontImage: frontImage!,
+    profileImage: profileImage,
     rearImage: rearImage,
     yaw: yaw,
     pitch: pitch,
     glowColor: glowColor,
     hasVelvet: isQueenImperial,
+    enableShadow: enableShadow,
   );
 }

@@ -1335,6 +1335,12 @@ class ChatRepository {
           fileData = file;
         }
 
+        if (file is File && (fileData == null || fileData!.isEmpty)) {
+          throw Exception(
+            'Failed to upload $messageType. Please check your connection and try again.',
+          );
+        }
+
         // Embed groupId into fileMessageData for grouped-media support
         if (groupId != null && groupId.isNotEmpty && fileData != null) {
           try {

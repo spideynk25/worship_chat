@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/dashboard/widgets/desktop_media_target_sheet.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
@@ -16,6 +20,7 @@ import 'package:worship_chat/features/group/repository/group_gallery_repository.
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/services/desktop_media_intake_service.dart';
+import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 import 'package:worship_chat/models/user_model.dart';
@@ -503,5 +508,216 @@ void main() {
       expect(pickedGroup?.groupId, 'g2');
       expect(pickedImages?.length, 1);
     });
+
+    test(
+      'DuplicateDetectionService.findDuplicatesForLocalFiles runs off-isolate and skips when gallery cache is empty',
+      () async {
+        final hiveDir = await Directory.systemTemp.createTemp('dup_batch_hive_');
+        addTearDown(() async {
+          await Hive.close();
+          if (await hiveDir.exists()) {
+            await hiveDir.delete(recursive: true);
+          }
+        });
+        Hive.init(hiveDir.path);
+
+        final gradientImg = img.Image(width: 32, height: 32);
+        for (int y = 0; y < 32; y++) {
+          for (int x = 0; x < 32; x++) {
+            final lum = (255 - x * 7).clamp(0, 255);
+            gradientImg.setPixelRgb(x, y, lum, lum, lum);
+          }
+        }
+        final gradBytes = Uint8List.fromList(img.encodePng(gradientImg));
+        final gradFile = File(p.join(tempDir.path, 'grad.png'))
+          ..writeAsBytesSync(gradBytes);
+
+        // No cached hashes -> fast empty result even with un-hashed existing images.
+        final uncachedExisting = [
+          GroupGalleryImage(
+            imageId: 'uncached_1',
+            groupId: 'g1',
+            imageUrl: 'https://example.com/1.png',
+            uploadedBy: 'u1',
+            uploadedByName: 'User',
+            uploadedAt: DateTime(2026),
+          ),
+        ];
+        final emptyResult =
+            await DuplicateDetectionService.findDuplicatesForLocalFiles(
+          files: [gradFile],
+          existingImages: uncachedExisting,
+        );
+        expect(emptyResult, isEmpty);
+
+        // With cached hash -> matches duplicate local file off main isolate.
+        final expectedHash = DuplicateDetectionService.computeDHashFromBytes(
+          gradBytes,
+        )!;
+        await DuplicateDetectionService.cacheHash('cached_dup_1', expectedHash);
+
+        final flatFile = File(p.join(tempDir.path, 'other.png'))
+          ..writeAsBytesSync(_createMinimalPngBytes());
+
+        final matched =
+            await DuplicateDetectionService.findDuplicatesForLocalFiles(
+          files: [gradFile, flatFile],
+          existingImages: [
+            GroupGalleryImage(
+              imageId: 'cached_dup_1',
+              groupId: 'g1',
+              imageUrl: 'https://example.com/dup.png',
+              uploadedBy: 'u1',
+              uploadedByName: 'User',
+              uploadedAt: DateTime(2026),
+            ),
+          ],
+        );
+        expect(matched.map((f) => f.path).toList(), [gradFile.path]);
+      },
+    );
+
+    test(
+      'GroupGalleryRepository.uploadImages uploads concurrently in bounded worker pool',
+      () async {
+        addTearDown(() => BackgroundTaskService.instance.resetForTests());
+
+        final files = List.generate(
+          6,
+          (i) => File(p.join(tempDir.path, 'batch_$i.png'))
+            ..writeAsBytesSync(_createMinimalPngBytes()),
+        );
+
+        int inFlight = 0;
+        int maxObservedInFlight = 0;
+        final gate = Completer<void>();
+        int startedCount = 0;
+
+        final galleryStore = _FakeGalleryFirestore();
+        final repo = GroupGalleryRepository(
+          firestore: galleryStore,
+          auth: _FakeUploadAuth(),
+          imageUploader: (file, type, {onProgress}) async {
+            inFlight++;
+            if (inFlight > maxObservedInFlight) {
+              maxObservedInFlight = inFlight;
+            }
+            startedCount++;
+            if (startedCount >= 4 && !gate.isCompleted) {
+              gate.complete();
+            }
+            await gate.future.timeout(const Duration(seconds: 2));
+            onProgress?.call(100, 100);
+            inFlight--;
+            return 'https://cdn.example.com/${p.basename(file.path)}';
+          },
+        );
+
+        final progressUpdates = <int>[];
+        final uploaded = await repo.uploadImages(
+          groupId: 'g_fast',
+          imageFiles: files,
+          uploaderName: 'Tester',
+          onProgress: (done, total) => progressUpdates.add(done),
+        );
+
+        expect(uploaded, 6);
+        expect(maxObservedInFlight, 4);
+        expect(progressUpdates.length, 6);
+        expect(galleryStore.savedGalleryDocs.length, 6);
+        expect(galleryStore.groupUpdates.length, 1);
+      },
+    );
   });
+}
+
+class _FakeUploadUser implements User {
+  @override
+  String get uid => 'u_upload_test';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeUploadAuth implements FirebaseAuth {
+  final _FakeUploadUser _user = _FakeUploadUser();
+
+  @override
+  User? get currentUser => _user;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeGalleryFirestore implements FirebaseFirestore {
+  final List<Map<String, dynamic>> savedGalleryDocs = [];
+  final List<Map<String, dynamic>> groupUpdates = [];
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
+      _FakeRootCollection(savedGalleryDocs, groupUpdates);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeRootCollection implements CollectionReference<Map<String, dynamic>> {
+  final List<Map<String, dynamic>> savedGalleryDocs;
+  final List<Map<String, dynamic>> groupUpdates;
+  _FakeRootCollection(this.savedGalleryDocs, this.groupUpdates);
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) =>
+      _FakeGroupDocument(savedGalleryDocs, groupUpdates);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeGroupDocument implements DocumentReference<Map<String, dynamic>> {
+  final List<Map<String, dynamic>> savedGalleryDocs;
+  final List<Map<String, dynamic>> groupUpdates;
+  _FakeGroupDocument(this.savedGalleryDocs, this.groupUpdates);
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
+      _FakeSubCollection(savedGalleryDocs);
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    groupUpdates.add(Map<String, dynamic>.from(data));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeSubCollection implements CollectionReference<Map<String, dynamic>> {
+  final List<Map<String, dynamic>> savedGalleryDocs;
+  _FakeSubCollection(this.savedGalleryDocs);
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) =>
+      _FakeGalleryItemDoc(savedGalleryDocs);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeGalleryItemDoc implements DocumentReference<Map<String, dynamic>> {
+  final List<Map<String, dynamic>> savedGalleryDocs;
+  _FakeGalleryItemDoc(this.savedGalleryDocs);
+
+  @override
+  Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
+    savedGalleryDocs.add(data);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

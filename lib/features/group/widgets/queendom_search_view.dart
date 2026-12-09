@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/queendom_desktop_layout.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
 import 'package:worship_chat/models/group.dart';
@@ -987,7 +988,7 @@ class _QueendomSearchViewState extends State<QueendomSearchView> {
 
   // ── Results List ───────────────────────────────────────────────────────────
   Widget _buildResultsList(List<GroupModel> results, String? currentUserId) {
-    return ListView.builder(
+    return ResponsiveQueendomCardList(
       controller: _scrollController,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 30),

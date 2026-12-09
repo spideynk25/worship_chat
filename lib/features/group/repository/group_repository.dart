@@ -1214,10 +1214,14 @@ class GroupRepository {
       try {
         log('📢 _sendGroupNotificationAsync called with ${fcmToken.length} candidate tokens for group "$groupName" ($groupId)');
         // Backend notify/index.js targets FCM registration tokens rather than FIDs.
-        // ignore: deprecated_member_use
-        final currentUserToken = await FirebaseMessaging.instance.getToken();
+        String? currentUserToken;
+        try {
+          // ignore: deprecated_member_use
+          currentUserToken = await FirebaseMessaging.instance.getToken();
+        } catch (_) {}
 
         List<String> validTokens = fcmToken
+            .map((token) => token.trim())
             .where((token) => token.isNotEmpty && token != currentUserToken)
             .toSet()
             .toList();
@@ -1598,6 +1602,12 @@ class GroupRepository {
           fileData = file;
         }
 
+        if (file is File && (fileData == null || fileData!.isEmpty)) {
+          throw Exception(
+            'Failed to upload $messageType. Please check your connection and try again.',
+          );
+        }
+
         // Embed mediaGroupId into fileMessageData for grouped-media support
         if (mediaGroupId != null && mediaGroupId.isNotEmpty && fileData != null) {
           try {
@@ -1684,6 +1694,7 @@ class GroupRepository {
           showSnackBar(context: context, content: e.toString());
         }
       } catch (_) {}
+      rethrow;
     }
   }
 

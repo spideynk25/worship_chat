@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
@@ -309,52 +311,226 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
             stops: const [0.0, 0.48, 1.0],
           ),
         ),
-        child: Column(
-          children: [
-            if (state.messages.isNotEmpty)
-              _buildCompanionWhisper(
-                profile: profile,
-                isSending: state.isSending,
-                mood: mood,
-                statusText: activeTask != null && !activeTask.isCompleted
-                    ? activeTask.message
-                    : state.sendingStatus,
-                reactionIndex: safeReactionIndex,
-              ),
-            Expanded(
-              child: state.messages.isEmpty
-                  ? _buildEmptyState(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isStudioSplit =
+                AppCapabilities.current.isDesktop &&
+                constraints.maxWidth >= 900;
+            final bubbleMaxCap = isStudioSplit ? 540.0 : 580.0;
+
+            final mainChatColumn = DesktopConstrainedBody(
+              maxWidth: 880,
+              child: Column(
+                children: [
+                  if (state.messages.isNotEmpty)
+                    _buildCompanionWhisper(
                       profile: profile,
-                      mood: mood,
-                      reactionIndex: safeReactionIndex,
-                    )
-                  : AiCompanionChatMessagesList(
-                      controller: _scrollController,
-                      messages: state.messages,
                       isSending: state.isSending,
-                      typingStatusText: state.sendingStatus,
                       mood: mood,
-                      character: characterId,
-                      padding: const EdgeInsets.fromLTRB(12, 12, 14, 10),
-                      bubbleMaxWidthBuilder: (msg) =>
-                          MediaQuery.sizeOf(context).width *
-                          (msg.isUser ? 0.80 : 0.76),
+                      statusText: activeTask != null && !activeTask.isCompleted
+                          ? activeTask.message
+                          : state.sendingStatus,
+                      reactionIndex: safeReactionIndex,
                     ),
-            ),
-            AiCompanionChatInputBar(
-              controller: _inputController,
-              isSending: state.isSending,
-              hintText: 'Message ${profile.name}...',
-              accentColor: profile.primaryColor,
-              onMediaMenuTap: () => showAiMediaQuickActionsSheet(
-                context: context,
-                profile: profile,
-                onSubmit: (prompt, reqs) => _send(prompt, reqs),
+                  Expanded(
+                    child: state.messages.isEmpty
+                        ? _buildEmptyState(
+                            profile: profile,
+                            mood: mood,
+                            reactionIndex: safeReactionIndex,
+                            compactInStudio: isStudioSplit,
+                          )
+                        : AiCompanionChatMessagesList(
+                            controller: _scrollController,
+                            messages: state.messages,
+                            isSending: state.isSending,
+                            typingStatusText: state.sendingStatus,
+                            mood: mood,
+                            character: characterId,
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                            bubbleMaxWidthBuilder: (msg) {
+                              final baseWidth = isStudioSplit
+                                  ? (constraints.maxWidth - 310)
+                                  : constraints.maxWidth;
+                              final fractionWidth =
+                                  baseWidth * (msg.isUser ? 0.72 : 0.70);
+                              return fractionWidth.clamp(220.0, bubbleMaxCap);
+                            },
+                          ),
+                  ),
+                  AiCompanionChatInputBar(
+                    controller: _inputController,
+                    isSending: state.isSending,
+                    hintText: 'Message ${profile.name}...',
+                    accentColor: profile.primaryColor,
+                    onMediaMenuTap: () => showAiMediaQuickActionsSheet(
+                      context: context,
+                      profile: profile,
+                      onSubmit: (prompt, reqs) => _send(prompt, reqs),
+                    ),
+                    onSend: () => _send(),
+                  ),
+                ],
               ),
-              onSend: () => _send(),
-            ),
-          ],
+            );
+
+            if (!isStudioSplit) return mainChatColumn;
+
+            return Row(
+              children: [
+                _buildDesktopCompanionPane(
+                  profile: profile,
+                  mood: mood,
+                  state: state,
+                  activeTask: activeTask,
+                  reactionIndex: safeReactionIndex,
+                ),
+                Expanded(child: mainChatColumn),
+              ],
+            );
+          },
         ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopCompanionPane({
+    required AiCharacterProfile profile,
+    required AiCompanionAvatarMood mood,
+    required AiAssistantState state,
+    required AiLiveTaskState? activeTask,
+    required int reactionIndex,
+  }) {
+    final prompts = aiCompanionPromptsForScreen(null, character: profile.id);
+    final isWorking = mood == AiCompanionAvatarMood.working;
+    final statusColor = isWorking
+        ? const Color(0xFF38BDF8)
+        : state.isSending
+            ? profile.thinkingColor
+            : profile.primaryColor;
+    final statusLabel = isWorking
+        ? (activeTask?.title ?? state.sendingStatus ?? profile.workingStatus)
+        : state.isSending
+            ? (state.sendingStatus ?? profile.thinkingStatus)
+            : _isExcited
+                ? profile.readyTagline
+                : profile.roleSubtitle;
+
+    return Container(
+      width: 300,
+      decoration: BoxDecoration(
+        color: const Color(0xFF100E1B).withValues(alpha: 0.9),
+        border: Border(
+          right: BorderSide(
+            color: profile.primaryColor.withValues(alpha: 0.16),
+          ),
+        ),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+        children: [
+          Center(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: 156,
+                  height: 186,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        profile.primaryColor.withValues(alpha: 0.28),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+                AiCompanionAvatar(
+                  size: 132,
+                  height: 172,
+                  mood: mood,
+                  character: profile.id,
+                  showPetals: true,
+                  onTap: () => _triggerExcitedPulse(
+                    profile,
+                    profile.tapLines[reactionIndex],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            profile.name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: statusColor.withValues(alpha: 0.42)),
+              ),
+              child: Text(
+                statusLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: profile.softColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF171428),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: profile.primaryColor.withValues(alpha: 0.22),
+              ),
+            ),
+            child: Text(
+              _isExcited
+                  ? '"${profile.tapLines[reactionIndex]}"'
+                  : profile.welcomeQuote,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                height: 1.4,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'QUICK STARTS',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.44),
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final q in prompts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _buildPromptTile(q, profile),
+            ),
+        ],
       ),
     );
   }
@@ -431,7 +607,45 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     required AiCharacterProfile profile,
     required AiCompanionAvatarMood mood,
     required int reactionIndex,
+    bool compactInStudio = false,
   }) {
+    if (compactInStudio) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 42,
+                color: profile.primaryColor.withValues(alpha: 0.75),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Ask ${profile.shortName} anything',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Pick a Quick Start on the left or write a message below.\nPress Enter to send, Shift+Enter for a new line.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.56),
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final prompts = aiCompanionPromptsForScreen(null, character: profile.id);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
