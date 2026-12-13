@@ -265,9 +265,23 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                 label: 'Family',
                 value: '${group.family} Family',
                 accentColor: _accentColor,
+                onTap: () {
+                  final famAsset =
+                      QueendomFamilyEmblemHelper.getAsset(group.family);
+                  if (famAsset != null) {
+                    Royal3dCrownWidget.showVault(
+                      context: context,
+                      assetPath: famAsset,
+                      glowColor: _accentColor,
+                    );
+                  }
+                },
                 trailing: QueendomFamilyEmblemWidget(
                   family: group.family,
-                  size: 24,
+                  size: 26,
+                  interactive3d: true,
+                  enableInspect: true,
+                  idleFloating: false,
                 ),
               ),
               _Hairline(),
@@ -1190,6 +1204,9 @@ class _GroupHeroHeader extends StatelessWidget {
       fallbackText: group?.effectiveLivingPlace,
       accentColor: accentColor,
       size: 26,
+      interactive3d: true,
+      enableInspect: true,
+      idleFloating: true,
     );
     if (familyBadge != null) return familyBadge;
 
@@ -1398,36 +1415,57 @@ class _GroupHeroHeader extends StatelessWidget {
                   if (group?.family != null &&
                       group!.family!.isNotEmpty &&
                       group!.family != 'None')
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.18),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: accentColor.withValues(alpha: 0.55),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          QueendomFamilyEmblemWidget(
-                            family: group!.family,
-                            size: 15,
+                        onTap: () {
+                          final famAsset = QueendomFamilyEmblemHelper.getAsset(
+                              group!.family);
+                          if (famAsset != null) {
+                            Royal3dCrownWidget.showVault(
+                              context: context,
+                              assetPath: famAsset,
+                              glowColor: accentColor,
+                            );
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${group!.family} Family',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: accentColor,
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: accentColor.withValues(alpha: 0.55),
+                              width: 0.8,
                             ),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              QueendomFamilyEmblemWidget(
+                                family: group!.family,
+                                size: 18,
+                                interactive3d: true,
+                                enableInspect: true,
+                                idleFloating: false,
+                                glowColor: accentColor,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '${group!.family} Family',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   Container(

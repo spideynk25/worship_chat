@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 
 /// Descriptor for a single Queendom rank/category rendered in the Queendom
@@ -84,6 +85,53 @@ class QueendomDesktopCategorySidebar extends StatelessWidget {
               },
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const RoyalCrownArmoryScreen(),
+                ),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFD700).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFFFD700).withValues(alpha: 0.38),
+                  ),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.threed_rotation_rounded,
+                      color: Color(0xFFFFD700),
+                      size: 16,
+                    ),
+                    SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        '3D Crowns & Houses',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Color(0xFFFFD700),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -145,7 +193,12 @@ class _DesktopCategoryTileState extends State<_DesktopCategoryTile> {
               QueendomEmblemWidget(
                 position: entry.position,
                 emoji: entry.emoji,
-                size: 26,
+                size: 28,
+                interactive3d: true,
+                idleFloating: isSelected || _hovered,
+                enableShadow: false,
+                enableInspect: false,
+                glowColor: safeColor,
               ),
               const SizedBox(width: 10),
               Expanded(

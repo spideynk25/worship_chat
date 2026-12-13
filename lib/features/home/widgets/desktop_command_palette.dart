@@ -16,6 +16,7 @@ import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/recent_gallery_photos_screen.dart';
+import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/services/recent_folders_service.dart';
 import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.dart';
 import 'package:worship_chat/features/home/screens/photo_count_screen.dart';
@@ -199,6 +200,19 @@ class _DesktopCommandPaletteState extends ConsumerState<DesktopCommandPalette> {
         onSelect: () => Navigator.pushNamed(
           rootNavContext,
           AiAssistantScreen.routeName,
+        ),
+      ),
+      CommandPaletteEntry(
+        id: 'tool_crown_armory',
+        title: 'Royal 3D Crown Armory',
+        subtitle: 'Inspect all 14 rank crowns & 14 Royal House crests in live 3D',
+        category: CommandPaletteItemCategory.screen,
+        icon: Icons.workspace_premium_rounded,
+        accentColor: const Color(0xFFFFD700),
+        extraKeywords: '3d crown armory museum vault compare crests family',
+        onSelect: () => Navigator.push(
+          rootNavContext,
+          MaterialPageRoute(builder: (_) => const RoyalCrownArmoryScreen()),
         ),
       ),
       CommandPaletteEntry(

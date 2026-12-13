@@ -990,6 +990,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                     group?.effectiveLivingPlace ?? widget.name,
                                 accentColor: _accentColor,
                                 size: 13.5,
+                                interactive3d: true,
+                                enableInspect: true,
+                                idleFloating: false,
                               ),
                               badgeBottomOffset: 0,
                               badgeRightOffset: 0,
@@ -1108,41 +1111,63 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                 ),
                                 if (hasFamily) ...[
                                   const SizedBox(height: 2.0),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5.0,
-                                      vertical: 1.0,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _accentColor
-                                          .withValues(alpha: 0.2),
-                                      borderRadius:
-                                          BorderRadius.circular(4),
-                                      border: Border.all(
-                                        color: _accentColor
-                                            .withValues(alpha: 0.5),
-                                        width: 0.6,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        QueendomFamilyEmblemWidget(
-                                          family: family,
-                                          size: 10,
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(4),
+                                      onTap: () {
+                                        final famAsset =
+                                            QueendomFamilyEmblemHelper.getAsset(
+                                                family);
+                                        if (famAsset != null) {
+                                          Royal3dCrownWidget.showVault(
+                                            context: context,
+                                            assetPath: famAsset,
+                                            glowColor: _accentColor,
+                                          );
+                                        }
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5.0,
+                                          vertical: 1.0,
                                         ),
-                                        const SizedBox(width: 3.0),
-                                        Text(
-                                          '$family Family',
-                                          style: TextStyle(
-                                            fontSize: 9.0,
-                                            color: Colors.white
-                                                .withValues(alpha: 0.9),
-                                            fontWeight: FontWeight.w600,
+                                        decoration: BoxDecoration(
+                                          color: _accentColor
+                                              .withValues(alpha: 0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                          border: Border.all(
+                                            color: _accentColor
+                                                .withValues(alpha: 0.5),
+                                            width: 0.6,
                                           ),
-                                          maxLines: 1,
                                         ),
-                                      ],
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            QueendomFamilyEmblemWidget(
+                                              family: family,
+                                              size: 13,
+                                              interactive3d: true,
+                                              enableInspect: true,
+                                              idleFloating: false,
+                                              glowColor: _accentColor,
+                                            ),
+                                            const SizedBox(width: 3.0),
+                                            Text(
+                                              '$family Family',
+                                              style: TextStyle(
+                                                fontSize: 9.0,
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.9),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                              maxLines: 1,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1864,10 +1889,14 @@ class RoyalSanctuaryAppBarBottom extends StatelessWidget
             if (hasFamily) ...[
               const SizedBox(width: 6),
               Tooltip(
-                message: '$family Family',
+                message: '$family Family (Tap to inspect 3D Emblem)',
                 child: QueendomFamilyEmblemWidget(
                   family: family,
-                  size: 18,
+                  size: 20,
+                  interactive3d: true,
+                  enableInspect: true,
+                  idleFloating: false,
+                  glowColor: bannerColor,
                 ),
               ),
             ],

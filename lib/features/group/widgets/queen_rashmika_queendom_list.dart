@@ -10,6 +10,7 @@ import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
+import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
@@ -37,6 +38,7 @@ class _QueenRashmikaQueendomListState
   int selectedCategoryIndex = 0;
   bool _isSearchOpen = false;
   final ValueNotifier<bool> _isWishingCategory = ValueNotifier<bool>(false);
+  int _wishCelebrationTick = 0;
 
   // One ScrollController per category tab so each list remembers its own
   // position independently.
@@ -206,6 +208,8 @@ class _QueenRashmikaQueendomListState
             size: 36,
             interactive3d: true,
             enableInspect: true,
+            glowColor: selectedCategory.color,
+            celebrationTrigger: _wishCelebrationTick,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -265,12 +269,14 @@ class _QueenRashmikaQueendomListState
                                 isWishingNotifier: _isWishingCategory,
                                 isMounted: () => mounted,
                                 onComplete: () {
-                                  if (mounted && _pendingGroups != null) {
-                                    setState(() {
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _wishCelebrationTick++;
+                                    if (_pendingGroups != null) {
                                       _groups = _pendingGroups;
                                       _pendingGroups = null;
-                                    });
-                                  }
+                                    }
+                                  });
                                 },
                               ),
                       child: Container(
@@ -396,6 +402,47 @@ class _QueenRashmikaQueendomListState
                           size: 20,
                         ),
                       ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'View 3D Crowns & Family Emblems',
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  splashColor: Colors.white.withValues(alpha: 0.25),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const RoyalCrownArmoryScreen(
+                          initialTabIndex: 1,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(8.5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.24),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFFFD700).withValues(alpha: 0.55),
+                        width: 1.1,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.shield_moon_rounded,
+                      color: Color(0xFFFFD700),
+                      size: 18,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -975,6 +1022,9 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                     fallbackText: widget.group.effectiveLivingPlace,
                     accentColor: color,
                     size: 14.0,
+                    interactive3d: true,
+                    enableInspect: true,
+                    idleFloating: false,
                     overlayWidget: (!AppCapabilities.current.isDesktop &&
                             widget.hasUnseen)
                         ? Container(
@@ -1088,43 +1138,65 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                           if (widget.group.family != null &&
                               widget.group.family!.trim().isNotEmpty &&
                               widget.group.family!.trim() != 'None')
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.3),
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: color.withValues(alpha: 0.6),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  QueendomFamilyEmblemWidget(
-                                    family: widget.group.family,
-                                    size: 13,
+                                onTap: () {
+                                  final famAsset =
+                                      QueendomFamilyEmblemHelper.getAsset(
+                                          widget.group.family);
+                                  if (famAsset != null) {
+                                    Royal3dCrownWidget.showVault(
+                                      context: context,
+                                      assetPath: famAsset,
+                                      glowColor: color,
+                                    );
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
                                   ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      '${widget.group.family!.trim()} Family',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: HSLColor.fromColor(color)
-                                            .withLightness(0.85)
-                                            .withSaturation(0.6)
-                                            .toColor(),
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: 0.3),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: color.withValues(alpha: 0.6),
+                                      width: 0.8,
                                     ),
                                   ),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      QueendomFamilyEmblemWidget(
+                                        family: widget.group.family,
+                                        size: 15,
+                                        interactive3d: true,
+                                        enableInspect: true,
+                                        idleFloating: false,
+                                        glowColor: color,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          '${widget.group.family!.trim()} Family',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: HSLColor.fromColor(color)
+                                                .withLightness(0.85)
+                                                .withSaturation(0.6)
+                                                .toColor(),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
 

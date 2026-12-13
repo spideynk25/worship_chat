@@ -3,8 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
+import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_engine.dart';
 import 'package:worship_chat/features/group/widgets/crown_turntable.dart';
+import 'package:worship_chat/features/group/widgets/family_crest_3d.dart';
 
 /// In-memory cache for decoded crown [ui.Image]s (front + optional rear).
 class CrownImageCache {
@@ -114,6 +117,8 @@ class Royal3dCrownWidget extends StatefulWidget {
   final bool enableInspect;
   final Color? glowColor;
   final VoidCallback? onTap;
+  final CrownLightingPreset3d lightingPreset;
+  final int celebrationTrigger;
 
   const Royal3dCrownWidget({
     super.key,
@@ -129,6 +134,8 @@ class Royal3dCrownWidget extends StatefulWidget {
     this.enableInspect = true,
     this.glowColor,
     this.onTap,
+    this.lightingPreset = CrownLightingPreset3d.royalGold,
+    this.celebrationTrigger = 0,
   });
 
   @override
@@ -139,11 +146,17 @@ class Royal3dCrownWidget extends StatefulWidget {
     String? position,
     String? emoji,
     String? assetPath,
+    String? title,
     Color? glowColor,
+    CrownLightingPreset3d initialLighting = CrownLightingPreset3d.royalGold,
   }) {
     final asset = assetPath ??
         QueendomEmblemHelper.getAsset(position: position, emoji: emoji);
     if (asset == null) return;
+    final familySpec = FamilyCrest3dModel.specForAsset(asset);
+    final resolvedTitle =
+        title ?? familySpec?.title ?? position ?? 'Royal Crown';
+    final resolvedGlow = glowColor ?? familySpec?.accentColor;
 
     showModalBottomSheet(
       context: context,
@@ -151,9 +164,10 @@ class Royal3dCrownWidget extends StatefulWidget {
       isScrollControlled: true,
       builder: (ctx) => _RoyalCrownInspectSheet(
         assetPath: asset,
-        title: position ?? 'Royal Crown',
+        title: resolvedTitle,
         emoji: emoji,
-        glowColor: glowColor,
+        glowColor: resolvedGlow,
+        initialLighting: initialLighting,
       ),
     );
   }
@@ -164,6 +178,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
   late final AnimationController _idleController;
   late final AnimationController _springController;
   late final AnimationController _pulseController;
+  late final AnimationController _coronationController;
 
   double _dragTiltX = 0.0; // yaw   (-1.2 .. 1.2)
   double _dragTiltY = 0.0; // pitch (-1.2 .. 1.2)
@@ -178,7 +193,10 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     _idleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3400),
-    )..repeat();
+    );
+    if (widget.idleFloating) {
+      _idleController.repeat();
+    }
 
     _springController = AnimationController(
       vsync: this,
@@ -188,6 +206,11 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
+    );
+
+    _coronationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
     );
   }
 
@@ -214,6 +237,16 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
         oldWidget.emoji != widget.emoji) {
       _resolveImage();
     }
+    if (oldWidget.idleFloating != widget.idleFloating) {
+      if (widget.idleFloating) {
+        if (!_idleController.isAnimating) _idleController.repeat();
+      } else {
+        _idleController.stop();
+      }
+    }
+    if (widget.celebrationTrigger > oldWidget.celebrationTrigger) {
+      _coronationController.forward(from: 0.0);
+    }
   }
 
   String? _asset() =>
@@ -238,6 +271,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     _idleController.dispose();
     _springController.dispose();
     _pulseController.dispose();
+    _coronationController.dispose();
     super.dispose();
   }
 
@@ -298,15 +332,17 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     } else if (widget.enableInspect) {
       final asset = _asset();
       if (asset == null) return;
+      final familySpec = FamilyCrest3dModel.specForAsset(asset);
       showModalBottomSheet(
         context: context,
         backgroundColor: Colors.transparent,
         isScrollControlled: true,
         builder: (ctx) => _RoyalCrownInspectSheet(
           assetPath: asset,
-          title: widget.position ?? 'Royal Crown',
+          title: widget.position ?? familySpec?.title ?? 'Royal Crown',
           emoji: widget.emoji,
-          glowColor: widget.glowColor,
+          glowColor: widget.glowColor ?? familySpec?.accentColor,
+          initialLighting: widget.lightingPreset,
         ),
       );
     }
@@ -333,6 +369,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
         _idleController,
         _springController,
         _pulseController,
+        _coronationController,
       ]),
       builder: (context, child) {
         double currentX;
@@ -372,23 +409,31 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
           }
         }
 
-        final has3dMesh = isAuraElixiriaCrownAsset(asset);
-        final yawAngle = currentX * (has3dMesh ? 0.62 : 0.52);
+        final has3dMesh = hasReal3dMeshCrown(asset);
+        final coronationSpin = _coronationController.isAnimating
+            ? Curves.easeInOutCubic.transform(_coronationController.value) *
+                math.pi *
+                2.0
+            : 0.0;
+        final yawAngle = currentX * (has3dMesh ? 0.62 : 0.52) + coronationSpin;
         final pitchAngle = -currentY * 0.34 - (has3dMesh ? 0.16 : 0.0);
 
         final Widget crownDisplay;
         if (has3dMesh || cachedUiImage != null) {
-          crownDisplay = CustomPaint(
-            size: Size(widget.size, widget.size),
-            painter: buildCrownPainter(
-              assetPath: asset,
-              frontImage: cachedUiImage,
-              profileImage: profileImage,
-              rearImage: rearImage,
-              yaw: yawAngle,
-              pitch: pitchAngle,
-              glowColor: effectiveGlow,
-              enableShadow: widget.enableShadow,
+          crownDisplay = RepaintBoundary(
+            child: CustomPaint(
+              size: Size(widget.size, widget.size),
+              painter: buildCrownPainter(
+                assetPath: asset,
+                frontImage: cachedUiImage,
+                profileImage: profileImage,
+                rearImage: rearImage,
+                yaw: yawAngle,
+                pitch: pitchAngle,
+                glowColor: effectiveGlow,
+                enableShadow: widget.enableShadow,
+                lightingPreset: widget.lightingPreset,
+              ),
             ),
           );
         } else {
@@ -438,12 +483,14 @@ class _RoyalCrownInspectSheet extends StatefulWidget {
   final String title;
   final String? emoji;
   final Color? glowColor;
+  final CrownLightingPreset3d initialLighting;
 
   const _RoyalCrownInspectSheet({
     required this.assetPath,
     required this.title,
     this.emoji,
     this.glowColor,
+    this.initialLighting = CrownLightingPreset3d.royalGold,
   });
 
   @override
@@ -455,6 +502,8 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
     with TickerProviderStateMixin {
   late final AnimationController _turntableController;
   late final AnimationController _inertiaController;
+  late final AnimationController _coronationController;
+  late CrownLightingPreset3d _lightingPreset;
   double _manualRotX = -0.22; // pitch: slight elevated showroom angle
   double _manualRotY = 0.0; // yaw
   double _zoom = 1.0;
@@ -469,6 +518,7 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
   @override
   void initState() {
     super.initState();
+    _lightingPreset = widget.initialLighting;
     _turntableController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
@@ -477,6 +527,10 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..addListener(_onInertiaTick);
+    _coronationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..addListener(() => setState(() {}));
   }
 
   void _onInertiaTick() {
@@ -511,9 +565,18 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
 
   @override
   void dispose() {
+    _coronationController.dispose();
     _inertiaController.dispose();
     _turntableController.dispose();
     super.dispose();
+  }
+
+  void _triggerCoronationSpin() {
+    _inertiaController.stop();
+    setState(() {
+      _autoTurntable = false;
+    });
+    _coronationController.forward(from: 0.0);
   }
 
   void _setPresetAngle(double targetYaw, double targetPitch) {
@@ -528,7 +591,9 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
   @override
   Widget build(BuildContext context) {
     final effectiveColor = widget.glowColor ?? const Color(0xFFE5A93C);
-    final isMeshModel = isAuraElixiriaCrownAsset(widget.assetPath);
+    final familySpec = FamilyCrest3dModel.specForAsset(widget.assetPath);
+    final isFamilyCrest = familySpec != null;
+    final isMeshModel = hasReal3dMeshCrown(widget.assetPath);
     final cachedImage = CrownImageCache.get(widget.assetPath);
     final profileAsset = CrownImageCache.getProfilePath(widget.assetPath);
     final profileImage =
@@ -539,9 +604,12 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
     return AiCompanionBottomSheet(
       scrollable: true,
       accentColor: effectiveColor,
-      badgeIcon: Icons.workspace_premium_rounded,
-      cueHint: 'displaying the 3D royal crown',
-      padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
+      badgeIcon:
+          isFamilyCrest ? Icons.shield_rounded : Icons.workspace_premium_rounded,
+      cueHint: isFamilyCrest
+          ? 'displaying the 3D royal family emblem'
+          : 'displaying the 3D royal crown',
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -558,7 +626,7 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
           ),
           const SizedBox(height: 4),
           Text(
-            '3D ROYAL CROWN VAULT',
+            isFamilyCrest ? '3D ROYAL HOUSE CREST' : '3D ROYAL CROWN VAULT',
             style: TextStyle(
               color: effectiveColor,
               fontSize: 10,
@@ -566,7 +634,7 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
               letterSpacing: 2.2,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
 
           // 3D turntable / orbit viewport
           Listener(
@@ -617,7 +685,7 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
                 }
               },
               child: Container(
-                height: 275,
+                height: 235,
                 width: double.infinity,
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
@@ -688,11 +756,18 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
                               frontImage: cachedImage,
                               profileImage: profileImage,
                               rearImage: rearImage,
-                              yaw: totalYaw,
+                              yaw: totalYaw +
+                                  (_coronationController.isAnimating
+                                      ? Curves.easeInOutCubic.transform(
+                                              _coronationController.value) *
+                                          math.pi *
+                                          2.0
+                                      : 0.0),
                               pitch: totalPitch,
                               glowColor: effectiveColor,
                               zoom: _zoom,
                               wireframeOverlay: _wireframeOverlay,
+                              lightingPreset: _lightingPreset,
                             ),
                           ),
                           if (isMeshModel) ...[
@@ -811,11 +886,54 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
                 effectiveColor,
                 isActive: _autoTurntable,
               ),
+              if (isMeshModel)
+                _buildPresetChip(
+                  "CORONATION",
+                  _triggerCoronationSpin,
+                  effectiveColor,
+                  isActive: _coronationController.isAnimating,
+                ),
             ],
           ),
-          const SizedBox(height: 12),
+          if (isMeshModel) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              children: [
+                ...CrownLightingPreset3d.values.map(
+                  (preset) => _buildPresetChip(
+                    preset.shortLabel,
+                    () => setState(() => _lightingPreset = preset),
+                    preset.accentColor,
+                    isActive: _lightingPreset == preset,
+                  ),
+                ),
+                _buildPresetChip(
+                  isFamilyCrest ? "ALL 14 HOUSES" : "ARMORY",
+                  () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(
+                      MaterialPageRoute(
+                        builder: (_) => RoyalCrownArmoryScreen(
+                          initialTabIndex: isFamilyCrest ? 1 : 0,
+                          initialArtifactId: isFamilyCrest
+                              ? 'family_${familySpec.familyName.toLowerCase()}'
+                              : null,
+                        ),
+                      ),
+                    );
+                  },
+                  effectiveColor,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
 
-          // Hint
+          // Hint / Craft Subtitle
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
@@ -825,7 +943,8 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'Drag in any direction to rotate in 3D',
+                  familySpec?.subtitle ??
+                      'Drag in any direction to rotate in 3D',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.65),
@@ -836,7 +955,7 @@ class _RoyalCrownInspectSheetState extends State<_RoyalCrownInspectSheet>
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
 
           // Dismiss
           SizedBox(

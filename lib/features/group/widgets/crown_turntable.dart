@@ -2,7 +2,22 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/group/widgets/aura_elixiria_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/core_supreme_3d_crown.dart';
 import 'package:worship_chat/features/group/widgets/cylinder_crown_painter.dart';
+import 'package:worship_chat/features/group/widgets/dark_angel_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/demi_goddess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/elfwitch_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/enchantress_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/first_born_princess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/goddess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/golden_blossom_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/mystique_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/queen_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/second_born_princess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/supreme_goddess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_engine.dart';
+import 'package:worship_chat/features/group/widgets/family_crest_3d.dart';
+import 'package:worship_chat/features/group/widgets/third_born_princess_3d_crown.dart';
 
 /// Set to true if dragging feels like it rotates the crown the wrong way.
 const bool kFlipTurntable = false;
@@ -196,15 +211,141 @@ class TurntableCrownPainter extends CustomPainter {
       old.enableShadow != enableShadow;
 }
 
-/// Returns true when [assetPath] refers to the Aura Elixiria royal crown
-/// which uses a full real-time 3D multi-part mesh model.
+/// Returns true when [assetPath] refers to the Aura Elixiria royal crown.
 bool isAuraElixiriaCrownAsset(String assetPath) {
   final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
   return lower == 'aura_elixiria' || lower == 'aura_elixeria';
 }
 
-/// Real 3D mesh model when supported for this crown, pre-rendered frames if
-/// present, or the universal cylinder painter fallback.
+/// Returns true when [assetPath] refers to the Core Supreme Goddess crown.
+bool isCoreSupremeCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'core_supreme';
+}
+
+/// Returns true when [assetPath] refers to the Supreme Goddess crown.
+bool isSupremeGoddessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'supreme_goddess';
+}
+
+/// Returns true when [assetPath] refers to the Golden Blossom Goddess crown.
+bool isGoldenBlossomCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'golden_blossom';
+}
+
+/// Returns true when [assetPath] refers to the Goddess crown.
+bool isGoddessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'goddess';
+}
+
+/// Returns true when [assetPath] refers to the Demi Goddess crown.
+bool isDemiGoddessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'demi_goddess';
+}
+
+/// Returns true when [assetPath] refers to the Dark Angel crown.
+bool isDarkAngelCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'dark_angel';
+}
+
+/// Returns true when [assetPath] refers to the Queen Imperial crown.
+bool isQueenCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'queen';
+}
+
+/// Returns true when [assetPath] refers to the Elfwitch crown.
+bool isElfwitchCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'elfwitch';
+}
+
+/// Returns true when [assetPath] refers to the Mystique crown.
+bool isMystiqueCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'mystique';
+}
+
+/// Returns true when [assetPath] refers to the Enchantress crown.
+bool isEnchantressCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'enchantress';
+}
+
+/// Returns true when [assetPath] refers to the First Born Princess crown.
+bool isFirstBornPrincessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'first_born_princess';
+}
+
+/// Returns true when [assetPath] refers to the Second Born Princess crown.
+bool isSecondBornPrincessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'second_born_princess';
+}
+
+/// Returns true when [assetPath] refers to the Third Born Princess crown.
+bool isThirdBornPrincessCrownAsset(String assetPath) {
+  final lower = CrownTurntableCache.keyFromAsset(assetPath).toLowerCase();
+  return lower == 'third_born_princess';
+}
+
+/// Returns true when [assetPath] represents one of the 14 Royal House Crests.
+bool isFamilyCrestAsset(String assetPath) =>
+    FamilyCrest3dModel.isFamilyCrestAsset(assetPath);
+
+/// Resolves the baked real-time 3D mesh for any of the 14 rank crowns or
+/// 14 Royal Family Crests, or null if not backed by a parametric 3D CAD mesh.
+CrownMesh3dData? resolveCrown3dMesh(String assetPath) {
+  if (isAuraElixiriaCrownAsset(assetPath)) return AuraElixiria3dModel.mesh;
+  if (isCoreSupremeCrownAsset(assetPath)) return CoreSupreme3dModel.mesh;
+  if (isSupremeGoddessCrownAsset(assetPath)) return SupremeGoddess3dModel.mesh;
+  if (isGoldenBlossomCrownAsset(assetPath)) return GoldenBlossom3dModel.mesh;
+  if (isGoddessCrownAsset(assetPath)) return Goddess3dModel.mesh;
+  if (isDemiGoddessCrownAsset(assetPath)) return DemiGoddess3dModel.mesh;
+  if (isDarkAngelCrownAsset(assetPath)) return DarkAngel3dModel.mesh;
+  if (isQueenCrownAsset(assetPath)) return Queen3dModel.mesh;
+  if (isElfwitchCrownAsset(assetPath)) return Elfwitch3dModel.mesh;
+  if (isMystiqueCrownAsset(assetPath)) return Mystique3dModel.mesh;
+  if (isEnchantressCrownAsset(assetPath)) return Enchantress3dModel.mesh;
+  if (isFirstBornPrincessCrownAsset(assetPath)) {
+    return FirstBornPrincess3dModel.mesh;
+  }
+  if (isSecondBornPrincessCrownAsset(assetPath)) {
+    return SecondBornPrincess3dModel.mesh;
+  }
+  if (isThirdBornPrincessCrownAsset(assetPath)) {
+    return ThirdBornPrincess3dModel.mesh;
+  }
+  return FamilyCrest3dModel.meshForAsset(assetPath);
+}
+
+/// Returns true for any crown or family crest backed by a full real-time 3D
+/// multi-part mesh.
+bool hasReal3dMeshCrown(String assetPath) =>
+    isAuraElixiriaCrownAsset(assetPath) ||
+    isCoreSupremeCrownAsset(assetPath) ||
+    isSupremeGoddessCrownAsset(assetPath) ||
+    isGoldenBlossomCrownAsset(assetPath) ||
+    isGoddessCrownAsset(assetPath) ||
+    isDemiGoddessCrownAsset(assetPath) ||
+    isDarkAngelCrownAsset(assetPath) ||
+    isQueenCrownAsset(assetPath) ||
+    isElfwitchCrownAsset(assetPath) ||
+    isMystiqueCrownAsset(assetPath) ||
+    isEnchantressCrownAsset(assetPath) ||
+    isFirstBornPrincessCrownAsset(assetPath) ||
+    isSecondBornPrincessCrownAsset(assetPath) ||
+    isThirdBornPrincessCrownAsset(assetPath) ||
+    isFamilyCrestAsset(assetPath);
+
+/// Real 3D mesh model when supported for this crown or family crest,
+/// pre-rendered frames if present, or the universal cylinder painter fallback.
 CustomPainter buildCrownPainter({
   required String assetPath,
   ui.Image? frontImage,
@@ -216,9 +357,168 @@ CustomPainter buildCrownPainter({
   bool enableShadow = true,
   double zoom = 1.0,
   bool wireframeOverlay = false,
+  CrownLightingPreset3d lightingPreset = CrownLightingPreset3d.royalGold,
 }) {
+  final familySpec = FamilyCrest3dModel.specForAsset(assetPath);
+  if (familySpec != null) {
+    return FamilyCrest3dPainter(
+      spec: familySpec,
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+      lightingPreset: lightingPreset,
+    );
+  }
+  if (lightingPreset != CrownLightingPreset3d.royalGold) {
+    final mesh = resolveCrown3dMesh(assetPath);
+    if (mesh != null) {
+      return CrownMesh3dPainter(
+        mesh: mesh,
+        yaw: yaw,
+        pitch: pitch,
+        glowColor: glowColor,
+        enableShadow: enableShadow,
+        zoom: zoom,
+        wireframeOverlay: wireframeOverlay,
+        lightingPreset: lightingPreset,
+      );
+    }
+  }
   if (isAuraElixiriaCrownAsset(assetPath)) {
     return AuraElixiria3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isCoreSupremeCrownAsset(assetPath)) {
+    return CoreSupreme3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isSupremeGoddessCrownAsset(assetPath)) {
+    return SupremeGoddess3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isGoldenBlossomCrownAsset(assetPath)) {
+    return GoldenBlossom3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isGoddessCrownAsset(assetPath)) {
+    return Goddess3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isDemiGoddessCrownAsset(assetPath)) {
+    return DemiGoddess3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isDarkAngelCrownAsset(assetPath)) {
+    return DarkAngel3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isQueenCrownAsset(assetPath)) {
+    return Queen3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isElfwitchCrownAsset(assetPath)) {
+    return Elfwitch3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isMystiqueCrownAsset(assetPath)) {
+    return Mystique3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isEnchantressCrownAsset(assetPath)) {
+    return Enchantress3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isFirstBornPrincessCrownAsset(assetPath)) {
+    return FirstBornPrincess3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isSecondBornPrincessCrownAsset(assetPath)) {
+    return SecondBornPrincess3dCrownPainter(
+      yaw: yaw,
+      pitch: pitch,
+      glowColor: glowColor,
+      enableShadow: enableShadow,
+      zoom: zoom,
+      wireframeOverlay: wireframeOverlay,
+    );
+  }
+  if (isThirdBornPrincessCrownAsset(assetPath)) {
+    return ThirdBornPrincess3dCrownPainter(
       yaw: yaw,
       pitch: pitch,
       glowColor: glowColor,

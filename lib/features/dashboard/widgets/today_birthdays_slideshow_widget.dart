@@ -1258,6 +1258,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
   Timer? _slideshowTimer;
   int _currentPhotoIndex = 0;
   bool _isUserInteracting = false;
+  int _coronationSpinTick = 0;
 
   int _calculateInitialPage() {
     if (widget.photos.isEmpty) return 0;
@@ -1271,6 +1272,11 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
     _currentPhotoIndex = 0;
     _pageController = PageController(initialPage: _calculateInitialPage());
     _startTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        setState(() => _coronationSpinTick = 1);
+      }
+    });
   }
 
   @override
@@ -1365,6 +1371,9 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
           widget.event.connectedGroupName,
       title: TodayBirthdaysSlideshowWidget.formatBirthdayEventTitle(widget.event),
     );
+    final gridCrownAsset = QueendomEmblemHelper.getAssetFromLivingPlace(celebrantName) ??
+        QueendomEmblemHelper.getAsset(position: celebrantName) ??
+        (queendomType != null ? 'assets/emojis/queen.png' : null);
 
     return GestureDetector(
       onLongPress: _navigateToGroup,
@@ -1509,6 +1518,34 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
                         borderColor: widget.accentColor,
                       ),
                     ),
+                  // Live 3D Crown Badge (top-right of square card)
+                  if (gridCrownAsset != null)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.48),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: widget.accentColor.withValues(alpha: 0.45),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Royal3dCrownWidget(
+                          assetPath: gridCrownAsset,
+                          position: celebrantName,
+                          size: 24,
+                          interactive: false,
+                          idleFloating: false,
+                          enableShadow: false,
+                          enableInspect: true,
+                          glowColor: widget.accentColor,
+                          celebrationTrigger: _coronationSpinTick,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1523,6 +1560,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
                     const BorderRadius.vertical(bottom: Radius.circular(18)),
                 onTap: () {
                   HapticFeedback.selectionClick();
+                  setState(() => _coronationSpinTick++);
                   Clipboard.setData(ClipboardData(text: shortWish));
                   AppSnackBar.success(
                     context,
@@ -1591,6 +1629,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
   Timer? _slideshowTimer;
   int _currentPhotoIndex = 0;
   bool _isUserInteracting = false;
+  int _coronationSpinTick = 0;
 
   int _calculateInitialPage() {
     if (widget.photos.isEmpty) return 0;
@@ -1604,6 +1643,11 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
     _currentPhotoIndex = 0;
     _pageController = PageController(initialPage: _calculateInitialPage());
     _startTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        setState(() => _coronationSpinTick = 1);
+      }
+    });
   }
 
   @override
@@ -1823,11 +1867,35 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
             child: Row(
               children: [
-                if (queendomType != null)
+                if (queendomType != null) ...[
                   QueendomBadgeWidget(
                     queendomType: queendomType,
                     size: 36,
                     borderColor: widget.accentColor,
+                  ),
+                  if (categoryAsset != null) ...[
+                    const SizedBox(width: 6),
+                    Royal3dCrownWidget(
+                      assetPath: categoryAsset,
+                      position: celebrationCategory,
+                      size: 32,
+                      idleFloating: false,
+                      enableShadow: false,
+                      enableInspect: true,
+                      glowColor: widget.accentColor,
+                      celebrationTrigger: _coronationSpinTick,
+                    ),
+                  ],
+                ] else if (categoryAsset != null)
+                  Royal3dCrownWidget(
+                    assetPath: categoryAsset,
+                    position: celebrationCategory,
+                    size: 38,
+                    idleFloating: false,
+                    enableShadow: false,
+                    enableInspect: true,
+                    glowColor: widget.accentColor,
+                    celebrationTrigger: _coronationSpinTick,
                   )
                 else
                   Container(
@@ -1848,19 +1916,10 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                         ),
                       ],
                     ),
-                    child: categoryAsset != null
-                        ? Image.asset(
-                            categoryAsset,
-                            width: 16,
-                            height: 16,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) =>
-                                const Text('🎂', style: TextStyle(fontSize: 15)),
-                          )
-                        : const Text(
-                            '🎂',
-                            style: TextStyle(fontSize: 15),
-                          ),
+                    child: const Text(
+                      '🎂',
+                      style: TextStyle(fontSize: 15),
+                    ),
                   ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2055,6 +2114,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                 borderRadius: BorderRadius.circular(16),
                 onTap: () {
                   HapticFeedback.selectionClick();
+                  setState(() => _coronationSpinTick++);
                   Clipboard.setData(ClipboardData(text: shortWish));
                   AppSnackBar.success(
                     context,
@@ -2101,13 +2161,16 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                         const SizedBox(width: 10),
                       ] else ...[
                         if (categoryAsset != null)
-                          Image.asset(
-                            categoryAsset,
-                            width: 18,
-                            height: 18,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) =>
-                                const Text('🎂', style: TextStyle(fontSize: 18)),
+                          Royal3dCrownWidget(
+                            assetPath: categoryAsset,
+                            position: celebrationCategory,
+                            size: 26,
+                            interactive: false,
+                            idleFloating: false,
+                            enableShadow: false,
+                            enableInspect: false,
+                            glowColor: widget.accentColor,
+                            celebrationTrigger: _coronationSpinTick,
                           )
                         else
                           const Text(

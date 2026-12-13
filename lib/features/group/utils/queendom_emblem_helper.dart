@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_engine.dart';
+import 'package:worship_chat/features/group/widgets/family_crest_3d.dart';
 import 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 export 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 
@@ -436,6 +438,11 @@ class QueendomEmblemWidget extends StatelessWidget {
   final Widget? fallback;
   final bool interactive3d;
   final bool enableInspect;
+  final bool idleFloating;
+  final bool? enableShadow;
+  final Color? glowColor;
+  final CrownLightingPreset3d lightingPreset;
+  final int celebrationTrigger;
 
   const QueendomEmblemWidget({
     super.key,
@@ -445,6 +452,11 @@ class QueendomEmblemWidget extends StatelessWidget {
     this.fallback,
     this.interactive3d = false,
     this.enableInspect = false,
+    this.idleFloating = true,
+    this.enableShadow,
+    this.glowColor,
+    this.lightingPreset = CrownLightingPreset3d.royalGold,
+    this.celebrationTrigger = 0,
   });
 
   @override
@@ -459,8 +471,12 @@ class QueendomEmblemWidget extends StatelessWidget {
         emoji: emoji,
         size: size,
         fallback: fallback,
-        enableShadow: size >= 64,
+        idleFloating: idleFloating,
+        enableShadow: enableShadow ?? (size >= 64),
         enableInspect: enableInspect,
+        glowColor: glowColor,
+        lightingPreset: lightingPreset,
+        celebrationTrigger: celebrationTrigger,
       );
     }
 
@@ -534,12 +550,17 @@ class QueendomFamilyEmblemHelper {
 
   /// Builds a glowing circular royal badge displaying the Queendom Family Crest
   /// outside the avatar/profile circle.
+  /// Set [interactive3d] to render the live 3D crest model and [enableInspect]
+  /// to let users tap the badge to view & spin the crest in the 3D Vault.
   static Widget? buildFamilyEmblemBadge({
     String? family,
     String? fallbackText,
     required Color accentColor,
     double size = 16.0,
     Widget? overlayWidget,
+    bool interactive3d = false,
+    bool enableInspect = false,
+    bool idleFloating = false,
   }) {
     String? asset = getAsset(family);
     if (asset == null && fallbackText != null && fallbackText.isNotEmpty) {
@@ -548,6 +569,7 @@ class QueendomFamilyEmblemHelper {
       }
     }
     if (asset == null) return null;
+    final familySpec = FamilyCrest3dModel.specForAsset(asset);
 
     final badgeChild = Container(
       padding: EdgeInsets.all((size * 0.16).clamp(2.0, 4.0)),
@@ -571,13 +593,34 @@ class QueendomFamilyEmblemHelper {
           ),
         ],
       ),
-      child: Image.asset(
-        asset,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      ),
+      child: interactive3d
+          ? Royal3dCrownWidget(
+              assetPath: asset,
+              position: familySpec?.title ??
+                  (family != null && family.isNotEmpty
+                      ? '$family Family'
+                      : 'Royal House Crest'),
+              size: size,
+              interactive: true,
+              idleFloating: idleFloating,
+              enableShadow: false,
+              enableInspect: enableInspect,
+              glowColor: accentColor,
+              fallback: Image.asset(
+                asset,
+                width: size,
+                height: size,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            )
+          : Image.asset(
+              asset,
+              width: size,
+              height: size,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
     );
 
     if (overlayWidget != null) {
@@ -599,12 +642,26 @@ class QueendomFamilyEmblemWidget extends StatelessWidget {
   final String? family;
   final double size;
   final Widget? fallback;
+  final bool interactive3d;
+  final bool enableInspect;
+  final bool idleFloating;
+  final bool? enableShadow;
+  final Color? glowColor;
+  final CrownLightingPreset3d lightingPreset;
+  final int celebrationTrigger;
 
   const QueendomFamilyEmblemWidget({
     super.key,
     required this.family,
     this.size = 14.0,
     this.fallback,
+    this.interactive3d = false,
+    this.enableInspect = false,
+    this.idleFloating = true,
+    this.enableShadow,
+    this.glowColor,
+    this.lightingPreset = CrownLightingPreset3d.royalGold,
+    this.celebrationTrigger = 0,
   });
 
   @override
@@ -620,6 +677,28 @@ class QueendomFamilyEmblemWidget extends StatelessWidget {
             );
       }
       return fallback ?? const SizedBox.shrink();
+    }
+
+    if (interactive3d) {
+      final spec = FamilyCrest3dModel.specForAsset(asset);
+      return Royal3dCrownWidget(
+        assetPath: asset,
+        position: spec?.title ?? '$family Family',
+        size: size,
+        fallback: fallback ??
+            Image.asset(
+              asset,
+              width: size,
+              height: size,
+              fit: BoxFit.contain,
+            ),
+        idleFloating: idleFloating,
+        enableShadow: enableShadow ?? (size >= 64),
+        enableInspect: enableInspect,
+        glowColor: glowColor ?? spec?.accentColor,
+        lightingPreset: lightingPreset,
+        celebrationTrigger: celebrationTrigger,
+      );
     }
 
     return Image.asset(
