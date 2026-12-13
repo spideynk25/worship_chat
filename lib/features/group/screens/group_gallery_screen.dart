@@ -33,6 +33,7 @@ import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
 import 'package:worship_chat/features/group/services/desktop_media_intake_service.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
+import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/group/services/gallery_media_service.dart';
@@ -138,6 +139,14 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       curve: Curves.elasticOut,
     );
     _fabAnimController.forward();
+    if (_group == null) {
+      Future.microtask(() async {
+        final resolved = await _resolveGroupForEdit();
+        if (mounted && _group == null && resolved != null) {
+          setState(() => _group = resolved);
+        }
+      });
+    }
     if (AppCapabilities.current.isDesktop) {
       _setupDesktopMediaIntake();
     }
@@ -1090,6 +1099,83 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
               size: 20,
             ),
             onPressed: _handleDesktopPaste,
+          ),
+        if (_group != null)
+          Builder(
+            builder: (context) {
+              final group = _group!;
+              final crownTitle =
+                  QueendomEmblemHelper.resolveCrownTitleForGroup(group);
+              if (crownTitle == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Center(
+                  child: Tooltip(
+                    message: 'Preview $crownTitle Crown',
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: const ValueKey('gallery_crown_preview_button'),
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => QueendomEmblemHelper.showMistressCrownVault(
+                          context: context,
+                          group: group,
+                          glowColor: _accent,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: _accent.withValues(alpha: 0.55),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              QueendomEmblemWidget(
+                                position: group.position,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.sizeOf(context).width >= 680
+                                          ? 180
+                                          : 96,
+                                ),
+                                child: Text(
+                                  '$crownTitle Crown',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: _accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.threed_rotation_rounded,
+                                size: 13,
+                                color: _accent,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         if (!AppCapabilities.current.chatEnabled)
           IconButton(

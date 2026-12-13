@@ -397,4 +397,63 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Desktop GroupGalleryScreen displays mistress 3D Crown preview button and opens Vault in original color',
+    (tester) async {
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.macOS,
+        isTablet: false,
+      );
+      final fakeRepo = FakeGroupGallerySelectionRepo(Stream.value(testPhotos));
+      final galleryController = GroupGalleryController(repository: fakeRepo);
+      final mainElfwitch = GroupModel(
+        senderId: 'u1',
+        name: 'Shilpa Shetty',
+        groupId: 'group_test_1',
+        lastMessage: '',
+        groupPic: '',
+        membersUid: const ['u1'],
+        fcmTokens: const [],
+        unseenMessages: const {},
+        queendom: 'Queen Pooja',
+        position: 'Elfwitch',
+        family: 'Main',
+      );
+      final groupController = FakeGroupCtrlForGalleryEdit([mainElfwitch]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            groupGalleryControllerProvider.overrideWithValue(galleryController),
+            groupControllerProvider.overrideWithValue(groupController),
+          ],
+          child: const MaterialApp(
+            home: GroupGalleryScreen(
+              groupId: 'group_test_1',
+              groupName: 'Shilpa Shetty',
+              accentColor: Color(0xFF2ECC71),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final crownButton = find.byKey(const ValueKey('gallery_crown_preview_button'));
+      expect(crownButton, findsOneWidget);
+      expect(find.text('Main Elfwitch Crown'), findsOneWidget);
+
+      await tester.tap(crownButton);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('MAIN ELFWITCH'), findsOneWidget);
+      expect(find.text('SHILPA SHETTY • HOUSE OF MAIN CROWN'), findsOneWidget);
+      expect(find.text('GOLD'), findsNothing);
+      expect(find.text('MOONLIT'), findsNothing);
+      expect(find.text('RUBY'), findsNothing);
+      expect(find.text('OBSIDIAN'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

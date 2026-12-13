@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_compositor.dart';
 import 'package:worship_chat/features/group/widgets/crown_3d_engine.dart';
 import 'package:worship_chat/features/group/widgets/family_crest_3d.dart';
 import 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
+import 'package:worship_chat/models/group.dart';
 export 'package:worship_chat/features/group/widgets/royal_3d_crown_widget.dart';
 
 /// Helper and widgets for rendering custom Queendom royal emblems instead of
@@ -266,6 +268,163 @@ class QueendomEmblemHelper {
     return badgeChild;
   }
 
+  static const Map<String, String> _assetToRankTitle = {
+    'assets/emojis/aura_elixiria.png': 'Aura Elixiria',
+    'assets/emojis/core_supreme.png': 'Core Supreme Goddess',
+    'assets/emojis/supreme_goddess.png': 'Supreme Goddess',
+    'assets/emojis/golden_blossom.png': 'Golden Blossom Goddess',
+    'assets/emojis/goddess.png': 'Goddess',
+    'assets/emojis/demi_goddess.png': 'Demi Goddess',
+    'assets/emojis/dark_angel.png': 'Dark Angel',
+    'assets/emojis/queen.png': 'Queen',
+    'assets/emojis/elfwitch.png': 'Elfwitch',
+    'assets/emojis/mystique.png': 'Mystique',
+    'assets/emojis/enchantress.png': 'Enchantress',
+    'assets/emojis/first_born_princess.png': 'First Born Princess',
+    'assets/emojis/second_born_princess.png': 'Second Born Princess',
+    'assets/emojis/third_born_princess.png': 'Third Born Princess',
+  };
+
+  /// Returns the canonical paired crown title for [group] — `<Family> <Rank>`
+  /// (e.g., `Main Elfwitch`) when she belongs to a Royal House, or the Common
+  /// Crown `<Rank>` (e.g., `Elfwitch`) when she has no Royal House.
+  static String? resolveCrownTitleForGroup(GroupModel group) {
+    final asset = resolveCrownAssetForGroup(group);
+    if (asset == null) return null;
+    final rankLabel = _rankLabelForGroup(group, asset);
+    final resolvedFamily = QueendomFamilyEmblemHelper.resolveFamily(
+      family: group.family,
+      fallbackText: '${group.effectiveLivingPlace} ${group.name}',
+    );
+    return resolvedFamily != null ? '$resolvedFamily $rankLabel' : rankLabel;
+  }
+
+  static String _rankLabelForGroup(GroupModel group, String asset) {
+    final canonical = _assetToRankTitle[asset];
+    if (canonical != null) return canonical;
+    final rawPos = group.position?.trim();
+    if (rawPos != null && rawPos.isNotEmpty && rawPos != 'None') {
+      return rawPos;
+    }
+    return 'Royal Crown';
+  }
+
+  /// Resolves the rank crown PNG asset worn by [group], or null if
+  /// suppressed for Wife / Fuck Toy roles or unrecognized positions.
+  static String? resolveCrownAssetForGroup(GroupModel group) {
+    if (group.isWifeSubGroup ||
+        group.isFuckToySubGroup ||
+        isWifeOrFuckToy(group.position) ||
+        isWifeOrFuckToy(group.effectiveLivingPlace) ||
+        isWifeOrFuckToy(group.name)) {
+      return null;
+    }
+    return getAsset(position: group.position) ??
+        getAssetFromLivingPlace(group.effectiveLivingPlace) ??
+        getAssetFromText(group.nameWithPosition) ??
+        ((group.queendom != null &&
+                group.queendom!.isNotEmpty &&
+                group.queendom != 'None')
+            ? 'assets/emojis/queen.png'
+            : null);
+  }
+
+  /// Opens the interactive 3D Vault showcasing [group]'s crown — either her
+  /// paired `<Family> <Rank>` House Crown (e.g. `Main Elfwitch`) or the
+  /// Common Crown for her rank.
+  static void showMistressCrownVault({
+    required BuildContext context,
+    required GroupModel group,
+    Color? glowColor,
+  }) {
+    final asset = resolveCrownAssetForGroup(group);
+    if (asset == null) return;
+    final resolvedFamily = QueendomFamilyEmblemHelper.resolveFamily(
+      family: group.family,
+      fallbackText: '${group.effectiveLivingPlace} ${group.name}',
+    );
+    final rankLabel = _rankLabelForGroup(group, asset);
+    final crownTitle =
+        resolvedFamily != null ? '$resolvedFamily $rankLabel' : rankLabel;
+    final rawName = group.name.trim();
+    final cleanedTitle = cleanTitle(group.nameWithPosition);
+    final wearerName = rawName.isNotEmpty ? rawName : cleanedTitle;
+    Royal3dCrownWidget.showVault(
+      context: context,
+      assetPath: asset,
+      position: rankLabel,
+      family: resolvedFamily,
+      title: crownTitle,
+      subtitle: wearerName.isNotEmpty ? wearerName : null,
+      groupId: group.groupId,
+      glowColor: glowColor,
+    );
+  }
+
+  /// Builds a position badge pill that opens [group]'s individual 3D crown
+  /// preview in the Vault when she wears a crowned rank.
+  static Widget buildPositionPreviewPill({
+    required BuildContext context,
+    required GroupModel group,
+    required Color accentColor,
+  }) {
+    final crownTitle = resolveCrownTitleForGroup(group);
+    final canPreviewCrown = crownTitle != null;
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.6),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          QueendomEmblemWidget(position: group.position, size: 11),
+          const SizedBox(width: 4),
+          Text(
+            group.position!,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: HSLColor.fromColor(accentColor)
+                  .withLightness(0.8)
+                  .withSaturation(0.6)
+                  .toColor(),
+            ),
+          ),
+          if (canPreviewCrown) ...[
+            const SizedBox(width: 3),
+            Icon(
+              Icons.threed_rotation_rounded,
+              size: 10,
+              color: accentColor.withValues(alpha: 0.9),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (!canPreviewCrown) return pill;
+    return Tooltip(
+      message: 'Preview $crownTitle Crown',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => showMistressCrownVault(
+            context: context,
+            group: group,
+            glowColor: accentColor,
+          ),
+          child: pill,
+        ),
+      ),
+    );
+  }
+
   /// Strips known queendom emojis from a title or text string.
   static String cleanTitle(String text) {
     final emojiRegex = RegExp(
@@ -434,6 +593,10 @@ class QueendomEmblemHelper {
 class QueendomEmblemWidget extends StatelessWidget {
   final String? position;
   final String? emoji;
+  final String? family;
+  final String? title;
+  final String? subtitle;
+  final String? groupId;
   final double size;
   final Widget? fallback;
   final bool interactive3d;
@@ -448,6 +611,10 @@ class QueendomEmblemWidget extends StatelessWidget {
     super.key,
     this.position,
     this.emoji,
+    this.family,
+    this.title,
+    this.subtitle,
+    this.groupId,
     this.size = 24.0,
     this.fallback,
     this.interactive3d = false,
@@ -469,6 +636,10 @@ class QueendomEmblemWidget extends StatelessWidget {
       return Royal3dCrownWidget(
         position: position,
         emoji: emoji,
+        family: family,
+        title: title,
+        subtitle: subtitle,
+        groupId: groupId,
         size: size,
         fallback: fallback,
         idleFloating: idleFloating,
@@ -534,18 +705,37 @@ class QueendomFamilyEmblemHelper {
     return null;
   }
 
-  /// Extracts the matching family crest asset from a text string by checking known family names.
-  static String? getAssetFromText(String text) {
+  /// Extracts the canonical family house name from a text string, or null.
+  static String? getFamilyFromText(String text) {
     if (text.isEmpty) return null;
     for (final entry in _familyToAsset.entries) {
       if (RegExp(
         r'\b' + entry.key + r'\b',
         caseSensitive: false,
       ).hasMatch(text)) {
-        return entry.value;
+        return entry.key;
       }
     }
     return null;
+  }
+
+  /// Resolves a canonical family name from [family] or extracts one from
+  /// [fallbackText] when not a Wife or Fuck Toy role.
+  static String? resolveFamily({String? family, String? fallbackText}) {
+    final direct = CrownFamilyMountSpec3d.resolveFamily(family)?.familyName;
+    if (direct != null) return direct;
+    if (fallbackText != null &&
+        fallbackText.isNotEmpty &&
+        !QueendomEmblemHelper.isWifeOrFuckToy(fallbackText)) {
+      return getFamilyFromText(fallbackText);
+    }
+    return null;
+  }
+
+  /// Extracts the matching family crest asset from a text string by checking known family names.
+  static String? getAssetFromText(String text) {
+    final fam = getFamilyFromText(text);
+    return fam != null ? _familyToAsset[fam] : null;
   }
 
   /// Builds a glowing circular royal badge displaying the Queendom Family Crest

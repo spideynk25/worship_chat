@@ -15,6 +15,7 @@ import 'package:worship_chat/features/group/widgets/mystique_3d_crown.dart';
 import 'package:worship_chat/features/group/widgets/queen_3d_crown.dart';
 import 'package:worship_chat/features/group/widgets/second_born_princess_3d_crown.dart';
 import 'package:worship_chat/features/group/widgets/supreme_goddess_3d_crown.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_compositor.dart';
 import 'package:worship_chat/features/group/widgets/crown_3d_engine.dart';
 import 'package:worship_chat/features/group/widgets/family_crest_3d.dart';
 import 'package:worship_chat/features/group/widgets/third_born_princess_3d_crown.dart';
@@ -55,6 +56,7 @@ class CrownTurntableCache {
     _loading.clear();
     _missing.clear();
     _order.clear();
+    CrownWithFamily3dModel.clearCache();
   }
 
   static List<ui.Image?>? framesFor(String key) =>
@@ -301,7 +303,7 @@ bool isFamilyCrestAsset(String assetPath) =>
 
 /// Resolves the baked real-time 3D mesh for any of the 14 rank crowns or
 /// 14 Royal Family Crests, or null if not backed by a parametric 3D CAD mesh.
-CrownMesh3dData? resolveCrown3dMesh(String assetPath) {
+CrownMesh3dData? _resolveBaseCrown3dMesh(String assetPath) {
   if (isAuraElixiriaCrownAsset(assetPath)) return AuraElixiria3dModel.mesh;
   if (isCoreSupremeCrownAsset(assetPath)) return CoreSupreme3dModel.mesh;
   if (isSupremeGoddessCrownAsset(assetPath)) return SupremeGoddess3dModel.mesh;
@@ -321,6 +323,25 @@ CrownMesh3dData? resolveCrown3dMesh(String assetPath) {
   }
   if (isThirdBornPrincessCrownAsset(assetPath)) {
     return ThirdBornPrincess3dModel.mesh;
+  }
+  return null;
+}
+
+/// Resolves the baked real-time 3D mesh for any of the 14 rank crowns or
+/// 14 Royal Family Crests, optionally fusing a matching [family] crest inlay
+/// onto the front centerpiece of a rank crown, or null if unsupported.
+CrownMesh3dData? resolveCrown3dMesh(String assetPath, {String? family}) {
+  final baseRankMesh = _resolveBaseCrown3dMesh(assetPath);
+  if (baseRankMesh != null) {
+    if (family != null) {
+      return CrownWithFamily3dModel.compose(
+            crownAssetPath: assetPath,
+            baseCrownMesh: baseRankMesh,
+            family: family,
+          ) ??
+          baseRankMesh;
+    }
+    return baseRankMesh;
   }
   return FamilyCrest3dModel.meshForAsset(assetPath);
 }
@@ -348,6 +369,7 @@ bool hasReal3dMeshCrown(String assetPath) =>
 /// pre-rendered frames if present, or the universal cylinder painter fallback.
 CustomPainter buildCrownPainter({
   required String assetPath,
+  String? family,
   ui.Image? frontImage,
   ui.Image? profileImage,
   ui.Image? rearImage,
@@ -371,6 +393,26 @@ CustomPainter buildCrownPainter({
       wireframeOverlay: wireframeOverlay,
       lightingPreset: lightingPreset,
     );
+  }
+  if (family != null && CrownFamilyMountSpec3d.isRankCrownAsset(assetPath)) {
+    final baseMesh = _resolveBaseCrown3dMesh(assetPath);
+    final composed = CrownWithFamily3dModel.compose(
+      crownAssetPath: assetPath,
+      baseCrownMesh: baseMesh,
+      family: family,
+    );
+    if (composed != null) {
+      return CrownMesh3dPainter(
+        mesh: composed,
+        yaw: yaw,
+        pitch: pitch,
+        glowColor: glowColor,
+        enableShadow: enableShadow,
+        zoom: zoom,
+        wireframeOverlay: wireframeOverlay,
+        lightingPreset: lightingPreset,
+      );
+    }
   }
   if (lightingPreset != CrownLightingPreset3d.royalGold) {
     final mesh = resolveCrown3dMesh(assetPath);

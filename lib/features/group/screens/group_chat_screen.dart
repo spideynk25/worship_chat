@@ -982,6 +982,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               position: group?.position,
                               livingPlace:
                                   group?.effectiveLivingPlace ?? widget.name,
+                              family: QueendomFamilyEmblemHelper.resolveFamily(
+                                family: group?.family,
+                                fallbackText:
+                                    group?.effectiveLivingPlace ?? widget.name,
+                              ),
                               accentColor: _accentColor,
                               badge:
                                   QueendomFamilyEmblemHelper.buildFamilyEmblemBadge(
@@ -1201,7 +1206,50 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
         actions: [
           StreamBuilder<GroupModel>(
             stream: _groupStream,
+            initialData: _currentGroup,
             builder: (context, snapshot) {
+              final activeGroup = snapshot.data ?? _currentGroup;
+              final crownTitle = activeGroup != null
+                  ? QueendomEmblemHelper.resolveCrownTitleForGroup(activeGroup)
+                  : null;
+              if (activeGroup == null || crownTitle == null) {
+                return const SizedBox.shrink();
+              }
+              return IconButton(
+                tooltip: 'View $crownTitle Crown',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 38, minHeight: 48),
+                onPressed: () => QueendomEmblemHelper.showMistressCrownVault(
+                  context: context,
+                  group: activeGroup,
+                  glowColor: _accentColor,
+                ),
+                icon: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: _accentColor.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _accentColor.withValues(alpha: 0.55),
+                      width: 0.9,
+                    ),
+                  ),
+                  child: QueendomEmblemWidget(
+                    position: activeGroup.position,
+                    size: 18,
+                  ),
+                ),
+              );
+            },
+          ),
+          StreamBuilder<GroupModel>(
+            stream: _groupStream,
+            initialData: _currentGroup,
+            builder: (context, snapshot) {
+              final activeGroup = snapshot.data ?? _currentGroup;
+              final crownTitle = activeGroup != null
+                  ? QueendomEmblemHelper.resolveCrownTitleForGroup(activeGroup)
+                  : null;
               return PopupMenuButton<String>(
                 icon: const Icon(Icons.more_vert, size: 22),
                 padding: const EdgeInsets.only(left: 0, right: 6),
@@ -1272,6 +1320,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                         ],
                       ),
                     ),
+                    if (crownTitle != null)
+                      PopupMenuItem<String>(
+                        value: 'view_crown',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.workspace_premium_rounded,
+                              size: 20,
+                              color: _accentColor,
+                            ),
+                            const SizedBox(width: 12),
+                            Text('View $crownTitle Crown'),
+                          ],
+                        ),
+                      ),
                     if (isQueendom) ...[
                       if (isRoleplayRunning) ...[
                         PopupMenuItem<String>(
@@ -1463,6 +1526,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                       break;
                     case 'gallery':
                       _openGroupGallery();
+                      break;
+                    case 'view_crown':
+                      if (activeGroup != null) {
+                        QueendomEmblemHelper.showMistressCrownVault(
+                          context: context,
+                          group: activeGroup,
+                          glowColor: _accentColor,
+                        );
+                      }
                       break;
                     case 'start_roleplay_auto':
                     case 'start_roleplay':
@@ -1886,6 +1958,65 @@ class RoyalSanctuaryAppBarBottom extends StatelessWidget
                     )
                   : const SizedBox.shrink(),
             ),
+            if (group != null &&
+                QueendomEmblemHelper.resolveCrownAssetForGroup(group) != null) ...[
+              const SizedBox(width: 6),
+              Tooltip(
+                message:
+                    'Preview ${QueendomEmblemHelper.resolveCrownTitleForGroup(group) ?? '3D'} Crown',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => QueendomEmblemHelper.showMistressCrownVault(
+                      context: context,
+                      group: group,
+                      glowColor: bannerColor,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: bannerColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: bannerColor.withValues(alpha: 0.5),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 12,
+                            color: bannerColor,
+                          ),
+                          const SizedBox(width: 3),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 135),
+                            child: Text(
+                              QueendomEmblemHelper.resolveCrownTitleForGroup(
+                                      group) ??
+                                  'Crown',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: bannerColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             if (hasFamily) ...[
               const SizedBox(width: 6),
               Tooltip(

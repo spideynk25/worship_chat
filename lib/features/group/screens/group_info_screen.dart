@@ -225,12 +225,23 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
   }
 
   Widget _buildInfoCards(GroupModel? group) {
+    final hasCrown =
+        group != null && QueendomEmblemHelper.resolveCrownAssetForGroup(group) != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: _GlassCard(
-        accentColor: _accentColor,
-        child: Column(
-          children: [
+      child: Column(
+        children: [
+          if (hasCrown) ...[
+            MistressGroupCrownCard(
+              group: group,
+              accentColor: _accentColor,
+            ),
+            const SizedBox(height: 12),
+          ],
+          _GlassCard(
+            accentColor: _accentColor,
+            child: Column(
+              children: [
             if (group?.isSubGroup == true &&
                 group?.parentGroupName != null &&
                 group!.parentGroupName!.isNotEmpty) ...[
@@ -295,14 +306,18 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                 value: group.position!,
                 accentColor: _accentColor,
                 onTap: () {
-                  Royal3dCrownWidget.showVault(
+                  QueendomEmblemHelper.showMistressCrownVault(
                     context: context,
-                    position: group.position,
+                    group: group,
                     glowColor: _accentColor,
                   );
                 },
                 trailing: QueendomEmblemWidget(
                   position: group.position,
+                  family: group.family,
+                  title: QueendomEmblemHelper.resolveCrownTitleForGroup(group),
+                  subtitle: group.name,
+                  groupId: group.groupId,
                   size: 24,
                   interactive3d: true,
                   enableInspect: true,
@@ -494,6 +509,8 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
             ),
           ],
         ),
+      ),
+        ],
       ),
     );
   }
@@ -1353,6 +1370,13 @@ class _GroupHeroHeader extends StatelessWidget {
                           QueendomEmblemHelper.isWifeOrFuckToy(name))
                       ? null
                       : group?.effectiveLivingPlace,
+                  family: (group?.isWifeSubGroup == true ||
+                          group?.isFuckToySubGroup == true ||
+                          QueendomEmblemHelper.isWifeOrFuckToy(group?.position) ||
+                          QueendomEmblemHelper.isWifeOrFuckToy(group?.effectiveLivingPlace) ||
+                          QueendomEmblemHelper.isWifeOrFuckToy(name))
+                      ? null
+                      : group?.family,
                   accentColor: accentColor,
                   perchOutside: true,
                   badge: _buildProfileEmblemBadge(context),
@@ -1412,6 +1436,58 @@ class _GroupHeroHeader extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
+                  if (group != null &&
+                      QueendomEmblemHelper.resolveCrownAssetForGroup(group!) !=
+                          null)
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => QueendomEmblemHelper.showMistressCrownVault(
+                          context: context,
+                          group: group!,
+                          glowColor: accentColor,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: accentColor.withValues(alpha: 0.55),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              QueendomEmblemWidget(
+                                position: group!.position,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '${QueendomEmblemHelper.resolveCrownTitleForGroup(group!) ?? '3D'} Crown',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentColor,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.threed_rotation_rounded,
+                                size: 13,
+                                color: accentColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (group?.family != null &&
                       group!.family!.isNotEmpty &&
                       group!.family != 'None')

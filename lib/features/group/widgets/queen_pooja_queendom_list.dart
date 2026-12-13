@@ -10,7 +10,6 @@ import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
-import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
@@ -392,47 +391,6 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
                           size: 20,
                         ),
                       ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Tooltip(
-            message: 'View 3D Crowns & Family Emblems',
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  splashColor: Colors.white.withValues(alpha: 0.25),
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const RoyalCrownArmoryScreen(
-                          initialTabIndex: 1,
-                        ),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(8.5),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.24),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFFFFD700).withValues(alpha: 0.55),
-                        width: 1.1,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.shield_moon_rounded,
-                      color: Color(0xFFFFD700),
-                      size: 18,
-                    ),
-                  ),
-                ),
               ),
             ),
           ),
@@ -1010,6 +968,10 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                   avatarRadius: 24,
                   position: widget.group.position,
                   livingPlace: widget.group.effectiveLivingPlace,
+                  family: QueendomFamilyEmblemHelper.resolveFamily(
+                    family: widget.group.family,
+                    fallbackText: widget.group.effectiveLivingPlace,
+                  ),
                   accentColor: color,
                   badge: QueendomFamilyEmblemHelper.buildFamilyEmblemBadge(
                     family: widget.group.family,
@@ -1094,40 +1056,10 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                           if (widget.showPositionBadge &&
                               widget.group.position != null &&
                               widget.group.position!.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: color.withValues(alpha: 0.6),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  QueendomEmblemWidget(
-                                    position: widget.group.position,
-                                    size: 11,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    widget.group.position!,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: HSLColor.fromColor(color)
-                                          .withLightness(0.8)
-                                          .withSaturation(0.6)
-                                          .toColor(),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            QueendomEmblemHelper.buildPositionPreviewPill(
+                              context: context,
+                              group: widget.group,
+                              accentColor: color,
                             ),
                           if (widget.group.family != null &&
                               widget.group.family!.trim().isNotEmpty &&

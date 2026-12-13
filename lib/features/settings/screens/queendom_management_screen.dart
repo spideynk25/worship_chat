@@ -4,7 +4,6 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/ai_companion_bottom_sheet.dart';
 import 'package:worship_chat/common/widgets/ai_companion_dialog.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
-import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/features/settings/models/queendom_customization_model.dart';
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
@@ -66,21 +65,6 @@ class _QueendomManagementScreenState
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.threed_rotation_rounded,
-              color: Color(0xFFFFD700),
-            ),
-            tooltip: 'Royal 3D Crown Armory',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const RoyalCrownArmoryScreen(),
-                ),
-              );
-            },
-          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
             color: const Color(0xFF161426),
@@ -170,7 +154,7 @@ class _QueendomManagementScreenState
         ),
         const SizedBox(height: 14),
 
-        // Action Buttons: Add Category & Open 3D Crown Armory
+        // Action Button: Add Category
         ElevatedButton.icon(
           onPressed: () => _showAddCategorySheet(context, notifier),
           icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
@@ -184,37 +168,6 @@ class _QueendomManagementScreenState
             padding: const EdgeInsets.symmetric(vertical: 13),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             elevation: 3,
-          ),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const RoyalCrownArmoryScreen(),
-            ),
-          ),
-          icon: const Icon(
-            Icons.threed_rotation_rounded,
-            color: Color(0xFFFFD700),
-            size: 19,
-          ),
-          label: const Text(
-            'Explore Royal 3D Crown Armory',
-            style: TextStyle(
-              color: Color(0xFFFFD700),
-              fontWeight: FontWeight.bold,
-              fontSize: 13.5,
-            ),
-          ),
-          style: OutlinedButton.styleFrom(
-            side: BorderSide(
-              color: const Color(0xFFFFD700).withValues(alpha: 0.45),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
           ),
         ),
         const SizedBox(height: 22),
@@ -338,39 +291,37 @@ class _QueendomManagementScreenState
           const SizedBox(width: 6),
 
           // 3D Crown View Action
-          IconButton(
-            icon: const Icon(
-              Icons.threed_rotation_rounded,
-              color: Color(0xFFFFD700),
-              size: 19,
-            ),
-            tooltip: 'View 3D Crown',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            onPressed: () {
-              final asset = QueendomEmblemHelper.getAsset(
+          if (QueendomEmblemHelper.getAsset(
                 position: category.position,
                 emoji: category.emoji,
-              );
-              if (asset != null) {
-                Royal3dCrownWidget.showVault(
-                  context: context,
+              ) !=
+              null)
+            IconButton(
+              icon: const Icon(
+                Icons.threed_rotation_rounded,
+                color: Color(0xFFFFD700),
+                size: 19,
+              ),
+              tooltip: 'View 3D Crown',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: () {
+                final asset = QueendomEmblemHelper.getAsset(
                   position: category.position,
                   emoji: category.emoji,
-                  assetPath: asset,
-                  glowColor: category.color,
                 );
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const RoyalCrownArmoryScreen(),
-                  ),
-                );
-              }
-            },
-          ),
+                if (asset != null) {
+                  Royal3dCrownWidget.showVault(
+                    context: context,
+                    position: category.position,
+                    emoji: category.emoji,
+                    assetPath: asset,
+                    glowColor: category.color,
+                  );
+                }
+              },
+            ),
 
           // Edit Action
           IconButton(
@@ -419,7 +370,7 @@ class _QueendomManagementScreenState
         ),
         const SizedBox(height: 14),
 
-        // Action Buttons: Add Family & Explore 3D Crests
+        // Action Button: Add Family
         ElevatedButton.icon(
           onPressed: () => _showAddFamilyDialog(context, notifier),
           icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
@@ -433,37 +384,6 @@ class _QueendomManagementScreenState
             padding: const EdgeInsets.symmetric(vertical: 13),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             elevation: 3,
-          ),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const RoyalCrownArmoryScreen(initialTabIndex: 1),
-            ),
-          ),
-          icon: const Icon(
-            Icons.threed_rotation_rounded,
-            color: Color(0xFFFFD700),
-            size: 19,
-          ),
-          label: const Text(
-            'Explore 3D Royal House Crests',
-            style: TextStyle(
-              color: Color(0xFFFFD700),
-              fontWeight: FontWeight.bold,
-              fontSize: 13.5,
-            ),
-          ),
-          style: OutlinedButton.styleFrom(
-            side: BorderSide(
-              color: const Color(0xFFFFD700).withValues(alpha: 0.45),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
           ),
         ),
         const SizedBox(height: 22),
@@ -539,35 +459,28 @@ class _QueendomManagementScreenState
           ),
 
           // 3D View Action
-          IconButton(
-            icon: const Icon(
-              Icons.threed_rotation_rounded,
-              color: Color(0xFFFFD700),
-              size: 19,
+          if (QueendomFamilyEmblemHelper.getAsset(family) != null)
+            IconButton(
+              icon: const Icon(
+                Icons.threed_rotation_rounded,
+                color: Color(0xFFFFD700),
+                size: 19,
+              ),
+              tooltip: 'View 3D Family Emblem',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: () {
+                final asset = QueendomFamilyEmblemHelper.getAsset(family);
+                if (asset != null) {
+                  Royal3dCrownWidget.showVault(
+                    context: context,
+                    assetPath: asset,
+                    glowColor: const Color(0xFFFFD700),
+                  );
+                }
+              },
             ),
-            tooltip: 'View 3D Family Emblem',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            onPressed: () {
-              final asset = QueendomFamilyEmblemHelper.getAsset(family);
-              if (asset != null) {
-                Royal3dCrownWidget.showVault(
-                  context: context,
-                  assetPath: asset,
-                  glowColor: const Color(0xFFFFD700),
-                );
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const RoyalCrownArmoryScreen(initialTabIndex: 1),
-                  ),
-                );
-              }
-            },
-          ),
 
           // Edit Action
           IconButton(

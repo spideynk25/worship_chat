@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
+import 'package:worship_chat/features/group/widgets/crown_3d_compositor.dart';
 
 /// Animation style for the royal crown avatar decoration.
 enum RoyalCrownAnimationStyle {
@@ -484,6 +485,9 @@ class RoyalAvatarDecoration extends StatefulWidget {
   /// Optional living place string to extract the crown from.
   final String? livingPlace;
 
+  /// Optional Royal House Family name (e.g. 'Main', 'Aura') to fuse onto the crown centerpiece.
+  final String? family;
+
   /// Direct path to the crown PNG asset if known.
   final String? crownAsset;
 
@@ -538,6 +542,7 @@ class RoyalAvatarDecoration extends StatefulWidget {
     this.position,
     this.emoji,
     this.livingPlace,
+    this.family,
     this.crownAsset,
     this.accentColor = const Color(0xFFFFD700),
     this.crownSize,
@@ -645,6 +650,36 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       return QueendomEmblemHelper.getAssetFromLivingPlace(widget.livingPlace!);
     }
     return null;
+  }
+
+  Widget _buildCrownArtwork({
+    required String crownAsset,
+    required double crownSize,
+  }) {
+    final resolvedFamily = CrownFamilyMountSpec3d.resolveFamily(widget.family);
+    if (resolvedFamily != null &&
+        crownSize >= 54.0 &&
+        CrownFamilyMountSpec3d.isRankCrownAsset(crownAsset)) {
+      return Royal3dCrownWidget(
+        assetPath: crownAsset,
+        position: widget.position,
+        emoji: widget.emoji,
+        family: resolvedFamily.familyName,
+        size: crownSize,
+        interactive: false,
+        idleFloating: false,
+        enableShadow: false,
+        enableInspect: false,
+        glowColor: widget.accentColor,
+      );
+    }
+    return Image.asset(
+      crownAsset,
+      width: crownSize,
+      height: crownSize,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
   }
 
   @override
@@ -847,12 +882,9 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
     if (t < 0.36) {
       return Opacity(
         opacity: 0.0,
-        child: Image.asset(
-          crownAsset,
-          width: crownSize,
-          height: crownSize,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        child: _buildCrownArtwork(
+          crownAsset: crownAsset,
+          crownSize: crownSize,
         ),
       );
     }
@@ -907,12 +939,9 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
               ),
 
               // Bespoke 3D Royal Crown Asset
-              Image.asset(
-                crownAsset,
-                width: crownSize,
-                height: crownSize,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              _buildCrownArtwork(
+                crownAsset: crownAsset,
+                crownSize: crownSize,
               ),
 
               // Left micro-sparkle twinkle
@@ -988,12 +1017,9 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
                   ],
                 ),
               ),
-              Image.asset(
-                crownAsset,
-                width: crownSize,
-                height: crownSize,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              _buildCrownArtwork(
+                crownAsset: crownAsset,
+                crownSize: crownSize,
               ),
               if (showSparkles) ...[
                 Positioned(

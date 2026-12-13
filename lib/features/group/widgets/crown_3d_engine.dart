@@ -41,6 +41,7 @@ enum CrownMaterial3d {
   blushRoseRecessed,
   orchidCrystal,
   petalPink,
+  obsidianOnyx,
 }
 
 /// Immutable 3D vector helper used during mesh sculpting.
@@ -190,6 +191,55 @@ class MeshBuilder3d {
     _sparkles.add(p.y);
     _sparkles.add(p.z);
     _sparkleColors.add(color.toARGB32());
+  }
+
+  /// Appends all vertices, triangles, layer biases, and sparkles from an
+  /// existing immutable [source] mesh into this builder.
+  void addMeshData(
+    CrownMesh3dData source, {
+    double layerBiasOffset = 0.0,
+    bool Function(Vec3)? sparkleFilter,
+  }) {
+    final baseVertexOffset = vertexCount;
+    final srcPos = source.positions;
+    final srcNorm = source.normals;
+    final srcAo = source.ao;
+    final srcMat = source.vertexMaterials;
+    for (int i = 0; i < source.vertexCount; i++) {
+      final i3 = i * 3;
+      _pos.add(srcPos[i3]);
+      _pos.add(srcPos[i3 + 1]);
+      _pos.add(srcPos[i3 + 2]);
+      _norm.add(srcNorm[i3]);
+      _norm.add(srcNorm[i3 + 1]);
+      _norm.add(srcNorm[i3 + 2]);
+      _ao.add(srcAo[i]);
+      _mat.add(srcMat[i]);
+    }
+
+    final srcIdx = source.indices;
+    final srcBias = source.triLayerBias;
+    final srcDs = source.triDoubleSided;
+    for (int t = 0; t < source.triCount; t++) {
+      final t3 = t * 3;
+      _idx.add(baseVertexOffset + srcIdx[t3]);
+      _idx.add(baseVertexOffset + srcIdx[t3 + 1]);
+      _idx.add(baseVertexOffset + srcIdx[t3 + 2]);
+      _bias.add(srcBias[t] + layerBiasOffset);
+      _doubleSided.add(srcDs[t]);
+    }
+
+    final srcSparkles = source.sparklePoints;
+    final srcSparkleCols = source.sparkleColors;
+    for (int s = 0; s < source.sparkleCount; s++) {
+      final s3 = s * 3;
+      final pt = Vec3(srcSparkles[s3], srcSparkles[s3 + 1], srcSparkles[s3 + 2]);
+      if (sparkleFilter != null && !sparkleFilter(pt)) continue;
+      _sparkles.add(pt.x);
+      _sparkles.add(pt.y);
+      _sparkles.add(pt.z);
+      _sparkleColors.add(srcSparkleCols[s]);
+    }
   }
 
   /// Evaluates a smooth Catmull-Rom spline through [ctrlPoints] and corresponding
@@ -1882,6 +1932,21 @@ class Crown3dRasterizer {
       final hotSpec = (specMain * (isGunmetal ? 0.68 : 0.95) + specFill * 0.48) * ao;
       if (hotSpec > 0.02) {
         col = _lerpArgb(col, 0xFFFFFFFF, hotSpec.clamp(0.0, 0.96));
+      }
+      return col;
+    }
+
+    if (mat == CrownMaterial3d.obsidianOnyx) {
+      // Deep velvet-satin jet onyx cabochon plaque maximizing jewel contrast
+      final wrap = ((sNx * lx1 + sNy * ly1 + sNz * lz1) * 0.5 + 0.5).clamp(0.0, 1.0);
+      final spec = math.pow(nDotH1, 42.0).toDouble() * 0.22;
+      final shade = ((0.20 + wrap * 0.65) * ao).clamp(0.0, 1.0);
+      int col = shade < 0.55
+          ? _lerpArgb(0xFF06060B, 0xFF0F101A, shade / 0.55)
+          : _lerpArgb(0xFF0F101A, 0xFF1D2030, (shade - 0.55) / 0.45);
+      col = _lerpArgb(col, 0xFF3E4463, (fresnel * 0.24).clamp(0.0, 0.28));
+      if (spec > 0.02) {
+        col = _lerpArgb(col, 0xFFCFD8EE, spec.clamp(0.0, 0.35));
       }
       return col;
     }

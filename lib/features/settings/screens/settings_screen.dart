@@ -10,7 +10,6 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
-import 'package:worship_chat/features/group/screens/royal_crown_armory_screen.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -72,27 +71,6 @@ class SettingsScreen extends StatelessWidget {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const QueendomManagementScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: 0.6,
-                    indent: 68,
-                    endIndent: 16,
-                    color: Colors.white.withValues(alpha: 0.07),
-                  ),
-                  _buildSettingsRow(
-                    icon: Icons.threed_rotation_rounded,
-                    iconColor: const Color(0xFFFFB300),
-                    title: 'Royal 3D Crown Armory',
-                    subtitle: 'Inspect all 14 crowns & 14 Royal House crests in live 3D',
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const RoyalCrownArmoryScreen(),
                         ),
                       );
                     },

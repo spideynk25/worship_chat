@@ -1374,6 +1374,13 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
     final gridCrownAsset = QueendomEmblemHelper.getAssetFromLivingPlace(celebrantName) ??
         QueendomEmblemHelper.getAsset(position: celebrantName) ??
         (queendomType != null ? 'assets/emojis/queen.png' : null);
+    final gridCelebrantFamily = QueendomFamilyEmblemHelper.resolveFamily(
+      family: TodayBirthdaysSlideshowWidget.findCachedGroupById(
+        widget.event.connectedGroupId,
+      )?.family,
+      fallbackText:
+          '${widget.event.title} ${widget.event.connectedGroupName ?? ''} $celebrantName',
+    );
 
     return GestureDetector(
       onLongPress: _navigateToGroup,
@@ -1536,6 +1543,7 @@ class _CelebrantGridCardState extends State<_CelebrantGridCard> {
                         child: Royal3dCrownWidget(
                           assetPath: gridCrownAsset,
                           position: celebrantName,
+                          family: gridCelebrantFamily,
                           size: 24,
                           interactive: false,
                           idleFloating: false,
@@ -1825,6 +1833,13 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                                     : isPrincess
                                         ? 'assets/emojis/first_born_princess.png'
                                         : null);
+    final celebrantFamily = QueendomFamilyEmblemHelper.resolveFamily(
+      family: TodayBirthdaysSlideshowWidget.findCachedGroupById(
+        widget.event.connectedGroupId,
+      )?.family,
+      fallbackText:
+          '${widget.event.title} ${widget.event.connectedGroupName ?? ''} $celebrantName',
+    );
 
     return GestureDetector(
       onLongPress: _navigateToGroup,
@@ -1878,6 +1893,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                     Royal3dCrownWidget(
                       assetPath: categoryAsset,
                       position: celebrationCategory,
+                      family: celebrantFamily,
                       size: 32,
                       idleFloating: false,
                       enableShadow: false,
@@ -1890,6 +1906,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                   Royal3dCrownWidget(
                     assetPath: categoryAsset,
                     position: celebrationCategory,
+                    family: celebrantFamily,
                     size: 38,
                     idleFloating: false,
                     enableShadow: false,
@@ -2164,6 +2181,7 @@ class _SingleCelebrantCardState extends State<_SingleCelebrantCard> {
                           Royal3dCrownWidget(
                             assetPath: categoryAsset,
                             position: celebrationCategory,
+                            family: celebrantFamily,
                             size: 26,
                             interactive: false,
                             idleFloating: false,
