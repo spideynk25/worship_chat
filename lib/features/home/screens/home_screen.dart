@@ -14,6 +14,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -27,6 +28,7 @@ import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
+import 'package:worship_chat/features/bookmark/utils/bookmark_actions_helper.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/widgets/all_user_screen.dart';
 import 'package:worship_chat/features/dashboard/screens/dashboard_page.dart';
@@ -56,9 +58,22 @@ import 'package:worship_chat/models/user_model.dart';
 class HomeScreen extends ConsumerStatefulWidget {
   static const String routeName = '/home';
   static int _mountedCount = 0;
+  static HomeWidgetGalleryTarget? _pendingWidgetLaunchTarget;
 
   /// True while at least one [HomeScreen] instance is live in the navigation stack.
   static bool get isMountedInTree => _mountedCount > 0;
+
+  /// Queues a widget deep-link target until an authenticated [HomeScreen] mounts.
+  static void queueWidgetLaunchTarget(HomeWidgetGalleryTarget target) {
+    _pendingWidgetLaunchTarget = target;
+  }
+
+  /// Returns and clears any deferred widget deep-link target.
+  static HomeWidgetGalleryTarget? takePendingWidgetLaunchTarget() {
+    final pending = _pendingWidgetLaunchTarget;
+    _pendingWidgetLaunchTarget = null;
+    return pending;
+  }
 
   final int? initialIndex;
   const HomeScreen({super.key, this.initialIndex});
@@ -136,9 +151,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               .listen((snapshot) {
             if (snapshot.exists && snapshot.data() != null) {
               final user = UserModel.fromMap(snapshot.data() as Map<String, dynamic>);
-              if (Hive.isBoxOpen('userBox')) {
-                Hive.box<UserModel>('userBox').put('currentUser', user);
-              }
+              unawaited(cacheCurrentUserSafely(user));
             }
           }, onError: (err) {
             debugPrint('⚠️ HomeScreen user listener error: $err');
@@ -179,6 +192,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           AppUpdateService.instance.checkForUpdateIfAvailable(context);
         }
       });
+      unawaited(HomeWidgetService.instance.syncFromCloud());
+      final deferredWidgetTarget = HomeScreen.takePendingWidgetLaunchTarget();
+      if (deferredWidgetTarget != null) {
+        unawaited(
+          openWidgetGalleryTarget(
+            context: context,
+            target: deferredWidgetTarget,
+            ref: ref,
+          ),
+        );
+      } else {
+        unawaited(
+          HomeWidgetService.instance.consumePendingLaunchTarget().then((target) {
+            if (target == null || !mounted || !_isActiveInTree) return;
+            unawaited(
+              openWidgetGalleryTarget(
+                context: context,
+                target: target,
+                ref: ref,
+              ),
+            );
+          }),
+        );
+      }
     });
   }
 
@@ -1191,9 +1228,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     await FirebaseMessaging.instance.deleteToken();
                   } catch (_) {}
                 }
-                if (Hive.isBoxOpen('userBox')) {
-                  await Hive.box<UserModel>('userBox').delete('currentUser');
-                }
+                await clearCachedCurrentUserSafely();
                 if (mounted) {
                   try {
                     ref.read(authControllerProvider).logout(this.context);

@@ -495,8 +495,8 @@ class _BannerSection extends ConsumerWidget {
     final bookmarkCount = currentUserId.isNotEmpty
         ? ref
             .watch(bookmarkControllerProvider)
-            .myBookmarks()
-            .map((list) => list.length)
+            .allBookmarks()
+            .map((list) => deduplicateBookmarksByImageUrl(list).length)
             .handleError((_) {})
         : Stream.value(0);
 
@@ -920,12 +920,12 @@ class _RecentBookmarks extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (currentUserId.isEmpty) return const SizedBox.shrink();
     return StreamBuilder<List<BookmarkModel>>(
-      stream: ref.watch(bookmarkControllerProvider).myBookmarks(),
+      stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return _withBottomSpacing(const RecentBookmarksSkeleton());
         }
-        final bookmarks = snapshot.data ?? [];
+        final bookmarks = deduplicateBookmarksByImageUrl(snapshot.data ?? []);
         if (bookmarks.isEmpty) return const SizedBox.shrink();
 
         final recent = bookmarks.take(useGridLayout ? 8 : 6).toList();

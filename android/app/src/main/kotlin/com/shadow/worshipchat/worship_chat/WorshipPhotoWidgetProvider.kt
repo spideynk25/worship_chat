@@ -18,6 +18,7 @@ import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.random.Random
 
 class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
@@ -29,11 +30,19 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         const val KEY_INTERVAL_MINUTES = "interval_minutes"
         const val KEY_LAST_ROTATED_MS = "last_rotated_ms"
         const val KEY_SOURCE_LABEL = "source_label"
+        const val KEY_SHUFFLE_ORDER = "shuffle_order"
 
         const val ACTION_NEXT_PHOTO = "com.shadow.worshipchat.WIDGET_NEXT_PHOTO"
+        const val ACTION_PREV_PHOTO = "com.shadow.worshipchat.WIDGET_PREV_PHOTO"
+        const val ACTION_SHUFFLE_PHOTO = "com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO"
 
-        private const val MAX_WIDGET_BITMAP_EDGE = 400
-        private const val MAX_BINDER_BITMAP_BYTES = 750_000
+        const val EXTRA_WIDGET_GROUP_ID = "widget_group_id"
+        const val EXTRA_WIDGET_GROUP_NAME = "widget_group_name"
+        const val EXTRA_WIDGET_PHOTO_ID = "widget_photo_id"
+        const val EXTRA_WIDGET_TITLE = "widget_title"
+
+        private const val MAX_WIDGET_BITMAP_EDGE = 820
+        private const val MAX_BINDER_BITMAP_BYTES = 1_100_000
 
         fun saveConfig(
             context: Context,
@@ -41,16 +50,20 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             currentIndex: Int,
             showTitle: Boolean,
             intervalMinutes: Int,
-            sourceLabel: String
+            sourceLabel: String,
+            shuffleOrder: Boolean = false
         ) {
             val jsonArray = JSONArray()
             for (item in photos) {
                 val path = item["path"]?.toString()?.trim().orEmpty()
                 if (path.isEmpty()) continue
                 val obj = JSONObject().apply {
+                    put("id", item["id"]?.toString() ?: "")
                     put("path", path)
                     put("title", item["title"]?.toString() ?: "")
                     put("subtitle", item["subtitle"]?.toString() ?: "")
+                    put("groupId", item["groupId"]?.toString() ?: "")
+                    put("groupName", item["groupName"]?.toString() ?: "")
                 }
                 jsonArray.put(obj)
             }
@@ -63,13 +76,26 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 .putBoolean(KEY_SHOW_TITLE, showTitle)
                 .putInt(KEY_INTERVAL_MINUTES, intervalMinutes)
                 .putString(KEY_SOURCE_LABEL, sourceLabel)
+                .putBoolean(KEY_SHUFFLE_ORDER, shuffleOrder)
                 .putLong(KEY_LAST_ROTATED_MS, System.currentTimeMillis())
                 .apply()
 
             updateAllWidgets(context, allowIntervalAdvance = false)
         }
 
-        fun advanceAndRedraw(context: Context): Int {
+        fun advanceAndRedraw(context: Context): Int =
+            stepAndRedraw(context) { prev, count -> (prev + 1) % count }
+
+        fun previousAndRedraw(context: Context): Int =
+            stepAndRedraw(context) { prev, count -> (prev - 1 + count) % count }
+
+        fun shuffleAndRedraw(context: Context): Int =
+            stepAndRedraw(context) { prev, count -> pickDifferentIndex(prev, count) }
+
+        private fun stepAndRedraw(
+            context: Context,
+            computeNext: (prev: Int, count: Int) -> Int
+        ): Int {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val entries = loadValidPhotos(prefs)
             if (entries.isEmpty()) {
@@ -77,13 +103,22 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 return 0
             }
             val prev = prefs.getInt(KEY_CURRENT_INDEX, 0)
-            val next = (prev + 1) % entries.size
+            val next = computeNext(prev, entries.size)
             prefs.edit()
                 .putInt(KEY_CURRENT_INDEX, next)
                 .putLong(KEY_LAST_ROTATED_MS, System.currentTimeMillis())
                 .apply()
             updateAllWidgets(context, allowIntervalAdvance = false)
             return next
+        }
+
+        private fun pickDifferentIndex(current: Int, count: Int): Int {
+            if (count <= 1) return 0
+            var candidate = Random.nextInt(count)
+            if (candidate == current) {
+                candidate = (current + 1 + Random.nextInt(count - 1)) % count
+            }
+            return candidate
         }
 
         fun getInstalledCount(context: Context): Int {
@@ -111,7 +146,13 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     val lastRotated = prefs.getLong(KEY_LAST_ROTATED_MS, 0L)
                     val now = System.currentTimeMillis()
                     if (lastRotated > 0L && (now - lastRotated) >= intervalMinutes * 60_000L) {
-                        val next = (prefs.getInt(KEY_CURRENT_INDEX, 0) + 1) % entries.size
+                        val prev = prefs.getInt(KEY_CURRENT_INDEX, 0)
+                        val shuffleOrder = prefs.getBoolean(KEY_SHUFFLE_ORDER, false)
+                        val next = if (shuffleOrder) {
+                            pickDifferentIndex(prev, entries.size)
+                        } else {
+                            (prev + 1) % entries.size
+                        }
                         prefs.edit()
                             .putInt(KEY_CURRENT_INDEX, next)
                             .putLong(KEY_LAST_ROTATED_MS, now)
@@ -126,9 +167,12 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         }
 
         private data class WidgetPhotoEntry(
+            val id: String,
             val path: String,
             val title: String,
-            val subtitle: String
+            val subtitle: String,
+            val groupId: String,
+            val groupName: String
         )
 
         private fun loadValidPhotos(prefs: android.content.SharedPreferences): List<WidgetPhotoEntry> {
@@ -142,9 +186,12 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     if (path.isNotEmpty() && File(path).exists()) {
                         list.add(
                             WidgetPhotoEntry(
+                                id = obj.optString("id"),
                                 path = path,
                                 title = obj.optString("title"),
-                                subtitle = obj.optString("subtitle")
+                                subtitle = obj.optString("subtitle"),
+                                groupId = obj.optString("groupId"),
+                                groupName = obj.optString("groupName")
                             )
                         )
                     }
@@ -153,6 +200,25 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 android.util.Log.e("WorshipPhotoWidget", "Failed to parse widget photos: $e")
             }
             return list
+        }
+
+        private fun bindBroadcastControl(
+            context: Context,
+            views: RemoteViews,
+            viewId: Int,
+            actionName: String,
+            requestCode: Int
+        ) {
+            val intent = Intent(context, WorshipPhotoWidgetProvider::class.java).apply {
+                action = actionName
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(viewId, pending)
         }
 
         private fun updateSingleWidget(
@@ -164,32 +230,23 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.worship_photo_widget)
 
-            val launchIntent = context.packageManager
-                .getLaunchIntentForPackage(context.packageName)
-                ?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                } ?: Intent(context, MainActivity::class.java)
-
-            val launchPending = PendingIntent.getActivity(
-                context,
-                appWidgetId,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, launchPending)
-
-            val nextIntent = Intent(context, WorshipPhotoWidgetProvider::class.java).apply {
-                action = ACTION_NEXT_PHOTO
-            }
-            val nextPending = PendingIntent.getBroadcast(
-                context,
-                10_000 + appWidgetId,
-                nextIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_next_btn, nextPending)
+            bindBroadcastControl(context, views, R.id.widget_prev_btn, ACTION_PREV_PHOTO, 10_000 + appWidgetId)
+            bindBroadcastControl(context, views, R.id.widget_shuffle_btn, ACTION_SHUFFLE_PHOTO, 20_000 + appWidgetId)
+            bindBroadcastControl(context, views, R.id.widget_next_btn, ACTION_NEXT_PHOTO, 30_000 + appWidgetId)
 
             if (entries.isEmpty()) {
+                val launchIntent = context.packageManager
+                    .getLaunchIntentForPackage(context.packageName)
+                    ?.apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    } ?: Intent(context, MainActivity::class.java)
+                val launchPending = PendingIntent.getActivity(
+                    context,
+                    appWidgetId,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, launchPending)
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
                 views.setViewVisibility(R.id.widget_footer, View.GONE)
@@ -204,9 +261,24 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
 
             val entry = entries[safeIndex]
-            val cornerPx = 18f * context.resources.displayMetrics.density
-            val roundedBitmap = decodeRoundedBitmap(entry.path, cornerPx)
+            val launchIntent = (context.packageManager
+                .getLaunchIntentForPackage(context.packageName)
+                ?: Intent(context, MainActivity::class.java)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_WIDGET_GROUP_ID, entry.groupId)
+                putExtra(EXTRA_WIDGET_GROUP_NAME, entry.groupName)
+                putExtra(EXTRA_WIDGET_PHOTO_ID, entry.id)
+                putExtra(EXTRA_WIDGET_TITLE, entry.title)
+            }
+            val launchPending = PendingIntent.getActivity(
+                context,
+                appWidgetId,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, launchPending)
 
+            val roundedBitmap = decodeRoundedBitmap(entry.path)
             if (roundedBitmap == null) {
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
@@ -221,13 +293,13 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
             val showTitle = prefs.getBoolean(KEY_SHOW_TITLE, true)
             val sourceLabel = prefs.getString(KEY_SOURCE_LABEL, "").orEmpty().trim()
-            val showNextBtn = entries.size > 1
+            val showControls = entries.size > 1
             views.setViewVisibility(
-                R.id.widget_next_btn,
-                if (showNextBtn) View.VISIBLE else View.GONE
+                R.id.widget_controls,
+                if (showControls) View.VISIBLE else View.GONE
             )
 
-            if (!showTitle && !showNextBtn) {
+            if (!showTitle && !showControls) {
                 views.setViewVisibility(R.id.widget_footer, View.GONE)
             } else {
                 views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
@@ -263,7 +335,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
-        private fun decodeRoundedBitmap(path: String, radiusPx: Float): Bitmap? {
+        private fun decodeRoundedBitmap(path: String): Bitmap? {
             return try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
@@ -280,7 +352,6 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 }
                 var decoded = BitmapFactory.decodeFile(path, opts) ?: return null
 
-                // Apply EXIF rotation if present
                 val rotationDegrees = readExifRotation(path)
                 if (rotationDegrees != 0f) {
                     val matrix = Matrix().apply { postRotate(rotationDegrees) }
@@ -299,7 +370,6 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                // Scale strictly within MAX_WIDGET_BITMAP_EDGE & binder limit
                 val maxSide = maxOf(decoded.width, decoded.height)
                 if (maxSide > MAX_WIDGET_BITMAP_EDGE) {
                     val ratio = MAX_WIDGET_BITMAP_EDGE.toFloat() / maxSide.toFloat()
@@ -312,19 +382,20 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                while (decoded.byteCount > MAX_BINDER_BITMAP_BYTES && minOf(decoded.width, decoded.height) > 64) {
-                    val w = maxOf(1, (decoded.width * 0.8f).toInt())
-                    val h = maxOf(1, (decoded.height * 0.8f).toInt())
+                while (decoded.byteCount > MAX_BINDER_BITMAP_BYTES && minOf(decoded.width, decoded.height) > 96) {
+                    val w = maxOf(1, (decoded.width * 0.85f).toInt())
+                    val h = maxOf(1, (decoded.height * 0.85f).toInt())
                     val shrunk = Bitmap.createScaledBitmap(decoded, w, h, true)
                     decoded.recycle()
                     decoded = shrunk
                 }
 
+                val cornerPx = (minOf(decoded.width, decoded.height) * 0.055f).coerceIn(18f, 44f)
                 val out = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(out)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                 val rect = RectF(0f, 0f, decoded.width.toFloat(), decoded.height.toFloat())
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
+                canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
                 paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
                 canvas.drawBitmap(decoded, 0f, 0f, paint)
                 decoded.recycle()
@@ -360,8 +431,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_NEXT_PHOTO) {
-            advanceAndRedraw(context)
+        when (intent.action) {
+            ACTION_NEXT_PHOTO -> advanceAndRedraw(context)
+            ACTION_PREV_PHOTO -> previousAndRedraw(context)
+            ACTION_SHUFFLE_PHOTO -> shuffleAndRedraw(context)
         }
     }
 }

@@ -16,6 +16,7 @@ import 'package:worship_chat/common/utils/active_chat_notifier.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/notification_media_helper.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/wish_helper.dart';
 import 'package:worship_chat/features/assistant/services/ai_notification_helper.dart';
 import 'package:worship_chat/features/chat/screens/one_to_one_chat_screen.dart';
@@ -685,20 +686,26 @@ class FirebaseNotificationService {
     }
   }
 
-  static Future<Box?> _safeOpenBox(String boxName) async {
+  static Future<Box<T>?> _safeOpenBox<T>(
+    String boxName, {
+    bool Function(int entries, int deletedEntries)? compactionStrategy,
+  }) async {
+    Future<Box<T>> open() => compactionStrategy != null
+        ? Hive.openBox<T>(boxName, compactionStrategy: compactionStrategy)
+        : Hive.openBox<T>(boxName);
     try {
       if (Hive.isBoxOpen(boxName)) {
-        return Hive.box(boxName);
+        return Hive.box<T>(boxName);
       }
-      return await Hive.openBox(boxName);
+      return await open();
     } catch (e) {
       log('⚠️ Initial attempt to open box "$boxName" failed: $e, retrying...');
       try {
         await Future.delayed(const Duration(milliseconds: 200));
         if (Hive.isBoxOpen(boxName)) {
-          return Hive.box(boxName);
+          return Hive.box<T>(boxName);
         }
-        return await Hive.openBox(boxName);
+        return await open();
       } catch (retryErr) {
         log('❌ Failed to open box "$boxName": $retryErr');
         return null;
@@ -2474,9 +2481,12 @@ class FirebaseNotificationService {
         } else {
           try {
             await ensureHiveInitialized();
-            final uBox = await _safeOpenBox('userBox');
+            final uBox = await _safeOpenBox<UserModel>(
+              'userBox',
+              compactionStrategy: userBoxCompactionStrategy,
+            );
             final u = uBox?.get('currentUser');
-            if (u is UserModel) currentUserId = u.uid;
+            if (u != null) currentUserId = u.uid;
           } catch (_) {}
         }
       }

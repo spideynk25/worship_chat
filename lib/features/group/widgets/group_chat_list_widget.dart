@@ -10,6 +10,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/enums/message_status_enum.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
@@ -55,9 +56,7 @@ final _groupUserProvider =
         await FirebaseFirestore.instance.collection('users').doc(userId).get();
     if (doc.exists && doc.data() != null) {
       final user = UserModel.fromMap(doc.data()!);
-      if (Hive.isBoxOpen('userBox')) {
-        Hive.box<UserModel>('userBox').put(userId, user);
-      }
+      unawaited(cacheUserInHiveSafely(userId, user));
       return user;
     }
   } catch (e) {

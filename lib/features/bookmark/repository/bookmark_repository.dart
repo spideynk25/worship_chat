@@ -31,18 +31,43 @@ class BookmarkRepository {
 
   String? get _uid => auth.currentUser?.uid;
 
-  // ── Check if image is bookmarked by current user ──────────────────────────
+  Future<void> _removeBookmarkIdsFromAllCollections(
+    Iterable<String> bookmarkIds,
+  ) async {
+    final ids = bookmarkIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (ids.isEmpty) return;
+    try {
+      for (final deletedId in ids) {
+        final colSnap = await firestore
+            .collection('bookmark_collections')
+            .where('bookmarkIds', arrayContains: deletedId)
+            .get();
+        for (final doc in colSnap.docs) {
+          await doc.reference.update({
+            'bookmarkIds': FieldValue.arrayRemove([deletedId]),
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          });
+        }
+      }
+    } catch (e) {
+      log('⚠️ Error cleaning bookmark from collections: $e');
+    }
+  }
+
+  // ── Check if image is in common bookmarks ─────────────────────────────────
   Stream<bool> isBookmarked(String imageUrl) {
-    if (_uid == null) return Stream.value(false);
+    if (imageUrl.trim().isEmpty) return Stream.value(false);
     return firestore
         .collection('bookmarks')
-        .where('userId', isEqualTo: _uid)
         .where('imageUrl', isEqualTo: imageUrl)
         .snapshots()
         .map((snap) => snap.docs.isNotEmpty);
   }
 
-  // ── Toggle bookmark with result ───────────────────────────────────────────
+  // ── Toggle common bookmark (any user can add or remove) ───────────────────
   Future<BookmarkToggleResult> toggleBookmarkWithResult({
     required String imageUrl,
     required String groupId,
@@ -56,29 +81,16 @@ class BookmarkRepository {
     try {
       final existing = await firestore
           .collection('bookmarks')
-          .where('userId', isEqualTo: _uid)
           .where('imageUrl', isEqualTo: imageUrl)
           .get();
 
       if (existing.docs.isNotEmpty) {
-        final deletedId = existing.docs.first.id;
-        await existing.docs.first.reference.delete();
-        // Clean up bookmark ID from user's collections
-        try {
-          final colSnap = await firestore
-              .collection('bookmark_collections')
-              .where('userId', isEqualTo: _uid)
-              .where('bookmarkIds', arrayContains: deletedId)
-              .get();
-          for (final doc in colSnap.docs) {
-            await doc.reference.update({
-              'bookmarkIds': FieldValue.arrayRemove([deletedId]),
-              'updatedAt': DateTime.now().millisecondsSinceEpoch,
-            });
-          }
-        } catch (e) {
-          log('⚠️ Error cleaning bookmark from collections: $e');
+        final deletedIds = <String>[];
+        for (final doc in existing.docs) {
+          deletedIds.add(doc.id);
+          await doc.reference.delete();
         }
+        await _removeBookmarkIdsFromAllCollections(deletedIds);
         return const BookmarkToggleResult(isBookmarked: false, bookmarkId: null);
       } else {
         String latestPic = userProfilePic;
@@ -135,7 +147,43 @@ class BookmarkRepository {
     return result.isBookmarked;
   }
 
-  // ── Ensure bookmarked (returns bookmark ID) ──────────────────────────────
+  /// Removes a bookmark by [bookmarkId] (and any legacy duplicates matching
+  /// [imageUrl]), regardless of which user originally added it, and cleans its
+  /// ID from every shared collection.
+  Future<bool> removeBookmark({
+    required String bookmarkId,
+    String? imageUrl,
+  }) async {
+    if (_uid == null) return false;
+    final cleanId = bookmarkId.trim();
+    final hasUrl = imageUrl != null && imageUrl.trim().isNotEmpty;
+    if (cleanId.isEmpty && !hasUrl) return false;
+
+    try {
+      final deletedIds = <String>{};
+      if (cleanId.isNotEmpty) {
+        await firestore.collection('bookmarks').doc(cleanId).delete();
+        deletedIds.add(cleanId);
+      }
+      if (hasUrl) {
+        final matching = await firestore
+            .collection('bookmarks')
+            .where('imageUrl', isEqualTo: imageUrl)
+            .get();
+        for (final doc in matching.docs) {
+          deletedIds.add(doc.id);
+          await doc.reference.delete();
+        }
+      }
+      await _removeBookmarkIdsFromAllCollections(deletedIds);
+      return true;
+    } catch (e) {
+      log('❌ removeBookmark error: $e');
+      return false;
+    }
+  }
+
+  // ── Ensure bookmarked in common pool (returns bookmark ID) ────────────────
   Future<String?> ensureBookmarked({
     required String imageUrl,
     required String groupId,
@@ -147,7 +195,6 @@ class BookmarkRepository {
     try {
       final existing = await firestore
           .collection('bookmarks')
-          .where('userId', isEqualTo: _uid)
           .where('imageUrl', isEqualTo: imageUrl)
           .limit(1)
           .get();
@@ -168,46 +215,34 @@ class BookmarkRepository {
     }
   }
 
-  // ── My bookmarks ──────────────────────────────────────────────────────────
-  Stream<List<BookmarkModel>> myBookmarks() {
-    if (_uid == null) return Stream.value([]);
-    return firestore
-        .collection('bookmarks')
-        .where('userId', isEqualTo: _uid)
-        .orderBy('bookmarkedAt', descending: true)
-        .snapshots()
-        .map((snap) =>
-            snap.docs.map((d) => BookmarkModel.fromMap(d.data())).toList());
-  }
+  // ── Common bookmarks (legacy aliases delegate here) ───────────────────────
+  Stream<List<BookmarkModel>> myBookmarks() => allBookmarks();
 
-  // ── All bookmarks grouped by user ─────────────────────────────────────────
+  // ── All common bookmarks ──────────────────────────────────────────────────
   Stream<List<BookmarkModel>> allBookmarks() {
     return firestore
         .collection('bookmarks')
         .orderBy('bookmarkedAt', descending: true)
         .snapshots()
-        .map((snap) =>
-            snap.docs.map((d) => BookmarkModel.fromMap(d.data())).toList());
+        .map((snap) => snap.docs.map((d) {
+              final data = d.data();
+              final id =
+                  (data['bookmarkId']?.toString().trim().isNotEmpty ?? false)
+                      ? data['bookmarkId'].toString()
+                      : d.id;
+              return BookmarkModel.fromMap({...data, 'bookmarkId': id});
+            }).toList());
   }
 
-  // ── Bookmarks for a specific user ─────────────────────────────────────────
-  Stream<List<BookmarkModel>> bookmarksForUser(String userId) {
-    return firestore
-        .collection('bookmarks')
-        .where('userId', isEqualTo: userId)
-        .orderBy('bookmarkedAt', descending: true)
-        .snapshots()
-        .map((snap) =>
-            snap.docs.map((d) => BookmarkModel.fromMap(d.data())).toList());
-  }
+  // ── Legacy alias returning all common bookmarks ───────────────────────────
+  Stream<List<BookmarkModel>> bookmarksForUser(String userId) => allBookmarks();
 
-  // ── Find Bookmark ID for image ────────────────────────────────────────────
+  // ── Find Bookmark ID for image in common bookmarks ────────────────────────
   Future<String?> getBookmarkIdForImage(String imageUrl) async {
-    if (_uid == null) return null;
+    if (imageUrl.trim().isEmpty) return null;
     try {
       final snap = await firestore
           .collection('bookmarks')
-          .where('userId', isEqualTo: _uid)
           .where('imageUrl', isEqualTo: imageUrl)
           .limit(1)
           .get();
@@ -220,20 +255,27 @@ class BookmarkRepository {
     return null;
   }
 
-  // ── Collections for a specific user ───────────────────────────────────────
-  Stream<List<BookmarkCollectionModel>> collectionsForUser(String userId) {
+  // ── Common bookmark collections shared across all users ───────────────────
+  Stream<List<BookmarkCollectionModel>> allCollections() {
     return firestore
         .collection('bookmark_collections')
-        .where('userId', isEqualTo: userId)
         .snapshots()
         .map((snap) {
-      final list = snap.docs
-          .map((d) => BookmarkCollectionModel.fromMap(d.data()))
-          .toList();
+      final list = snap.docs.map((d) {
+        final data = d.data();
+        final id = (data['id']?.toString().trim().isNotEmpty ?? false)
+            ? data['id'].toString()
+            : d.id;
+        return BookmarkCollectionModel.fromMap({...data, 'id': id});
+      }).toList();
       list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       return list;
     });
   }
+
+  // ── Legacy alias returning all common collections ─────────────────────────
+  Stream<List<BookmarkCollectionModel>> collectionsForUser(String userId) =>
+      allCollections();
 
   // ── Create a new collection / folder ──────────────────────────────────────
   Future<BookmarkCollectionModel?> createCollection({

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
+import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:path_provider/path_provider.dart';
@@ -45,114 +46,93 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
   bool _showControls = true;
   String? _errorMessage;
   String? _localMediaPath;
+  String? _resolvedVideoUrl;
   bool _isLoading = true;
   bool _isDownloading = false;
   bool _isFullscreen = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadMedia();
+    _loadMedia(fromInitState: true);
   }
 
-  Future<void> _loadMedia() async {
+  Future<void> _loadMedia({bool fromInitState = false}) async {
+    final generation = ++_loadGeneration;
+    if (!fromInitState && mounted) {
+      setState(() {
+        _errorMessage = null;
+        _isLoading = true;
+        _isVideoInitialized = false;
+      });
+    } else {
+      _errorMessage = null;
+      _isLoading = true;
+      _isVideoInitialized = false;
+    }
     try {
-      // Synchronously check if local file is already available
-      final syncLocal = MediaCacheService().getCachedSync(widget.mediaUrl);
+      final normalizedUrl =
+          extractMediaUrlOrRaw(widget.mediaUrl) ?? widget.mediaUrl.trim();
+      final cacheExt = widget.mediaType == 'video' ? 'mp4' : 'jpg';
+      final syncLocal = MediaCacheService().getCachedSync(
+        normalizedUrl,
+        defaultExtension: cacheExt,
+      );
       if (syncLocal != null && File(syncLocal).existsSync()) {
         _localMediaPath = syncLocal;
-      } else if (!widget.mediaUrl.startsWith('http://') &&
-          !widget.mediaUrl.startsWith('https://')) {
-        final clean = widget.mediaUrl.replaceFirst('file://', '');
+      } else if (!normalizedUrl.startsWith('http://') &&
+          !normalizedUrl.startsWith('https://')) {
+        final clean = normalizedUrl.replaceFirst('file://', '');
         if (File(clean).existsSync()) {
           _localMediaPath = clean;
         }
       }
 
       if (widget.mediaType == 'video') {
-        VideoPlayerController? controller;
-        if (_localMediaPath != null && File(_localMediaPath!).existsSync()) {
-          controller = VideoPlayerController.file(File(_localMediaPath!));
-        } else if (widget.mediaUrl.startsWith('http://') ||
-            widget.mediaUrl.startsWith('https://')) {
-          controller = VideoPlayerController.networkUrl(
-            Uri.parse(widget.mediaUrl),
-          );
-          _prefetchLocalMedia();
-        } else {
-          final clean = widget.mediaUrl.replaceFirst('file://', '');
-          if (File(clean).existsSync()) {
-            _localMediaPath = clean;
-            controller = VideoPlayerController.file(File(clean));
-          } else if (Uri.tryParse(widget.mediaUrl)?.isAbsolute ?? false) {
-            controller = VideoPlayerController.networkUrl(
-              Uri.parse(widget.mediaUrl),
-            );
-          }
+        final oldController = _videoController;
+        _videoController = null;
+        oldController?.dispose();
+
+        final loaded = await ChatVideoLoader.loadVideo(
+          rawMediaData: widget.mediaUrl,
+          useCachedMedia: true,
+          isCancelled: () => !mounted || generation != _loadGeneration,
+          onBackgroundCached: (path) {
+            if (mounted && generation == _loadGeneration) {
+              setState(() => _localMediaPath = path);
+            }
+          },
+        );
+
+        if (!mounted || generation != _loadGeneration) {
+          loaded?.controller.dispose();
+          return;
         }
 
-        if (controller != null) {
-          try {
-            await controller.initialize();
-            if (!mounted) {
-              controller.dispose();
-              return;
-            }
-            setState(() {
-              _videoController = controller;
-              _isVideoInitialized = true;
-              _isLoading = false;
-              _isMuted = false;
-              _videoController!.setVolume(1.0);
-              _videoController!.play();
-            });
-            Future.delayed(const Duration(seconds: 3), () {
-              if (mounted) setState(() => _showControls = false);
-            });
-          } catch (error) {
-            // If file playback failed and URL is remote, try networkUrl
-            if (_localMediaPath != null &&
-                (widget.mediaUrl.startsWith('http://') ||
-                    widget.mediaUrl.startsWith('https://'))) {
-              try {
-                controller.dispose();
-                final netController = VideoPlayerController.networkUrl(
-                  Uri.parse(widget.mediaUrl),
-                );
-                await netController.initialize();
-                if (!mounted) {
-                  netController.dispose();
-                  return;
-                }
-                setState(() {
-                  _videoController = netController;
-                  _isVideoInitialized = true;
-                  _isLoading = false;
-                  _isMuted = false;
-                  _videoController!.setVolume(1.0);
-                  _videoController!.play();
-                });
-                Future.delayed(const Duration(seconds: 3), () {
-                  if (mounted) setState(() => _showControls = false);
-                });
-                return;
-              } catch (_) {}
-            }
-            if (mounted) {
-              setState(() {
-                _errorMessage = 'Failed to load video: $error';
-                _isLoading = false;
-              });
-            }
-          }
-        } else {
-          if (mounted) {
-            setState(() {
-              _errorMessage = 'Video file unavailable';
-              _isLoading = false;
-            });
-          }
+        if (loaded == null) {
+          setState(() {
+            _errorMessage = 'Failed to load video';
+            _isLoading = false;
+          });
+          return;
         }
+
+        setState(() {
+          _videoController = loaded.controller;
+          _localMediaPath = loaded.localPath ?? _localMediaPath;
+          _resolvedVideoUrl = loaded.resolvedUrl;
+          _isVideoInitialized = true;
+          _isLoading = false;
+          _isMuted = false;
+          _videoController!.setVolume(1.0);
+          _videoController!.play();
+        });
+        Future.delayed(const Duration(seconds: 3), () {
+          if (mounted && generation == _loadGeneration) {
+            setState(() => _showControls = false);
+          }
+        });
       } else {
         // Image or GIF
         if (mounted) {
@@ -162,9 +142,9 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
       }
     } catch (e) {
       log('Error loading media: $e');
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
-          _errorMessage = 'Error: $e';
+          _errorMessage = 'Failed to load video';
           _isLoading = false;
         });
       }
@@ -173,8 +153,9 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
 
   void _prefetchLocalMedia() {
     if (_localMediaPath != null) return;
+    final ext = widget.mediaType == 'video' ? 'mp4' : 'jpg';
     MediaCacheService()
-        .getMediaPath(widget.mediaUrl)
+        .getMediaPath(widget.mediaUrl, defaultExtension: ext)
         .then((path) {
           if (mounted && path != null && File(path).existsSync()) {
             setState(() => _localMediaPath = path);
@@ -201,7 +182,12 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
         task: (_) async {
           String? localPath = _localMediaPath;
           if (localPath == null || !File(localPath).existsSync()) {
-            localPath = await MediaCacheService().getMediaPath(widget.mediaUrl);
+            final downloadTarget = _resolvedVideoUrl ?? widget.mediaUrl;
+            final ext = widget.mediaType == 'video' ? 'mp4' : 'jpg';
+            localPath = await MediaCacheService().getMediaPath(
+              downloadTarget,
+              defaultExtension: ext,
+            );
             if (localPath != null && mounted) {
               setState(() => _localMediaPath = localPath);
             }
@@ -474,6 +460,22 @@ class _MediaPreviewWidgetState extends State<MediaPreviewWidget> {
                     _errorMessage!,
                     style: const TextStyle(color: Colors.white, fontSize: 16),
                     textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    onPressed: _loadMedia,
+                    icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                    label: const Text(
+                      'Retry',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                    ),
                   ),
                 ],
               )
@@ -1104,9 +1106,11 @@ class _DisplayMessagesState extends State<DisplayMessages>
   bool _showControls = true;
   String? _errorMessage;
   String? _localMediaPath;
+  String? _resolvedVideoUrl;
   bool _isLoadingMedia = false;
   List<String> _extractedUrls = [];
   bool _isDownloading = false;
+  int _videoLoadGeneration = 0;
 
   @override
   bool get wantKeepAlive =>
@@ -1116,14 +1120,8 @@ class _DisplayMessagesState extends State<DisplayMessages>
   @override
   void initState() {
     super.initState();
-    if (widget.useCachedMedia &&
-        widget.messageType == 'video' &&
-        widget.fileMessageData != null) {
-      _loadAndInitializeVideo();
-    } else if (!widget.useCachedMedia &&
-        widget.messageType == 'video' &&
-        widget.fileMessageData != null) {
-      _initializeNetworkVideo();
+    if (widget.messageType == 'video' && widget.fileMessageData != null) {
+      _loadVideo(fromInitState: true);
     }
 
     // Extract URLs from message for link preview and prefetch
@@ -1149,27 +1147,28 @@ class _DisplayMessagesState extends State<DisplayMessages>
     }
 
     if (widget.messageType == 'video') {
+      final oldUrl = extractMediaUrlOrRaw(oldWidget.fileMessageData);
+      final newUrl = extractMediaUrlOrRaw(widget.fileMessageData);
       if (_videoController != null && _isVideoInitialized) {
         if (widget.messageId != null &&
-            oldWidget.messageId == widget.messageId) {
+            oldWidget.messageId == widget.messageId &&
+            oldUrl == newUrl) {
           return;
         }
-        final oldCached = oldWidget.fileMessageData != null
-            ? MediaCacheService().getCachedSync(oldWidget.fileMessageData!)
+        final oldCached = oldUrl != null
+            ? MediaCacheService().getCachedSync(oldUrl, defaultExtension: 'mp4')
             : null;
-        final newCached = widget.fileMessageData != null
-            ? MediaCacheService().getCachedSync(widget.fileMessageData!)
+        final newCached = newUrl != null
+            ? MediaCacheService().getCachedSync(newUrl, defaultExtension: 'mp4')
             : null;
         if (oldCached != null && newCached != null && oldCached == newCached) {
           return;
         }
       }
-      if (oldWidget.fileMessageData != widget.fileMessageData) {
-        if (widget.useCachedMedia && widget.fileMessageData != null) {
-          _loadAndInitializeVideo();
-        } else if (!widget.useCachedMedia && widget.fileMessageData != null) {
-          _initializeNetworkVideo();
-        }
+      if ((oldUrl != newUrl || _errorMessage != null) &&
+          widget.fileMessageData != null &&
+          widget.fileMessageData!.trim().isNotEmpty) {
+        _loadVideo();
       }
     }
   }
@@ -1190,22 +1189,50 @@ class _DisplayMessagesState extends State<DisplayMessages>
     }).toList();
   }
 
-  Future<void> _loadAndInitializeVideo() async {
-    if (!_isVideoInitialized) {
-      setState(() => _isLoadingMedia = true);
+  Future<void> _loadVideo({bool fromInitState = false}) async {
+    final rawData = widget.fileMessageData;
+    if (rawData == null || rawData.trim().isEmpty) {
+      if (!fromInitState && mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load video';
+          _isLoadingMedia = false;
+        });
+      } else {
+        _errorMessage = 'Failed to load video';
+        _isLoadingMedia = false;
+      }
+      return;
+    }
+
+    final generation = ++_videoLoadGeneration;
+    if (!fromInitState && mounted) {
+      setState(() {
+        _errorMessage = null;
+        _isLoadingMedia = !_isVideoInitialized;
+      });
+    } else {
+      _errorMessage = null;
+      _isLoadingMedia = !_isVideoInitialized;
     }
 
     try {
-      final syncPath = MediaCacheService().getCachedSync(
-        widget.fileMessageData!,
+      final loaded = await ChatVideoLoader.loadVideo(
+        rawMediaData: rawData,
+        useCachedMedia: widget.useCachedMedia,
+        isCancelled: () => !mounted || generation != _videoLoadGeneration,
+        onBackgroundCached: (path) {
+          if (mounted && generation == _videoLoadGeneration) {
+            setState(() => _localMediaPath = path);
+          }
+        },
       );
-      final localPath =
-          syncPath ??
-          await MediaCacheService().getMediaPath(widget.fileMessageData!);
 
-      if (!mounted) return;
+      if (!mounted || generation != _videoLoadGeneration) {
+        loaded?.controller.dispose();
+        return;
+      }
 
-      if (localPath == null) {
+      if (loaded == null) {
         setState(() {
           _errorMessage = 'Failed to load video';
           _isLoadingMedia = false;
@@ -1213,30 +1240,17 @@ class _DisplayMessagesState extends State<DisplayMessages>
         return;
       }
 
-      if (_localMediaPath == localPath &&
-          _videoController != null &&
-          _isVideoInitialized) {
-        return;
-      }
-
-      setState(() => _localMediaPath = localPath);
-
       final oldController = _videoController;
       oldController?.removeListener(_onVideoUpdate);
-      final newController = VideoPlayerController.file(File(localPath));
-
-      await newController.initialize();
-      if (!mounted) {
-        newController.dispose();
-        return;
-      }
-
-      newController.addListener(_onVideoUpdate);
+      loaded.controller.addListener(_onVideoUpdate);
 
       setState(() {
-        _videoController = newController;
+        _videoController = loaded.controller;
+        _localMediaPath = loaded.localPath;
+        _resolvedVideoUrl = loaded.resolvedUrl;
         _isVideoInitialized = true;
         _isLoadingMedia = false;
+        _errorMessage = null;
         _isMuted = false;
         _videoController!.setVolume(1.0);
         _videoController!.pause();
@@ -1246,58 +1260,13 @@ class _DisplayMessagesState extends State<DisplayMessages>
 
       oldController?.dispose();
     } catch (e) {
-      log('Error loading cached video: $e');
-      if (mounted) {
+      log('Error loading video: $e');
+      if (mounted && generation == _videoLoadGeneration) {
         setState(() {
-          _errorMessage = 'Error: $e';
+          _errorMessage = 'Failed to load video';
           _isLoadingMedia = false;
         });
       }
-    }
-  }
-
-  void _initializeNetworkVideo() {
-    if (Uri.tryParse(widget.fileMessageData!)?.isAbsolute ?? false) {
-      final oldController = _videoController;
-      oldController?.removeListener(_onVideoUpdate);
-      final newController = VideoPlayerController.networkUrl(
-        Uri.parse(widget.fileMessageData!),
-      );
-
-      newController
-          .initialize()
-          .then((_) {
-            if (mounted) {
-              newController.addListener(_onVideoUpdate);
-              setState(() {
-                _videoController = newController;
-                _isVideoInitialized = true;
-                _isLoadingMedia = false;
-                _isMuted = false;
-                _videoController!.setVolume(1.0);
-                _videoController!.pause();
-                _videoController!.setLooping(false);
-                _showControls = true;
-              });
-              oldController?.dispose();
-            } else {
-              newController.dispose();
-            }
-          })
-          .catchError((error) {
-            if (mounted) {
-              setState(() {
-                _errorMessage = 'Failed to load video: $error';
-                _isLoadingMedia = false;
-              });
-              log('Video error: $error');
-            }
-          });
-    } else {
-      setState(() {
-        _errorMessage = 'Invalid video URL';
-        _isLoadingMedia = false;
-      });
     }
   }
 
@@ -1533,7 +1502,8 @@ class _DisplayMessagesState extends State<DisplayMessages>
   }
 
   Future<void> _downloadVideo() async {
-    if (_localMediaPath == null) return;
+    final target = _localMediaPath ?? _resolvedVideoUrl ?? widget.fileMessageData;
+    if (target == null || target.trim().isEmpty) return;
 
     setState(() => _isDownloading = true);
 
@@ -1543,6 +1513,22 @@ class _DisplayMessagesState extends State<DisplayMessages>
         initialMessage: 'Saving video to device...',
         successMessage: 'Saved to Downloads',
         task: (_) async {
+          var localPath = _localMediaPath;
+          if (localPath == null || !File(localPath).existsSync()) {
+            localPath = await MediaCacheService().getMediaPath(
+              target,
+              defaultExtension: 'mp4',
+            );
+            if (localPath != null && mounted) {
+              setState(() => _localMediaPath = localPath);
+            }
+          }
+          if (localPath == null || !File(localPath).existsSync()) {
+            if (mounted) {
+              AppSnackBar.error(context, 'Video unavailable for download');
+            }
+            return;
+          }
           if (Platform.isAndroid) {
             var status = await Permission.storage.request();
 
@@ -1593,7 +1579,7 @@ class _DisplayMessagesState extends State<DisplayMessages>
           final fileName = 'WorshipChat_$timestamp.mp4';
           final filePath = '${directory.path}/$fileName';
 
-          final sourceFile = File(_localMediaPath!);
+          final sourceFile = File(localPath);
           await sourceFile.copy(filePath);
 
           log('Video saved to: $filePath');
@@ -1856,36 +1842,70 @@ class _DisplayMessagesState extends State<DisplayMessages>
                 ),
               )
             : _errorMessage != null
-            ? Container(
-                width: effectiveMediaWidth,
-                height: effectiveMediaHeight,
-                decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: effectiveRadius,
-                ),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.error_outline_rounded,
-                          color: Colors.redAccent,
-                          size: 26,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _errorMessage!,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _loadVideo,
+                child: Container(
+                  width: effectiveMediaWidth,
+                  height: effectiveMediaHeight,
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: effectiveRadius,
+                  ),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: Colors.redAccent,
+                            size: 26,
                           ),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                          const SizedBox(height: 6),
+                          Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.refresh_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Tap to retry',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

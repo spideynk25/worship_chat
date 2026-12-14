@@ -595,7 +595,6 @@ class AiMediaService {
     try {
       final snap = await firestore
           .collection('bookmarks')
-          .where('userId', isEqualTo: uid)
           .limit(60)
           .get()
           .timeout(const Duration(seconds: 5));

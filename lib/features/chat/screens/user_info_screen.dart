@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/chat_status_indicator.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
+import 'package:worship_chat/common/widgets/sliver_icon_tab_bar.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
@@ -118,10 +119,12 @@ class _UserInfoScreenState extends ConsumerState<UserInfoScreen>
                 SliverToBoxAdapter(child: _buildInfoSection(user)),
                 SliverPersistentHeader(
                   pinned: true,
-                  delegate: _CustomTabBarDelegate(
+                  delegate: SliverIconTabBarDelegate(
                     controller: _tabController,
                     color: tabColor,
                     tabs: _tabs,
+                    textScaleFactor:
+                        MediaQuery.textScalerOf(context).scale(11) / 11,
                   ),
                 ),
               ],
@@ -179,151 +182,6 @@ class _UserInfoScreenState extends ConsumerState<UserInfoScreen>
       ),
     );
   }
-}
-
-// ── Custom tab bar ────────────────────────────────────────────────────────────
-
-class _CustomTabBar extends StatefulWidget {
-  final TabController controller;
-  final Color color;
-  final List<({IconData icon, IconData activeIcon, String label})> tabs;
-
-  const _CustomTabBar({
-    required this.controller,
-    required this.color,
-    required this.tabs,
-  });
-
-  @override
-  State<_CustomTabBar> createState() => _CustomTabBarState();
-}
-
-class _CustomTabBarState extends State<_CustomTabBar> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onTabChanged);
-  }
-
-  void _onTabChanged() => setState(() {});
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onTabChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: List.generate(widget.tabs.length, (i) {
-        final isActive = widget.controller.index == i;
-        final tab = widget.tabs[i];
-        return Expanded(
-          child: GestureDetector(
-            onTap: () => widget.controller.animateTo(i),
-            behavior: HitTestBehavior.opaque,
-            child: SizedBox(
-              height: 62,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 4),
-                  Icon(
-                    isActive ? tab.activeIcon : tab.icon,
-                    size: 22,
-                    color: isActive
-                        ? widget.color
-                        : Colors.white.withValues(alpha: 0.35),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    tab.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                      color: isActive
-                          ? widget.color
-                          : Colors.white.withValues(alpha: 0.35),
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  // Dot indicator
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    width: isActive ? 5 : 0,
-                    height: isActive ? 5 : 0,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: widget.color,
-                      boxShadow: isActive
-                          ? [
-                              BoxShadow(
-                                color: widget.color.withValues(alpha: 0.9),
-                                blurRadius: 6,
-                                spreadRadius: 1,
-                              ),
-                            ]
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                ],
-              ),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-}
-
-// ── Tab bar sliver delegate ───────────────────────────────────────────────────
-
-class _CustomTabBarDelegate extends SliverPersistentHeaderDelegate {
-  final TabController controller;
-  final Color color;
-  final List<({IconData icon, IconData activeIcon, String label})> tabs;
-
-  _CustomTabBarDelegate({
-    required this.controller,
-    required this.color,
-    required this.tabs,
-  });
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return Container(
-      color: backgroundColor,
-      child: Column(
-        children: [
-          Expanded(
-            child: _CustomTabBar(
-              controller: controller,
-              color: color,
-              tabs: tabs,
-            ),
-          ),
-          Container(height: 0.5, color: Colors.white.withValues(alpha: 0.08)),
-        ],
-      ),
-    );
-  }
-
-  @override
-  double get maxExtent => 66;
-
-  @override
-  double get minExtent => 66;
-
-  @override
-  bool shouldRebuild(_CustomTabBarDelegate oldDelegate) => false;
 }
 
 // ── Hero header ───────────────────────────────────────────────────────────────

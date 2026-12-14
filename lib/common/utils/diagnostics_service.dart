@@ -294,6 +294,9 @@ class DiagnosticsService {
   bool _frameMonitorInstalled = false;
   bool _isRecording = false;
   bool _isSyncing = false;
+  bool _isPersisting = false;
+  bool _persistDirty = false;
+  Future<void>? _activePersistFuture;
   DateTime? _lastPerformanceReportAt;
   DateTime Function() _nowProvider = DateTime.now;
   Future<void> Function(DiagnosticReport report)? _remoteUploaderOverride;
@@ -339,6 +342,9 @@ class DiagnosticsService {
     _handlersInstalled = false;
     _isRecording = false;
     _isSyncing = false;
+    _isPersisting = false;
+    _persistDirty = false;
+    _activePersistFuture = null;
     _lastPerformanceReportAt = null;
     _nowProvider = DateTime.now;
     _remoteUploaderOverride = null;
@@ -668,6 +674,7 @@ class DiagnosticsService {
   }) async {
     if (_isRecording) return null;
     _isRecording = true;
+    DiagnosticReport? report;
     try {
       final now = _nowProvider();
       final signature = '${kind.name}|$title|${message.hashCode}';
@@ -698,7 +705,7 @@ class DiagnosticsService {
           ? '${trimmedStack.substring(0, maxStoredStackLength)}\n... (truncated)'
           : stackTrace;
 
-      final report = DiagnosticReport(
+      report = DiagnosticReport(
         id: const Uuid().v4(),
         kind: kind,
         title: title.trim().isEmpty ? kind.label : title.trim(),
@@ -718,22 +725,54 @@ class DiagnosticsService {
         isResolved: false,
       );
 
-      final updated = <DiagnosticReport>[report, ...reportsNotifier.value];
-      if (updated.length > maxStoredReports) {
-        updated.removeRange(maxStoredReports, updated.length);
-      }
+      final updated = _trimReportsPreservingPriority(<DiagnosticReport>[
+        report,
+        ...reportsNotifier.value,
+      ]);
       reportsNotifier.value = List<DiagnosticReport>.unmodifiable(updated);
-      await _persistToStorage();
-
-      // Best-effort remote upload without blocking UI or causing recursion.
-      unawaited(_uploadSingleReport(report));
-      return report;
     } catch (e) {
       log('DiagnosticsService recordReport error: $e');
       return null;
     } finally {
+      // Release immediately after in-memory capture so rapid sequential
+      // crashes aren't dropped while SharedPreferences writes asynchronously.
       _isRecording = false;
     }
+
+    await _persistToStorage();
+    // Best-effort remote upload without blocking UI or causing recursion.
+    unawaited(_uploadSingleReport(report));
+    return report;
+  }
+
+  /// Keeps at most [maxStoredReports], ensuring crashes and errors are not
+  /// pushed out when high-volume performance reports accumulate.
+  static List<DiagnosticReport> _trimReportsPreservingPriority(
+    List<DiagnosticReport> reports,
+  ) {
+    final sorted = List<DiagnosticReport>.from(reports)
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    if (sorted.length <= maxStoredReports) return sorted;
+
+    final highPriority = <DiagnosticReport>[];
+    final others = <DiagnosticReport>[];
+    for (final r in sorted) {
+      if (r.kind == DiagnosticReportKind.crash ||
+          r.kind == DiagnosticReportKind.error) {
+        highPriority.add(r);
+      } else {
+        others.add(r);
+      }
+    }
+
+    final kept = <DiagnosticReport>[];
+    kept.addAll(highPriority.take(maxStoredReports));
+    final remainingSlots = maxStoredReports - kept.length;
+    if (remainingSlots > 0) {
+      kept.addAll(others.take(remainingSlots));
+    }
+    kept.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return kept;
   }
 
   /// Syncs any locally queued reports to Firestore and merges recent remote
@@ -768,11 +807,12 @@ class DiagnosticsService {
       bool changed = newlySyncedIds.isNotEmpty;
       if (remoteList != null) {
         final remoteIds = <String>{for (final r in remoteList) r.id};
-        final oldestRemoteTimestamp = remoteList.isEmpty
+        final sortedRemoteDesc = List<DiagnosticReport>.from(remoteList)
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        final recentWindow = sortedRemoteDesc.take(50).toList(growable: false);
+        final oldestWindowTimestamp = recentWindow.isEmpty
             ? null
-            : remoteList
-                .map((r) => r.timestamp)
-                .reduce((a, b) => a.isBefore(b) ? a : b);
+            : recentWindow.last.timestamp;
 
         final prunedIds = <String>[];
         for (final entry in latestById.entries) {
@@ -782,8 +822,8 @@ class DiagnosticsService {
             prunedIds.add(entry.key);
           } else if (remoteList.length < 50 && !remoteIds.contains(local.id)) {
             prunedIds.add(entry.key);
-          } else if (oldestRemoteTimestamp != null &&
-              !local.timestamp.isBefore(oldestRemoteTimestamp) &&
+          } else if (oldestWindowTimestamp != null &&
+              !local.timestamp.isBefore(oldestWindowTimestamp) &&
               !remoteIds.contains(local.id)) {
             prunedIds.add(entry.key);
           }
@@ -809,11 +849,9 @@ class DiagnosticsService {
       }
 
       if (changed) {
-        final merged = latestById.values.toList()
-          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-        if (merged.length > maxStoredReports) {
-          merged.removeRange(maxStoredReports, merged.length);
-        }
+        final merged = _trimReportsPreservingPriority(
+          latestById.values.toList(),
+        );
         reportsNotifier.value = List<DiagnosticReport>.unmodifiable(merged);
         await _persistToStorage();
       }
@@ -936,15 +974,45 @@ class DiagnosticsService {
     }
     if (Firebase.apps.isEmpty) return null;
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection(firestoreCollection)
-          .orderBy('timestampMs', descending: true)
-          .limit(50)
-          .get()
-          .timeout(const Duration(seconds: 6));
-      return snap.docs
-          .map((d) => DiagnosticReport.fromMap(d.data()))
-          .toList(growable: false);
+      final collection =
+          FirebaseFirestore.instance.collection(firestoreCollection);
+
+      Future<List<DiagnosticReport>> runQuery(
+        Query<Map<String, dynamic>> query,
+      ) async {
+        final snap = await query.get().timeout(const Duration(seconds: 6));
+        return snap.docs
+            .map((d) => DiagnosticReport.fromMap(d.data()))
+            .toList(growable: false);
+      }
+
+      // Fetch latest 50 overall plus dedicated crash/error slices so bursts
+      // of performance telemetry never hide crashes or errors.
+      final results = await Future.wait<List<DiagnosticReport>>([
+        runQuery(
+          collection.orderBy('timestampMs', descending: true).limit(50),
+        ),
+        runQuery(
+          collection
+              .where('kind', isEqualTo: DiagnosticReportKind.crash.name)
+              .limit(50),
+        ).catchError((_) => const <DiagnosticReport>[]),
+        runQuery(
+          collection
+              .where('kind', isEqualTo: DiagnosticReportKind.error.name)
+              .limit(30),
+        ).catchError((_) => const <DiagnosticReport>[]),
+      ]);
+
+      final byId = <String, DiagnosticReport>{};
+      for (final list in results) {
+        for (final r in list) {
+          byId[r.id] = r;
+        }
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return merged;
     } catch (_) {
       return null;
     }
@@ -1046,13 +1114,32 @@ class DiagnosticsService {
   }
 
   Future<void> _persistToStorage() async {
+    if (_isPersisting) {
+      _persistDirty = true;
+      await _activePersistFuture;
+      return;
+    }
+    _isPersisting = true;
+    final completer = Completer<void>();
+    _activePersistFuture = completer.future;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final encoded = jsonEncode(
-        reportsNotifier.value.map((r) => r.toMap()).toList(growable: false),
-      );
-      await prefs.setString(storagePrefKey, encoded);
-    } catch (_) {}
+      do {
+        _persistDirty = false;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final encoded = jsonEncode(
+            reportsNotifier.value.map((r) => r.toMap()).toList(growable: false),
+          );
+          await prefs.setString(storagePrefKey, encoded);
+        } catch (_) {}
+      } while (_persistDirty);
+    } finally {
+      _isPersisting = false;
+      _activePersistFuture = null;
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   static String _extractTitle(Object error) {

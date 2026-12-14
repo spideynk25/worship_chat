@@ -21,6 +21,14 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     RegisterGeneratedPlugins(registry: flutterViewController)
     setupDesktopMediaChannel(controller: flutterViewController)
     setupDeviceChannel(controller: flutterViewController)
+    let widgetEventsChannel = FlutterMethodChannel(
+      name: "worship_chat/home_widget_events",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    DesktopPhotoWidgetManager.shared.configure(
+      hostWindow: self,
+      eventsChannel: widgetEventsChannel
+    )
     registerForDraggedTypes([
       .fileURL,
       .png,
@@ -99,6 +107,37 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           }
           result(true)
         }
+      case "updatePhotoWidget":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let photos = args["photos"] as? [[String: Any]] ?? []
+        let currentIndex = (args["currentIndex"] as? NSNumber)?.intValue ?? 0
+        let showTitle = (args["showTitle"] as? Bool) ?? true
+        let sourceLabel = (args["sourceLabel"] as? String) ?? "Worship Chat"
+        let visible = (args["desktopWidgetVisible"] as? Bool) ?? DesktopPhotoWidgetManager.shared.isFrameVisible
+        let alwaysOnTop = (args["desktopAlwaysOnTop"] as? Bool) ?? DesktopPhotoWidgetManager.shared.alwaysOnTop
+        DesktopPhotoWidgetManager.shared.updateConfig(
+          rawPhotos: photos,
+          currentIndex: currentIndex,
+          showTitle: showTitle,
+          sourceLabel: sourceLabel,
+          desktopVisible: visible,
+          alwaysOnTop: alwaysOnTop
+        )
+        result(true)
+      case "setDesktopWidgetOptions":
+        let args = call.arguments as? [String: Any] ?? [:]
+        DesktopPhotoWidgetManager.shared.setDesktopOptions(
+          visible: args["visible"] as? Bool,
+          alwaysOnTop: args["alwaysOnTop"] as? Bool
+        )
+        result(true)
+      case "getPhotoWidgetInfo":
+        result(DesktopPhotoWidgetManager.shared.statusSnapshot())
+      case "requestPinPhotoWidget":
+        DesktopPhotoWidgetManager.shared.setDesktopOptions(visible: true, alwaysOnTop: nil)
+        result(true)
+      case "consumePendingWidgetLaunch":
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }

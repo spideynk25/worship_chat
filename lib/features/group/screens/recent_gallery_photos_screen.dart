@@ -844,6 +844,8 @@ class _RecentPhotoViewerScreenState
                     ? img.caption!.trim()
                     : _currentGroupName,
                 subtitle: 'Recent Gallery',
+                groupId: img.groupId,
+                groupName: _currentGroupName,
               ),
       onEscape: () => Navigator.pop(context),
       accentColor: accent,
@@ -1192,6 +1194,8 @@ class _RecentPhotoViewerScreenState
                                                 ? img.caption!.trim()
                                                 : _currentGroupName,
                                             subtitle: 'Recent Gallery',
+                                            groupId: img.groupId,
+                                            groupName: _currentGroupName,
                                           ),
                                         ),
                                         IconButton(

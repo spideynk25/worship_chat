@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -12,6 +14,7 @@ import 'package:worship_chat/features/group/controller/group_gallery_controller.
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
+import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group.dart';
 
 /// Configures the Android Home Screen Photo Widget: live preview, pin-to-home
@@ -30,6 +33,7 @@ class _HomeWidgetSettingsScreenState
     extends ConsumerState<HomeWidgetSettingsScreen> {
   HomeWidgetNativeStatus _nativeStatus = const HomeWidgetNativeStatus();
   bool _isSyncing = false;
+  bool _isCloudSyncing = false;
   String? _syncStatusText;
 
   static const _intervalOptions = <(int minutes, String label)>[
@@ -48,9 +52,59 @@ class _HomeWidgetSettingsScreenState
 
   Future<void> _refreshState() async {
     await HomeWidgetService.instance.loadConfig();
+    if (Firebase.apps.isNotEmpty && (safeCurrentUserId() ?? '').isNotEmpty) {
+      unawaited(HomeWidgetService.instance.syncFromCloud());
+    }
     final status = await HomeWidgetService.instance.getNativeStatus();
     if (mounted) {
       setState(() => _nativeStatus = status);
+    }
+  }
+
+  Future<void> _syncCloudNow() async {
+    if (_isCloudSyncing) return;
+    final uid = safeCurrentUserId() ?? '';
+    if (uid.isEmpty || Firebase.apps.isEmpty) {
+      AppSnackBar.warning(context, 'Sign in to sync your widget across devices.');
+      return;
+    }
+    setState(() => _isCloudSyncing = true);
+    try {
+      await HomeWidgetService.instance.syncFromCloud(force: true);
+      final status = await HomeWidgetService.instance.getNativeStatus();
+      if (!mounted) return;
+      setState(() => _nativeStatus = status);
+      final count = HomeWidgetService.instance.currentConfig.photos.length;
+      AppSnackBar.success(
+        context,
+        count > 0
+            ? 'Synced $count widget photo${count == 1 ? '' : 's'} with your cloud profile.'
+            : 'Widget cloud state is up to date.',
+        title: 'Cloud Synced',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCloudSyncing = false);
+      }
+    }
+  }
+
+  Future<void> _updateDesktopOptions({
+    bool? visible,
+    bool? alwaysOnTop,
+  }) async {
+    final ok = await HomeWidgetService.instance.setDesktopWidgetOptions(
+      visible: visible,
+      alwaysOnTop: alwaysOnTop,
+    );
+    final status = await HomeWidgetService.instance.getNativeStatus();
+    if (!mounted) return;
+    setState(() => _nativeStatus = status);
+    if (!ok) {
+      AppSnackBar.warning(
+        context,
+        'Could not update the desktop widget window right now.',
+      );
     }
   }
 
@@ -58,8 +112,30 @@ class _HomeWidgetSettingsScreenState
     if (!HomeWidgetService.instance.isSupportedPlatform) {
       AppSnackBar.info(
         context,
-        'Home screen photo widgets are available on Android devices.',
+        'Photo widgets are supported on Android, macOS, and Windows.',
       );
+      return;
+    }
+    if (HomeWidgetService.instance.isDesktopPlatform) {
+      final shown = await HomeWidgetService.instance.requestPinWidget();
+      if (!mounted) return;
+      await _refreshState();
+      if (!mounted) return;
+      if (shown) {
+        final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
+        AppSnackBar.success(
+          context,
+          isMac
+              ? 'Floating photo frame shown on your desktop & available in the macOS menu bar.'
+              : 'Floating photo frame shown on your desktop & available in the Windows system tray.',
+          title: 'Desktop Widget Active',
+        );
+      } else {
+        AppSnackBar.info(
+          context,
+          'Desktop photo frame updated.',
+        );
+      }
       return;
     }
     final sent = await HomeWidgetService.instance.requestPinWidget();
@@ -111,7 +187,7 @@ class _HomeWidgetSettingsScreenState
                   child: StreamBuilder<List<BookmarkCollectionModel>>(
                     stream: ref
                         .read(bookmarkControllerProvider)
-                        .collectionsForUser(uid),
+                        .allCollections(),
                     builder: (_, snap) {
                       if (snap.connectionState == ConnectionState.waiting) {
                         return const Padding(
@@ -186,16 +262,19 @@ class _HomeWidgetSettingsScreenState
     try {
       final allBookmarks = await ref
           .read(bookmarkControllerProvider)
-          .bookmarksForUser(uid)
+          .allBookmarks()
           .first;
-      final items = allBookmarks
-          .where((bm) => col.containsBookmark(bm.bookmarkId))
+      final items = deduplicateBookmarksByImageUrl(
+        allBookmarks.where((bm) => col.containsBookmark(bm.bookmarkId)).toList(),
+      )
           .map(
             (bm) => HomeWidgetPhotoInput(
               id: bm.bookmarkId,
               imageUrl: bm.imageUrl,
               title: bm.groupName.isNotEmpty ? bm.groupName : col.name,
               subtitle: col.name,
+              groupId: bm.groupId,
+              groupName: bm.groupName,
             ),
           )
           .toList();
@@ -341,6 +420,8 @@ class _HomeWidgetSettingsScreenState
               subtitle: img.caption?.trim().isNotEmpty == true
                   ? img.caption!.trim()
                   : 'Gallery',
+              groupId: group.groupId,
+              groupName: groupDisplayName,
             ),
           )
           .toList();
@@ -408,7 +489,7 @@ class _HomeWidgetSettingsScreenState
                 children: [
                   _buildPreviewCard(config),
                   const SizedBox(height: 16),
-                  _buildPinBanner(),
+                  _buildPinBanner(config),
                   if (_isSyncing) ...[
                     const SizedBox(height: 14),
                     SettingsScreen.buildCard([
@@ -464,6 +545,23 @@ class _HomeWidgetSettingsScreenState
                       subtitle:
                           'Use the latest 24 photos from any Queendom gallery',
                       onTap: _isSyncing ? null : _pickGroupGalleryToSync,
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 62,
+                      endIndent: 14,
+                      color: Colors.white.withValues(alpha: 0.07),
+                    ),
+                    SettingsScreen.buildRow(
+                      icon: Icons.cloud_sync_rounded,
+                      iconColor: const Color(0xFF38BDF8),
+                      title: _isCloudSyncing
+                          ? 'Syncing Cloud Widget...'
+                          : 'Sync Across Devices Now',
+                      subtitle: config.updatedAtMs > 0
+                          ? 'Shared across Android, macOS & Windows (${config.photos.length} photos)'
+                          : 'Pull & push playlist & rotation settings via cloud',
+                      onTap: _isCloudSyncing ? null : _syncCloudNow,
                     ),
                   ]),
                   const SizedBox(height: 22),
@@ -562,6 +660,51 @@ class _HomeWidgetSettingsScreenState
                         ],
                       ),
                     ),
+                    Divider(
+                      height: 1,
+                      indent: 14,
+                      endIndent: 14,
+                      color: Colors.white.withValues(alpha: 0.07),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Shuffle Rotation Order',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Pick a random photo instead of strict sequence',
+                                  style: TextStyle(
+                                    color: Colors.grey[400],
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: config.shuffleOrder,
+                            activeTrackColor: tabColor.withValues(alpha: 0.55),
+                            activeThumbColor: tabColor,
+                            onChanged: (v) => HomeWidgetService.instance
+                                .updatePreferences(shuffleOrder: v),
+                          ),
+                        ],
+                      ),
+                    ),
                   ]),
                   if (config.photos.isNotEmpty) ...[
                     const SizedBox(height: 22),
@@ -626,7 +769,19 @@ class _HomeWidgetSettingsScreenState
           fit: StackFit.expand,
           children: [
             if (hasFile)
-              Image.file(File(activePhoto.localPath), fit: BoxFit.cover)
+              Image.file(
+                File(activePhoto.localPath),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  color: const Color(0xFF161426),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.broken_image_outlined,
+                    color: Colors.white38,
+                    size: 32,
+                  ),
+                ),
+              )
             else
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -713,24 +868,30 @@ class _HomeWidgetSettingsScreenState
                             : const SizedBox.shrink(),
                       ),
                       if (config.photos.length > 1)
-                        GestureDetector(
-                          onTap: () => HomeWidgetService.instance.nextPhoto(),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: const Color(0x90161426),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0x90FFD700),
-                              ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildPreviewControlButton(
+                              icon: Icons.chevron_left_rounded,
+                              tooltip: 'Previous photo',
+                              onTap: () =>
+                                  HomeWidgetService.instance.previousPhoto(),
                             ),
-                            child: const Icon(
-                              Icons.refresh_rounded,
-                              color: Colors.white,
-                              size: 16,
+                            const SizedBox(width: 6),
+                            _buildPreviewControlButton(
+                              icon: Icons.shuffle_rounded,
+                              tooltip: 'Shuffle photo',
+                              onTap: () =>
+                                  HomeWidgetService.instance.shuffleNextPhoto(),
                             ),
-                          ),
+                            const SizedBox(width: 6),
+                            _buildPreviewControlButton(
+                              icon: Icons.chevron_right_rounded,
+                              tooltip: 'Next photo',
+                              onTap: () =>
+                                  HomeWidgetService.instance.nextPhoto(),
+                            ),
+                          ],
                         ),
                     ],
                   ),
@@ -742,7 +903,173 @@ class _HomeWidgetSettingsScreenState
     );
   }
 
-  Widget _buildPinBanner() {
+  Widget _buildPreviewControlButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: const Color(0x90161426),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: const Color(0x90FFD700),
+            ),
+          ),
+          child: Icon(
+            icon,
+            color: Colors.white,
+            size: 16,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinBanner(HomeWidgetConfig config) {
+    final isDesktop =
+        HomeWidgetService.instance.isDesktopPlatform ||
+        _nativeStatus.desktopSupported;
+    if (isDesktop) {
+      final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
+      final isVisible = _nativeStatus.desktopSupported
+          ? _nativeStatus.desktopVisible
+          : config.desktopWidgetVisible;
+      final isTopMost = _nativeStatus.desktopSupported
+          ? _nativeStatus.desktopAlwaysOnTop
+          : config.desktopAlwaysOnTop;
+      return SettingsScreen.buildCard([
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isVisible
+                        ? Icons.picture_in_picture_alt_rounded
+                        : Icons.desktop_windows_rounded,
+                    color: isVisible ? const Color(0xFF00E676) : tabColor,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isMac
+                          ? 'Floating Desktop Frame & macOS Menu Bar'
+                          : 'Floating Desktop Frame & Windows Tray',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Show Floating Desktop Frame',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          isMac
+                              ? 'Always quick-accessible in your menu bar even when hidden'
+                              : 'Always quick-accessible from the Windows tray icon',
+                          style: TextStyle(
+                            color: Colors.grey[400],
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: isVisible,
+                    activeTrackColor: tabColor.withValues(alpha: 0.55),
+                    activeThumbColor: tabColor,
+                    onChanged: (v) => _updateDesktopOptions(visible: v),
+                  ),
+                ],
+              ),
+              Divider(
+                height: 14,
+                color: Colors.white.withValues(alpha: 0.07),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Keep Above Other Windows',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Turn off to rest on the desktop layer behind open windows',
+                          style: TextStyle(
+                            color: Colors.grey[400],
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: isTopMost,
+                    activeTrackColor: tabColor.withValues(alpha: 0.55),
+                    activeThumbColor: tabColor,
+                    onChanged: (v) => _updateDesktopOptions(alwaysOnTop: v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: tabColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: _pinToHomeScreen,
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: Text(
+                  isVisible
+                      ? 'Bring Desktop Frame to Front'
+                      : 'Show Floating Desktop Frame',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]);
+    }
+
     final placedCount = _nativeStatus.installedCount;
     return SettingsScreen.buildCard([
       Padding(
@@ -773,6 +1100,14 @@ class _HomeWidgetSettingsScreenState
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Includes Prev / Shuffle / Next controls and tap-to-open-gallery.',
+              style: TextStyle(
+                color: Colors.grey[400],
+                fontSize: 11.5,
+              ),
             ),
             const SizedBox(height: 10),
             ElevatedButton.icon(
@@ -837,7 +1172,12 @@ class _HomeWidgetSettingsScreenState
               fit: StackFit.expand,
               children: [
                 if (exists)
-                  Image.file(File(photo.localPath), fit: BoxFit.cover)
+                  Image.file(
+                    File(photo.localPath),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) =>
+                        Container(color: const Color(0xFF161426)),
+                  )
                 else
                   Container(color: const Color(0xFF161426)),
                 Positioned(

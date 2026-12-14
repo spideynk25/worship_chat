@@ -80,12 +80,30 @@ class BookmarkController {
     }
   }
 
+  Future<bool> removeBookmark({
+    required String bookmarkId,
+    String? imageUrl,
+  }) async {
+    try {
+      return await repository.removeBookmark(
+        bookmarkId: bookmarkId,
+        imageUrl: imageUrl,
+      );
+    } catch (e) {
+      log('❌ BookmarkController.removeBookmark: $e');
+      return false;
+    }
+  }
+
   Stream<List<BookmarkModel>> myBookmarks() => repository.myBookmarks();
 
   Stream<List<BookmarkModel>> allBookmarks() => repository.allBookmarks();
 
   Stream<List<BookmarkModel>> bookmarksForUser(String userId) =>
       repository.bookmarksForUser(userId);
+
+  Stream<List<BookmarkCollectionModel>> allCollections() =>
+      repository.allCollections();
 
   Stream<List<BookmarkCollectionModel>> collectionsForUser(String userId) =>
       repository.collectionsForUser(userId);

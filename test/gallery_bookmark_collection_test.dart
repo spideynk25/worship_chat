@@ -112,6 +112,10 @@ class FakeBookmarkController implements BookmarkController {
   BookmarkRepository get repository => throw UnimplementedError();
 
   @override
+  Stream<List<BookmarkCollectionModel>> allCollections() =>
+      Stream.value(collections);
+
+  @override
   Stream<List<BookmarkCollectionModel>> collectionsForUser(String userId) {
     return Stream.value(collections);
   }
@@ -162,6 +166,13 @@ class FakeBookmarkController implements BookmarkController {
     required String groupName,
     required String userName,
     required String userProfilePic,
+  }) async =>
+      true;
+
+  @override
+  Future<bool> removeBookmark({
+    required String bookmarkId,
+    String? imageUrl,
   }) async =>
       true;
 

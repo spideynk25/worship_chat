@@ -19,6 +19,7 @@ constexpr UINT_PTR kDropSubclassId = 101;
 constexpr const char kDesktopMediaChannel[] =
     "worship_chat/desktop_media_intake";
 constexpr const char kDeviceChannel[] = "worship_chat/device";
+constexpr const char kWidgetEventsChannel[] = "worship_chat/home_widget_events";
 
 std::wstring Utf16FromUtf8(const std::string& utf8) {
   if (utf8.empty()) return {};
@@ -145,6 +146,39 @@ bool FlutterWindow::OnCreate() {
   SetupMediaChannel();
   SetupDeviceChannel();
 
+  widget_events_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kWidgetEventsChannel,
+          &flutter::StandardMethodCodec::GetInstance());
+  desktop_widget_ = std::make_unique<DesktopPhotoWidget>();
+  desktop_widget_->Initialize(
+      GetHandle(),
+      [this](const std::string& action, const DesktopWidgetPhoto* photo) {
+        if (!widget_events_channel_) return;
+        flutter::EncodableMap args;
+        args[flutter::EncodableValue("action")] =
+            flutter::EncodableValue(action);
+        if (desktop_widget_) {
+          args[flutter::EncodableValue("visible")] =
+              flutter::EncodableValue(desktop_widget_->is_frame_visible());
+          args[flutter::EncodableValue("alwaysOnTop")] =
+              flutter::EncodableValue(desktop_widget_->is_always_on_top());
+        }
+        if (photo != nullptr) {
+          args[flutter::EncodableValue("photoId")] =
+              flutter::EncodableValue(photo->id);
+          args[flutter::EncodableValue("groupId")] =
+              flutter::EncodableValue(photo->group_id);
+          args[flutter::EncodableValue("groupName")] =
+              flutter::EncodableValue(photo->group_name);
+          args[flutter::EncodableValue("title")] =
+              flutter::EncodableValue(photo->title);
+        }
+        widget_events_channel_->InvokeMethod(
+            "onDesktopWidgetAction",
+            std::make_unique<flutter::EncodableValue>(args));
+      });
+
   HWND flutter_view_hwnd = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(flutter_view_hwnd);
   DragAcceptFiles(GetHandle(), TRUE);
@@ -165,12 +199,17 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (desktop_widget_) {
+    desktop_widget_->Destroy();
+    desktop_widget_.reset();
+  }
   if (flutter_controller_ && flutter_controller_->view()) {
     RemoveWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
                          DropSubclassProc, kDropSubclassId);
   }
   media_channel_.reset();
   device_channel_.reset();
+  widget_events_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -300,6 +339,134 @@ void FlutterWindow::SetupDeviceChannel() {
           }
           result->Success(flutter::EncodableValue(
               reinterpret_cast<INT_PTR>(res) > 32));
+          return;
+        }
+        if (method == "updatePhotoWidget") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          std::vector<DesktopWidgetPhoto> photos;
+          int current_index = 0;
+          bool show_title = true;
+          std::string source_label = "Worship Chat";
+          bool desktop_visible = false;
+          bool always_on_top = true;
+
+          auto read_string = [](const flutter::EncodableMap& map,
+                                const char* key,
+                                const std::string& fallback = "") {
+            auto it = map.find(flutter::EncodableValue(key));
+            if (it == map.end()) return fallback;
+            if (const auto* s = std::get_if<std::string>(&it->second)) {
+              return *s;
+            }
+            return fallback;
+          };
+          auto read_bool = [](const flutter::EncodableMap& map,
+                              const char* key, bool fallback) {
+            auto it = map.find(flutter::EncodableValue(key));
+            if (it == map.end()) return fallback;
+            if (const auto* b = std::get_if<bool>(&it->second)) return *b;
+            return fallback;
+          };
+          auto read_int = [](const flutter::EncodableMap& map,
+                             const char* key, int fallback) {
+            auto it = map.find(flutter::EncodableValue(key));
+            if (it == map.end()) return fallback;
+            if (const auto* v = std::get_if<int32_t>(&it->second)) {
+              return static_cast<int>(*v);
+            }
+            if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
+              return static_cast<int>(*v64);
+            }
+            return fallback;
+          };
+
+          if (args != nullptr) {
+            current_index = read_int(*args, "currentIndex", 0);
+            show_title = read_bool(*args, "showTitle", true);
+            source_label = read_string(*args, "sourceLabel", "Worship Chat");
+            desktop_visible = read_bool(*args, "desktopWidgetVisible", false);
+            always_on_top = read_bool(*args, "desktopAlwaysOnTop", true);
+
+            auto photos_it = args->find(flutter::EncodableValue("photos"));
+            if (photos_it != args->end()) {
+              if (const auto* list =
+                      std::get_if<flutter::EncodableList>(&photos_it->second)) {
+                for (const auto& entry : *list) {
+                  if (const auto* pmap =
+                          std::get_if<flutter::EncodableMap>(&entry)) {
+                    DesktopWidgetPhoto item;
+                    item.id = read_string(*pmap, "id");
+                    item.path = read_string(*pmap, "path");
+                    item.title = read_string(*pmap, "title");
+                    item.subtitle = read_string(*pmap, "subtitle");
+                    item.group_id = read_string(*pmap, "groupId");
+                    item.group_name = read_string(*pmap, "groupName");
+                    if (!item.path.empty()) {
+                      photos.push_back(std::move(item));
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (desktop_widget_) {
+            desktop_widget_->UpdateConfig(
+                std::move(photos), current_index, show_title, source_label,
+                desktop_visible, always_on_top);
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "setDesktopWidgetOptions") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          bool has_visible = false;
+          bool visible = false;
+          bool has_pin = false;
+          bool always_on_top = true;
+          if (args != nullptr) {
+            auto vis_it = args->find(flutter::EncodableValue("visible"));
+            if (vis_it != args->end()) {
+              if (const auto* b = std::get_if<bool>(&vis_it->second)) {
+                has_visible = true;
+                visible = *b;
+              }
+            }
+            auto pin_it = args->find(flutter::EncodableValue("alwaysOnTop"));
+            if (pin_it != args->end()) {
+              if (const auto* b = std::get_if<bool>(&pin_it->second)) {
+                has_pin = true;
+                always_on_top = *b;
+              }
+            }
+          }
+          if (desktop_widget_) {
+            desktop_widget_->SetOptions(has_visible, visible, has_pin,
+                                        always_on_top);
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "getPhotoWidgetInfo") {
+          if (desktop_widget_) {
+            result->Success(
+                flutter::EncodableValue(desktop_widget_->GetStatusSnapshot()));
+          } else {
+            result->Success(flutter::EncodableValue(flutter::EncodableMap()));
+          }
+          return;
+        }
+        if (method == "requestPinPhotoWidget") {
+          if (desktop_widget_) {
+            desktop_widget_->SetOptions(true, true, false, true);
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "consumePendingWidgetLaunch") {
+          result->Success(flutter::EncodableValue());
           return;
         }
         result->NotImplemented();

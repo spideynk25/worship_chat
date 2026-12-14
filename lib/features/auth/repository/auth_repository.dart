@@ -40,10 +40,7 @@ class AuthRepository {
   }
 
   Future<void> _saveUserToHive(UserModel user) async {
-    if (Hive.isBoxOpen('userBox')) {
-      final userBox = Hive.box<UserModel>('userBox');
-      await userBox.put('currentUser', user);
-    }
+    await cacheCurrentUserSafely(user);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_current_user_pic', user.profilePic ?? '');
@@ -600,13 +597,7 @@ class AuthRepository {
         }
       }
       await auth.signOut();
-      try {
-        if (Hive.isBoxOpen('userBox')) {
-          await Hive.box<UserModel>('userBox').delete('currentUser');
-        }
-      } catch (e) {
-        log('Error clearing Hive user cache on logout: $e');
-      }
+      await clearCachedCurrentUserSafely();
       AiLiveTaskController.instance.setAuthenticated(false);
       Navigator.pushAndRemoveUntil(
         context,

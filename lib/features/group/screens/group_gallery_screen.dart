@@ -15,6 +15,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:video_player/video_player.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -1866,6 +1867,8 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
                     ? img.caption!.trim()
                     : widget.groupName,
                 subtitle: 'Queendom Gallery',
+                groupId: widget.groupId,
+                groupName: widget.groupName,
               ),
       onDelete: () async {
         final ok = await _confirmDelete();
@@ -2141,6 +2144,8 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
                                             ? img.caption!.trim()
                                             : widget.groupName,
                                         subtitle: 'Queendom Gallery',
+                                        groupId: widget.groupId,
+                                        groupName: widget.groupName,
                                       ),
                                     ),
 
@@ -2825,6 +2830,8 @@ class _GalleryGrid extends ConsumerWidget {
                                             ? img.caption!.trim()
                                             : groupName,
                                     subtitle: 'Queendom Gallery',
+                                    groupId: groupId,
+                                    groupName: groupName,
                                   );
                                 },
                               ),
@@ -3048,53 +3055,81 @@ class _FullscreenVideoViewer extends StatefulWidget {
 }
 
 class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
-  late VideoPlayerController _controller;
+  VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _isPlaying = false;
+  bool _hasError = false;
   bool _overlayOn = true;
   bool _isDownloading = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _controller =
-        VideoPlayerController.networkUrl(Uri.parse(widget.video.imageUrl))
-          ..initialize().then((_) {
-            if (mounted) {
-              setState(() {
-                _isInitialized = true;
-                _controller.play();
-                _isPlaying = true;
-              });
-            }
-          }).catchError((e) {
-            log('Error initializing video: $e');
-          });
+    _loadVideo(fromInitState: true);
+  }
 
-    _controller.addListener(() {
-      if (mounted) {
-        final isPlaying = _controller.value.isPlaying;
+  Future<void> _loadVideo({bool fromInitState = false}) async {
+    final generation = ++_loadGeneration;
+    if (!fromInitState && mounted) {
+      setState(() {
+        _isInitialized = false;
+        _hasError = false;
+      });
+    } else {
+      _isInitialized = false;
+      _hasError = false;
+    }
+    final loaded = await ChatVideoLoader.loadVideo(
+      rawMediaData: widget.video.imageUrl,
+      useCachedMedia: true,
+      isCancelled: () => !mounted || generation != _loadGeneration,
+    );
+    if (!mounted || generation != _loadGeneration) {
+      loaded?.controller.dispose();
+      return;
+    }
+    if (loaded == null) {
+      setState(() => _hasError = true);
+      return;
+    }
+
+    final controller = loaded.controller;
+    controller.addListener(() {
+      if (mounted && generation == _loadGeneration) {
+        final isPlaying = controller.value.isPlaying;
         if (isPlaying != _isPlaying) {
           setState(() => _isPlaying = isPlaying);
         }
       }
     });
+
+    final old = _controller;
+    setState(() {
+      _controller = controller;
+      _isInitialized = true;
+      _hasError = false;
+      controller.play();
+      _isPlaying = true;
+    });
+    old?.dispose();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   void _togglePlay() {
-    if (!_isInitialized) return;
+    final controller = _controller;
+    if (!_isInitialized || controller == null) return;
     setState(() {
-      if (_controller.value.isPlaying) {
-        _controller.pause();
+      if (controller.value.isPlaying) {
+        controller.pause();
         _isPlaying = false;
       } else {
-        _controller.play();
+        controller.play();
         _isPlaying = true;
       }
     });
@@ -3188,10 +3223,38 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
           alignment: Alignment.center,
           children: [
             Center(
-              child: _isInitialized
+              child: _isInitialized && _controller != null
                   ? AspectRatio(
-                      aspectRatio: _controller.value.aspectRatio,
-                      child: VideoPlayer(_controller),
+                      aspectRatio: _controller!.value.aspectRatio,
+                      child: VideoPlayer(_controller!),
+                    )
+                  : _hasError
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: Colors.redAccent,
+                          size: 46,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Failed to load video',
+                          style: TextStyle(color: Colors.white70, fontSize: 15),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          onPressed: _loadVideo,
+                          icon: const Icon(
+                            Icons.refresh_rounded,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'Retry',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
                     )
                   : const CircularProgressIndicator(color: Colors.white),
             ),

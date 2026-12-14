@@ -32,11 +32,14 @@ import java.io.FileOutputStream
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "my.app/accounts"
     private var deviceChannel: MethodChannel? = null
+    private var widgetEventsChannel: MethodChannel? = null
     private var pendingUpdateLaunch = false
+    private var pendingWidgetLaunch: Map<String, Any?>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         captureUpdateIntent(intent)
+        captureWidgetIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -44,6 +47,11 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         if (captureUpdateIntent(intent)) {
             deviceChannel?.invokeMethod("onUpdateNotificationTapped", null)
+        }
+        val widgetPayload = captureWidgetIntent(intent)
+        if (widgetPayload != null) {
+            pendingWidgetLaunch = null
+            widgetEventsChannel?.invokeMethod("onPhotoWidgetTapped", widgetPayload)
         }
     }
 
@@ -56,8 +64,34 @@ class MainActivity : FlutterActivity() {
         return false
     }
 
+    private fun captureWidgetIntent(incoming: Intent?): Map<String, Any?>? {
+        if (incoming == null) return null
+        val groupId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)?.trim().orEmpty()
+        val groupName = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)?.trim().orEmpty()
+        val photoId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)?.trim().orEmpty()
+        val title = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)?.trim().orEmpty()
+        if (groupId.isEmpty() && photoId.isEmpty()) return null
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)
+        val payload = mapOf<String, Any?>(
+            "action" to "open_gallery",
+            "groupId" to groupId,
+            "groupName" to groupName,
+            "photoId" to photoId,
+            "title" to title
+        )
+        pendingWidgetLaunch = payload
+        return payload
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        widgetEventsChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "worship_chat/home_widget_events"
+        )
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "worship_chat/device")
         deviceChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -102,13 +136,15 @@ class MainActivity : FlutterActivity() {
                             val showTitle = call.argument<Boolean>("showTitle") ?: true
                             val intervalMinutes = call.argument<Int>("intervalMinutes") ?: 60
                             val sourceLabel = call.argument<String>("sourceLabel") ?: ""
+                            val shuffleOrder = call.argument<Boolean>("shuffleOrder") ?: false
                             WorshipPhotoWidgetProvider.saveConfig(
                                 applicationContext,
                                 photos,
                                 currentIndex,
                                 showTitle,
                                 intervalMinutes,
-                                sourceLabel
+                                sourceLabel,
+                                shuffleOrder
                             )
                             result.success(true)
                         } catch (e: Exception) {
@@ -123,6 +159,22 @@ class MainActivity : FlutterActivity() {
                             result.error("WIDGET_NEXT_ERROR", e.message, null)
                         }
                     }
+                    "prevPhotoWidget" -> {
+                        try {
+                            val prevIndex = WorshipPhotoWidgetProvider.previousAndRedraw(applicationContext)
+                            result.success(prevIndex)
+                        } catch (e: Exception) {
+                            result.error("WIDGET_PREV_ERROR", e.message, null)
+                        }
+                    }
+                    "shufflePhotoWidget" -> {
+                        try {
+                            val shuffledIndex = WorshipPhotoWidgetProvider.shuffleAndRedraw(applicationContext)
+                            result.success(shuffledIndex)
+                        } catch (e: Exception) {
+                            result.error("WIDGET_SHUFFLE_ERROR", e.message, null)
+                        }
+                    }
                     "getPhotoWidgetInfo" -> {
                         val canPin = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             AppWidgetManager.getInstance(applicationContext).isRequestPinAppWidgetSupported
@@ -133,9 +185,18 @@ class MainActivity : FlutterActivity() {
                             mapOf(
                                 "installedCount" to WorshipPhotoWidgetProvider.getInstalledCount(applicationContext),
                                 "canPin" to canPin,
-                                "currentIndex" to WorshipPhotoWidgetProvider.getCurrentIndex(applicationContext)
+                                "currentIndex" to WorshipPhotoWidgetProvider.getCurrentIndex(applicationContext),
+                                "desktopSupported" to false,
+                                "desktopVisible" to false,
+                                "desktopAlwaysOnTop" to true
                             )
                         )
+                    }
+                    "setDesktopWidgetOptions" -> result.success(false)
+                    "consumePendingWidgetLaunch" -> {
+                        val payload = pendingWidgetLaunch
+                        pendingWidgetLaunch = null
+                        result.success(payload)
                     }
                     "requestPinPhotoWidget" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

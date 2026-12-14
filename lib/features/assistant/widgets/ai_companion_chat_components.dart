@@ -8,8 +8,10 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
+import 'package:worship_chat/features/assistant/services/ai_reply_formatter.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_media_widgets.dart';
+import 'package:worship_chat/features/assistant/widgets/ai_formatted_reply_text.dart';
 
 /// Returns context-aware 1-tap prompts tailored to the active screen and character.
 List<({String label, String prompt, IconData icon})> aiCompanionPromptsForScreen(
@@ -246,6 +248,11 @@ class AiCompanionMessageBubble extends ConsumerWidget {
             ? const Color(0xFFFF5252).withValues(alpha: 0.50)
             : profile.primaryColor.withValues(alpha: 0.28);
 
+    final visibleContent = isUser || message.isError
+        ? message.content.trim()
+        : AiReplyFormatter.cleanReply(message.content);
+    final hasVisibleText = visibleContent.isNotEmpty;
+
     final bubbleCard = Container(
       constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
       child: Column(
@@ -303,14 +310,19 @@ class AiCompanionMessageBubble extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      if (message.content.trim().isNotEmpty)
+                      if (hasVisibleText)
                         Material(
                           color: Colors.transparent,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
                             onTap: () {
+                              final copyText = message.isError
+                                  ? message.content
+                                  : AiReplyFormatter.toPlainCopyText(
+                                      message.content,
+                                    );
                               Clipboard.setData(
-                                ClipboardData(text: message.content),
+                                ClipboardData(text: copyText),
                               );
                               showSnackBar(
                                 context: navigationContext ?? context,
@@ -352,20 +364,24 @@ class AiCompanionMessageBubble extends ConsumerWidget {
                   ),
                   const SizedBox(height: 7),
                 ],
-                if (message.content.trim().isNotEmpty)
-                  SelectableText(
-                    message.content,
-                    style: TextStyle(
-                      color: message.isError
-                          ? const Color(0xFFFFC1C1)
-                          : Colors.white.withValues(alpha: 0.95),
-                      fontSize: 14.2,
-                      height: 1.48,
-                    ),
-                  ),
+                if (hasVisibleText)
+                  isUser
+                      ? SelectableText(
+                          message.content,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.95),
+                            fontSize: 14.2,
+                            height: 1.48,
+                          ),
+                        )
+                      : AiFormattedReplyText(
+                          text: visibleContent,
+                          profile: profile,
+                          isError: message.isError,
+                          cleanEmotes: false,
+                        ),
                 if (message.attachments.isNotEmpty) ...[
-                  if (message.content.trim().isNotEmpty)
-                    const SizedBox(height: 10),
+                  if (hasVisibleText) const SizedBox(height: 10),
                   AiCompanionMediaGrid(
                     attachments: message.attachments,
                     profile: profile,

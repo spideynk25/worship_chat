@@ -117,8 +117,8 @@ class PhotoTextRemoverSheet {
           cleanedFile: edited,
           origin: origin,
           localPath: localPath,
-          groupId: groupId,
-          groupName: groupName,
+          groupId: groupId ?? '',
+          groupName: groupName ?? '',
           sourceImageId: sourceImageId,
           sourceBookmarkId: sourceBookmarkId,
           sourceCollectionId: sourceCollectionId,
@@ -159,6 +159,8 @@ class PhotoTextRemoverSheet {
           localPath: edited.path,
           title: title.isNotEmpty ? title : 'Cleaned Photo',
           subtitle: 'Text Remover',
+          groupId: groupId ?? '',
+          groupName: groupName ?? '',
         );
       }
       return edited;

@@ -62,6 +62,9 @@ class _FakeBookmarkController extends Fake implements BookmarkController {
 
   @override
   Stream<List<BookmarkModel>> myBookmarks() => Stream.value(bookmarks);
+
+  @override
+  Stream<List<BookmarkModel>> allBookmarks() => Stream.value(bookmarks);
 }
 
 void main() {

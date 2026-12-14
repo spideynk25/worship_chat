@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
 
@@ -6,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
@@ -54,6 +57,114 @@ User? safeCurrentUser() {
   } catch (_) {
     return null;
   }
+}
+
+/// Reads the persisted chat image visibility preference from Hive safely.
+Future<bool> readDisplayImagePreference() async {
+  try {
+    final Box displayImageBox = Hive.isBoxOpen('displayImage')
+        ? Hive.box('displayImage')
+        : await Hive.openBox('displayImage');
+    final value = displayImageBox.get('displayImage');
+    return value is bool ? value : true;
+  } catch (e) {
+    log('⚠️ Failed to read displayImage preference: $e');
+    return true;
+  }
+}
+
+/// Runs [action] immediately when outside a build/mount phase, or schedules it
+/// for post-frame execution so providers are never modified during widget build.
+void runSafelyAfterBuild(
+  bool Function() isMounted,
+  VoidCallback action,
+) {
+  final phase = SchedulerBinding.instance.schedulerPhase;
+  if (phase == SchedulerPhase.persistentCallbacks ||
+      phase == SchedulerPhase.midFrameMicrotasks) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isMounted()) action();
+    });
+    return;
+  }
+  action();
+}
+
+/// Limits automatic Hive compaction on small frequently-updated boxes like
+/// `userBox`, avoiding excessive `.hivec` churn and deletion races.
+bool userBoxCompactionStrategy(int entries, int deletedEntries) =>
+    deletedEntries > 500;
+
+/// Returns whether two cached [UserModel] instances hold identical fields.
+bool isSameCachedUserModel(UserModel a, UserModel b) {
+  return a.uid == b.uid &&
+      a.userName == b.userName &&
+      a.name == b.name &&
+      a.profilePic == b.profilePic &&
+      a.isOnline == b.isOnline &&
+      a.email == b.email &&
+      a.fcmToken == b.fcmToken &&
+      a.lastSeen == b.lastSeen &&
+      listEquals(a.groupId, b.groupId);
+}
+
+Future<void> _userBoxMutationQueue = Future<void>.value();
+
+Future<T?> _enqueueUserBoxMutation<T>(Future<T?> Function() action) {
+  final completer = Completer<T?>();
+  _userBoxMutationQueue = _userBoxMutationQueue.then((_) async {
+    try {
+      completer.complete(await action());
+    } catch (e) {
+      log('⚠️ Safe Hive userBox mutation error ignored: $e');
+      if (!completer.isCompleted) {
+        completer.complete(null);
+      }
+    }
+  });
+  return completer.future;
+}
+
+/// Serializes and deduplicates [UserModel] writes into Hive `userBox` while
+/// absorbing filesystem compaction errors such as missing `.hivec` temp files.
+/// Returns `true` if a write was performed, or `false` if skipped/failed.
+Future<bool> cacheUserInHiveSafely(
+  String key,
+  UserModel user, {
+  Box<UserModel>? boxOverride,
+}) async {
+  final result = await _enqueueUserBoxMutation<bool>(() async {
+    final Box<UserModel>? box = boxOverride ??
+        (Hive.isBoxOpen('userBox') ? Hive.box<UserModel>('userBox') : null);
+    if (box == null) return false;
+    final existing = box.get(key);
+    if (existing != null && isSameCachedUserModel(existing, user)) {
+      return false;
+    }
+    await box.put(key, user);
+    return true;
+  });
+  return result ?? false;
+}
+
+/// Serializes and deduplicates caching `'currentUser'` in Hive `userBox`.
+Future<bool> cacheCurrentUserSafely(
+  UserModel user, {
+  Box<UserModel>? boxOverride,
+}) {
+  return cacheUserInHiveSafely('currentUser', user, boxOverride: boxOverride);
+}
+
+/// Safely removes `'currentUser'` from Hive `userBox` using the serialized queue.
+Future<void> clearCachedCurrentUserSafely({
+  Box<UserModel>? boxOverride,
+}) async {
+  await _enqueueUserBoxMutation<void>(() async {
+    final Box<UserModel>? box = boxOverride ??
+        (Hive.isBoxOpen('userBox') ? Hive.box<UserModel>('userBox') : null);
+    if (box == null || !box.containsKey('currentUser')) return;
+    await box.delete('currentUser');
+  });
 }
 
 void showSnackBar({
@@ -570,6 +681,63 @@ String? sanitizeMessageMediaField(String? raw) {
     return sanitizeMediaUrl(trimmed);
   }
   return raw;
+}
+
+/// Extracts a clean URL or local file path from raw `fileMessageData`
+/// (handles plain URLs, whitespace, `http://` Cloudinary links, and JSON `{"url": ...}` maps).
+String? extractMediaUrlOrRaw(String? raw) {
+  if (raw == null) return null;
+  var candidate = raw.trim();
+  if (candidate.isEmpty || candidate == 'null') return null;
+  if (candidate.startsWith('{')) {
+    try {
+      final decoded = jsonDecode(candidate);
+      if (decoded is Map && decoded['url'] != null) {
+        final inner = decoded['url'].toString().trim();
+        if (inner.isNotEmpty && inner != 'null') {
+          candidate = inner;
+        }
+      }
+    } catch (_) {}
+  }
+  return sanitizeMediaUrl(candidate) ?? candidate;
+}
+
+/// Builds a universal H.264/MP4 Cloudinary playback URL for videos whose native
+/// encoding or container fails on a receiving device. Returns `null` when [rawUrl]
+/// is not a transformable Cloudinary `/video/upload/` URL.
+String? getCompatibleCloudinaryVideoUrl(String rawUrl) {
+  final clean = extractMediaUrlOrRaw(rawUrl) ?? rawUrl.trim();
+  if (!clean.startsWith('https://') && !clean.startsWith('http://')) {
+    return null;
+  }
+  final uri = Uri.tryParse(clean);
+  if (uri == null || !uri.host.toLowerCase().contains('cloudinary.com')) {
+    return null;
+  }
+  const uploadToken = '/video/upload/';
+  final uploadIdx = uri.path.indexOf(uploadToken);
+  if (uploadIdx == -1) return null;
+
+  var afterUpload = uri.path.substring(uploadIdx + uploadToken.length);
+  if (afterUpload.isEmpty) return null;
+  if (afterUpload.contains('vc_h264') && afterUpload.contains('f_mp4')) {
+    return null;
+  }
+
+  // Strip any incompatible first-segment transform if before a version or asset path.
+  final versionMatch = RegExp(r'^(?:[^/]+/)*(v\d+/.+)$').firstMatch(afterUpload);
+  if (versionMatch != null) {
+    afterUpload = versionMatch.group(1)!;
+  }
+
+  afterUpload = afterUpload.replaceFirst(
+    RegExp(r'\.(mov|mkv|avi|webm|3gp|m4v)$', caseSensitive: false),
+    '.mp4',
+  );
+  final transformedPath =
+      '${uri.path.substring(0, uploadIdx + uploadToken.length)}f_mp4,vc_h264/$afterUpload';
+  return uri.replace(path: transformedPath).toString();
 }
 
 /// Returns a [CachedNetworkImageProvider] with an HTTPS-sanitized URL when [raw]

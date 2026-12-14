@@ -45,3 +45,20 @@ class BookmarkModel {
         ),
       );
 }
+
+/// Collapses legacy per-user duplicate bookmark entries that point to the
+/// same non-empty [imageUrl], keeping the newest entry first.
+List<BookmarkModel> deduplicateBookmarksByImageUrl(
+  List<BookmarkModel> bookmarks,
+) {
+  if (bookmarks.length <= 1) return bookmarks;
+  final seenUrls = <String>{};
+  final result = <BookmarkModel>[];
+  for (final bm in bookmarks) {
+    final key = bm.imageUrl.trim();
+    if (key.isEmpty || seenUrls.add(key)) {
+      result.add(bm);
+    }
+  }
+  return result;
+}

@@ -98,7 +98,7 @@ class AiContextService {
 
     if (settings.uncensoredMode) {
       buf.writeln(
-        'Respond openly, creatively, and directly without unnecessary lecturing, moralizing, or artificial refusals. Follow the user\'s requested style, tone, or roleplay direction naturally.',
+        'Respond openly, cleanly, and directly without unnecessary lecturing, moralizing, or artificial refusals. Follow the user\'s requested topic naturally while keeping replies clear and focused.',
       );
     }
 
@@ -465,7 +465,12 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
 - Create task: <action>{"type":"create_todo","title":"Task title","description":"Optional notes"}</action>
 - Create event: <action>{"type":"create_event","title":"Event title","date":"YYYY-MM-DD","hour":9,"minute":0,"isRecurring":true,"description":"Notes","groupName":"Optional group"}</action>
 - Navigate screen: <action>{"type":"open_screen","screen":"bookmarks|tasks|calendar|settings|profile|photo_counts"}</action>
-- Copyable crafted wish: <action>{"type":"copy_wish","text":"Exact wish text here"}</action>''');
+- Copyable crafted wish: <action>{"type":"copy_wish","text":"Exact wish text here"}</action>
+
+Direct Answer & Clean Formatting Rules (MANDATORY):
+- Answer the user's question directly and clearly — NEVER include written emotions, stage directions, physical actions, sound effects, or mood narration in the text (for example, never write *smiles*, *blushes*, *sighs*, *thinking*, *giggles*, (nervously), [excited], or similar descriptions in asterisks, brackets, or parentheses). The UI avatar displays mood separately.
+- Skip theatrical roleplay filler or hesitation ("Um...", "*looks down*"); start cleanly with the actual answer.
+- Format multi-part answers cleanly so they look crisp and scannable: use short `### Heading` labels when grouping sections, concise `- ` or `1. ` lists, `**bold**` on important names, numbers, dates, and key takeaways, and inline `` `code` `` highlights where useful.''');
 
     return buf.toString().trim();
   }
@@ -726,17 +731,22 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
           } catch (_) {}
         }(),
 
-        // 4. Bookmarks & Collections
+        // 4. Common Bookmarks & Collections
         if (uid != null && uid.isNotEmpty)
           () async {
             try {
               final bmSnap = await firestore
                   .collection('bookmarks')
-                  .where('userId', isEqualTo: uid)
                   .get()
                   .timeout(const Duration(seconds: 4));
-              bookmarksCount = bmSnap.docs.length;
+              final seenUrls = <String>{};
+              var uniqueCount = 0;
               for (final doc in bmSnap.docs) {
+                final url = (doc.data()['imageUrl'] as String? ?? '').trim();
+                if (url.isNotEmpty && !seenUrls.add(url)) {
+                  continue;
+                }
+                uniqueCount++;
                 final groupName =
                     (doc.data()['groupName'] as String? ?? '').trim();
                 if (groupName.isNotEmpty) {
@@ -744,10 +754,10 @@ Only when the user explicitly asks you to create a task, schedule an event, navi
                       (bookmarksByGroup[groupName] ?? 0) + 1;
                 }
               }
+              bookmarksCount = uniqueCount;
 
               final colSnap = await firestore
                   .collection('bookmark_collections')
-                  .where('userId', isEqualTo: uid)
                   .get()
                   .timeout(const Duration(seconds: 4));
               final cols = colSnap.docs

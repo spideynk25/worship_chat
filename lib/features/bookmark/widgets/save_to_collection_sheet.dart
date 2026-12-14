@@ -379,7 +379,7 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
               child: StreamBuilder<List<BookmarkCollectionModel>>(
                 stream: ref
                     .watch(bookmarkControllerProvider)
-                    .collectionsForUser(widget.userId),
+                    .allCollections(),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(

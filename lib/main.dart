@@ -10,15 +10,18 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/firebase_options.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/location_service.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/auth/screens/login_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
+import 'package:worship_chat/features/bookmark/utils/bookmark_actions_helper.dart';
 import 'package:worship_chat/features/group/services/roleplay_service.dart';
 import 'package:worship_chat/features/landing/screens/landing_screen.dart';
 import 'package:worship_chat/features/home/screens/home_screen.dart';
@@ -135,7 +138,10 @@ Future<void> main() async {
       Hive.registerAdapter(OneToOneMessageModelAdapter());
       Hive.registerAdapter(GroupChatMessageModelAdapter());
       Hive.registerAdapter(GroupGalleryImageAdapter());
-      await _safeOpenHiveBox<UserModel>('userBox');
+      await _safeOpenHiveBox<UserModel>(
+        'userBox',
+        compactionStrategy: userBoxCompactionStrategy,
+      );
       await _safeOpenHiveBox('status_cache');
       if (AppCapabilities.current.chatEnabled) {
         await _safeOpenHiveBox('messages');
@@ -197,14 +203,20 @@ Future<void> main() async {
 }
 
 /// Safely opens a Hive box, handling potential lock contention on desktop/mobile
-Future<Box<T>?> _safeOpenHiveBox<T>(String boxName) async {
+Future<Box<T>?> _safeOpenHiveBox<T>(
+  String boxName, {
+  bool Function(int entries, int deletedEntries)? compactionStrategy,
+}) async {
+  Future<Box<T>> open() => compactionStrategy != null
+      ? Hive.openBox<T>(boxName, compactionStrategy: compactionStrategy)
+      : Hive.openBox<T>(boxName);
   try {
-    return await Hive.openBox<T>(boxName);
+    return await open();
   } catch (e) {
     debugPrint('⚠️ Initial attempt to open Hive box "$boxName" failed: $e');
     try {
       await Future.delayed(const Duration(milliseconds: 300));
-      return await Hive.openBox<T>(boxName);
+      return await open();
     } catch (retryError) {
       debugPrint('⚠️ Retry opening Hive box "$boxName" failed: $retryError');
       return null;
@@ -345,12 +357,37 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     if (AppCapabilities.current.notificationsEnabled) {
       FirebaseNotificationService(navigatorKey: navigatorKey).initialize();
     }
+    unawaited(
+      HomeWidgetService.instance.initialize(
+        onOpenGallery: _handleWidgetOpenGallery,
+      ),
+    );
+  }
+
+  Future<void> _handleWidgetOpenGallery(HomeWidgetGalleryTarget target) async {
+    final uid = safeCurrentUserId() ?? '';
+    if (!HomeScreen.isMountedInTree || uid.isEmpty) {
+      HomeScreen.queueWidgetLaunchTarget(target);
+      return;
+    }
+    final nav = navigatorKey.currentState;
+    final navContext = navigatorKey.currentContext ?? nav?.context;
+    if (navContext == null) {
+      HomeScreen.queueWidgetLaunchTarget(target);
+      return;
+    }
+    await openWidgetGalleryTarget(
+      context: navContext,
+      target: target,
+      navigator: nav,
+    );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(DiagnosticsService.instance.syncPendingReports());
+      unawaited(HomeWidgetService.instance.syncFromCloud());
       if (AppCapabilities.current.notificationsEnabled &&
           AppCapabilities.current.chatEnabled) {
         WishReminderService.instance.checkReminders();
@@ -362,6 +399,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     WishReminderService.instance.stop();
+    unawaited(HomeWidgetService.instance.disposeRuntime());
     super.dispose();
   }
 
@@ -661,7 +699,6 @@ class _RootGateState extends State<RootGate> {
   }
 
   Future<void> _prewarmUserCache(String uid) async {
-    final userBox = Hive.box<UserModel>('userBox');
     try {
       final userData = await FirebaseFirestore.instance
           .collection('users')
@@ -669,7 +706,7 @@ class _RootGateState extends State<RootGate> {
           .get();
       if (userData.data() != null) {
         final model = UserModel.fromMap(userData.data()!);
-        await userBox.put('currentUser', model);
+        await cacheCurrentUserSafely(model);
         debugPrint(
           '✅ Pre-warmed user cache from Firestore: ${model.name}, pic: ${model.profilePic}',
         );

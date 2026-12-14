@@ -8,6 +8,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/models/user_model.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 
 class FCMTokenManager {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -238,8 +239,10 @@ class FCMTokenManager {
               fcmToken: token,
               lastSeen: current.lastSeen,
             );
-            await box.put('currentUser', updated);
-            log('✅ Synced fresh FCM token to Hive userBox');
+            final wrote = await cacheCurrentUserSafely(updated, boxOverride: box);
+            if (wrote) {
+              log('✅ Synced fresh FCM token to Hive userBox');
+            }
 
             if (current.name != null && current.name!.isNotEmpty) {
               await prefs.setString('cached_current_user_name', current.name!);

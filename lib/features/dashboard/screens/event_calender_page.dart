@@ -55,6 +55,48 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
     });
   }
 
+  Widget _buildEventPickerFieldTile({
+    required IconData icon,
+    required Color accent,
+    required String label,
+    required String value,
+    required IconData trailingIcon,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: const Color(0xFF120E1C),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.18),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: accent, size: 18),
+        ),
+        title: Text(
+          label,
+          style: TextStyle(color: Colors.grey[400], fontSize: 12),
+        ),
+        subtitle: Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        trailing: Icon(trailingIcon, color: accent, size: 18),
+        onTap: onTap,
+      ),
+    );
+  }
+
   void _showCreateEventDialog() {
     final titleController = TextEditingController();
     final descriptionController = TextEditingController();
@@ -144,88 +186,42 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF120E1C),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: tabColor.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.calendar_month, color: tabColor, size: 18),
-                    ),
-                    title: Text(
-                      'Date',
-                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                    ),
-                    subtitle: Text(
-                      DateFormat('EEE, MMM dd, yyyy').format(selectedDate),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.edit_calendar, color: tabColor, size: 18),
-                    onTap: () async {
-                      final picked = await showAiDatePicker(
-                        context: context,
-                        initialDate: selectedDate,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2035),
-                        helpText: 'Select Event Date',
-                      );
-                      if (picked != null) {
-                        setDialogState(() => selectedDate = picked);
-                      }
-                    },
-                  ),
+                _buildEventPickerFieldTile(
+                  icon: Icons.calendar_month,
+                  accent: tabColor,
+                  label: 'Date',
+                  value: DateFormat('EEE, MMM dd, yyyy').format(selectedDate),
+                  trailingIcon: Icons.edit_calendar,
+                  onTap: () async {
+                    final picked = await showAiDatePicker(
+                      context: context,
+                      initialDate: selectedDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035),
+                      helpText: 'Select Event Date',
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedDate = picked);
+                    }
+                  },
                 ),
                 const SizedBox(height: 10),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF120E1C),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: accentOrange.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.access_time, color: accentOrange, size: 18),
-                    ),
-                    title: Text(
-                      'Time',
-                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                    ),
-                    subtitle: Text(
-                      selectedTime.format(context),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.arrow_drop_down, color: accentOrange),
-                    onTap: () async {
-                      final picked = await showAiTimePicker(
-                        context: context,
-                        initialTime: selectedTime,
-                        helpText: 'Select Event Time',
-                      );
-                      if (picked != null) {
-                        setDialogState(() => selectedTime = picked);
-                      }
-                    },
-                  ),
+                _buildEventPickerFieldTile(
+                  icon: Icons.access_time,
+                  accent: accentOrange,
+                  label: 'Time',
+                  value: selectedTime.format(context),
+                  trailingIcon: Icons.arrow_drop_down,
+                  onTap: () async {
+                    final picked = await showAiTimePicker(
+                      context: context,
+                      initialTime: selectedTime,
+                      helpText: 'Select Event Time',
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedTime = picked);
+                    }
+                  },
                 ),
                 const SizedBox(height: 8),
                 CheckboxListTile(
@@ -569,88 +565,42 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF120E1C),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: tabColor.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.calendar_month, color: tabColor, size: 18),
-                    ),
-                    title: Text(
-                      'Date',
-                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                    ),
-                    subtitle: Text(
-                      DateFormat('EEE, MMM dd, yyyy').format(selectedDate),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.edit_calendar, color: tabColor, size: 18),
-                    onTap: () async {
-                      final picked = await showAiDatePicker(
-                        context: context,
-                        initialDate: selectedDate,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2035),
-                        helpText: 'Select Event Date',
-                      );
-                      if (picked != null) {
-                        setDialogState(() => selectedDate = picked);
-                      }
-                    },
-                  ),
+                _buildEventPickerFieldTile(
+                  icon: Icons.calendar_month,
+                  accent: tabColor,
+                  label: 'Date',
+                  value: DateFormat('EEE, MMM dd, yyyy').format(selectedDate),
+                  trailingIcon: Icons.edit_calendar,
+                  onTap: () async {
+                    final picked = await showAiDatePicker(
+                      context: context,
+                      initialDate: selectedDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035),
+                      helpText: 'Select Event Date',
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedDate = picked);
+                    }
+                  },
                 ),
                 const SizedBox(height: 10),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF120E1C),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: accentOrange.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.access_time, color: accentOrange, size: 18),
-                    ),
-                    title: Text(
-                      'Time',
-                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                    ),
-                    subtitle: Text(
-                      selectedTime.format(context),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.arrow_drop_down, color: accentOrange),
-                    onTap: () async {
-                      final picked = await showAiTimePicker(
-                        context: context,
-                        initialTime: selectedTime,
-                        helpText: 'Select Event Time',
-                      );
-                      if (picked != null) {
-                        setDialogState(() => selectedTime = picked);
-                      }
-                    },
-                  ),
+                _buildEventPickerFieldTile(
+                  icon: Icons.access_time,
+                  accent: accentOrange,
+                  label: 'Time',
+                  value: selectedTime.format(context),
+                  trailingIcon: Icons.arrow_drop_down,
+                  onTap: () async {
+                    final picked = await showAiTimePicker(
+                      context: context,
+                      initialTime: selectedTime,
+                      helpText: 'Select Event Time',
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedTime = picked);
+                    }
+                  },
                 ),
                 const SizedBox(height: 8),
                 CheckboxListTile(

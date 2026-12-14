@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/loader.dart';
+import 'package:worship_chat/common/widgets/sliver_icon_tab_bar.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
@@ -193,10 +194,12 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
                   SliverToBoxAdapter(child: _buildSubGroupsCard(group)),
                 SliverPersistentHeader(
                   pinned: true,
-                  delegate: _CustomTabBarDelegate(
+                  delegate: SliverIconTabBarDelegate(
                     controller: _tabController,
                     color: _accentColor,
                     tabs: _tabs,
+                    textScaleFactor:
+                        MediaQuery.textScalerOf(context).scale(11) / 11,
                   ),
                 ),
               ],
@@ -721,17 +724,19 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
   }
 
   Widget _buildSubGroupTile(GroupModel subGroup, Color tileAccent) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: Colors.black26,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: tileAccent.withValues(alpha: 0.25),
-          width: 0.8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: tileAccent.withValues(alpha: 0.25),
+            width: 0.8,
+          ),
         ),
-      ),
-      child: ListTile(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 10,
           vertical: 2,
@@ -807,6 +812,7 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen>
             ),
           );
         },
+        ),
       ),
     );
   }
@@ -1004,150 +1010,6 @@ void showGroupInfoBirthdayDetailsModal({
           );
     },
   );
-}
-
-// ── Custom tab bar ────────────────────────────────────────────────────────────
-
-class _CustomTabBar extends StatefulWidget {
-  final TabController controller;
-  final Color color;
-  final List<({IconData icon, IconData activeIcon, String label})> tabs;
-
-  const _CustomTabBar({
-    required this.controller,
-    required this.color,
-    required this.tabs,
-  });
-
-  @override
-  State<_CustomTabBar> createState() => _CustomTabBarState();
-}
-
-class _CustomTabBarState extends State<_CustomTabBar> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onTabChanged);
-  }
-
-  void _onTabChanged() => setState(() {});
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onTabChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: List.generate(widget.tabs.length, (i) {
-        final isActive = widget.controller.index == i;
-        final tab = widget.tabs[i];
-        return Expanded(
-          child: GestureDetector(
-            onTap: () => widget.controller.animateTo(i),
-            behavior: HitTestBehavior.opaque,
-            child: SizedBox(
-              height: 62,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 4),
-                  Icon(
-                    isActive ? tab.activeIcon : tab.icon,
-                    size: 22,
-                    color: isActive
-                        ? widget.color
-                        : Colors.white.withValues(alpha: 0.35),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    tab.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                      color: isActive
-                          ? widget.color
-                          : Colors.white.withValues(alpha: 0.35),
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    width: isActive ? 5 : 0,
-                    height: isActive ? 5 : 0,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: widget.color,
-                      boxShadow: isActive
-                          ? [
-                              BoxShadow(
-                                color: widget.color.withValues(alpha: 0.9),
-                                blurRadius: 6,
-                                spreadRadius: 1,
-                              ),
-                            ]
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                ],
-              ),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-}
-
-// ── Tab bar sliver delegate ───────────────────────────────────────────────────
-
-class _CustomTabBarDelegate extends SliverPersistentHeaderDelegate {
-  final TabController controller;
-  final Color color;
-  final List<({IconData icon, IconData activeIcon, String label})> tabs;
-
-  _CustomTabBarDelegate({
-    required this.controller,
-    required this.color,
-    required this.tabs,
-  });
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return Container(
-      color: backgroundColor,
-      child: Column(
-        children: [
-          Expanded(
-            child: _CustomTabBar(
-              controller: controller,
-              color: color,
-              tabs: tabs,
-            ),
-          ),
-          Container(height: 0.5, color: Colors.white.withValues(alpha: 0.08)),
-        ],
-      ),
-    );
-  }
-
-  @override
-  double get maxExtent => 66;
-
-  @override
-  double get minExtent => 66;
-
-  @override
-  bool shouldRebuild(_CustomTabBarDelegate oldDelegate) => false;
 }
 
 // ── Group hero header ─────────────────────────────────────────────────────────

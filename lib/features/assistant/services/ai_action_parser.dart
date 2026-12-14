@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart';
+import 'package:worship_chat/features/assistant/services/ai_reply_formatter.dart';
 
 class ParsedAiReply {
   final String visibleText;
@@ -44,35 +45,35 @@ class AiActionParser {
     var actionIndex = 0;
     var hadTag = false;
 
-    final cleaned = rawText
-        .replaceAllMapped(_actionTagPattern, (match) {
-          hadTag = true;
-          final jsonBody = (match.group(1) ?? '').trim();
-          final parsed = _tryParseTag(
-            jsonBody,
-            id: '${messageIdPrefix}_act_$actionIndex',
-          );
-          if (parsed.action != null) {
-            actions.add(parsed.action!);
-            actionIndex++;
-          }
-          if (parsed.media != null) {
-            mediaRequests.add(parsed.media!);
-          }
-          return '';
-        })
-        .replaceAllMapped(_danglingActionTagPattern, (_) {
-          hadTag = true;
-          return '';
-        })
-        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-        .trim();
+    final cleaned = AiReplyFormatter.cleanReply(
+      rawText
+          .replaceAllMapped(_actionTagPattern, (match) {
+            hadTag = true;
+            final jsonBody = (match.group(1) ?? '').trim();
+            final parsed = _tryParseTag(
+              jsonBody,
+              id: '${messageIdPrefix}_act_$actionIndex',
+            );
+            if (parsed.action != null) {
+              actions.add(parsed.action!);
+              actionIndex++;
+            }
+            if (parsed.media != null) {
+              mediaRequests.add(parsed.media!);
+            }
+            return '';
+          })
+          .replaceAllMapped(_danglingActionTagPattern, (_) {
+            hadTag = true;
+            return '';
+          }),
+    );
 
     final effectiveText = cleaned.isNotEmpty
         ? cleaned
         : ((actions.isNotEmpty || mediaRequests.isNotEmpty || hadTag)
             ? ''
-            : rawText.trim());
+            : AiReplyFormatter.cleanReply(rawText));
 
     return ParsedAiReply(
       visibleText: effectiveText,

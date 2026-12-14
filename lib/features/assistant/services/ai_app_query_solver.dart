@@ -1054,16 +1054,8 @@ Worship Chat Complete App Knowledge (A to Z):
       return null;
     }
 
-    final intro = switch (character) {
-      AiCharacterId.sakura =>
-        '${profile.shortName} here for ${profile.mistressQueen} — I pulled the exact details straight from your Worship Chat data:',
-      AiCharacterId.hinata =>
-        'Um, ${profile.shortName} here for ${profile.mistressQueen}... I checked your Worship Chat records carefully:',
-      AiCharacterId.nami =>
-        '${profile.shortName} on duty for ${profile.mistressQueen}! The cloud model is busy, so I tallied your exact local records myself:',
-      AiCharacterId.makima =>
-        'Very well. Here are the exact verified figures from your Worship Chat records for ${profile.mistressQueen}:',
-    };
+    final intro =
+        'Verified Worship Chat summary (${profile.shortName} • ${profile.mistressQueen}):';
 
     final reasonNote = errorCode == 'rate_limited'
         ? 'Cloud AI is rate-limited right now — answered instantly from verified local app data.'

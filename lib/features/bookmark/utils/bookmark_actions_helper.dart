@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/bookmark/widgets/save_to_collection_sheet.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
@@ -23,16 +24,51 @@ GroupModel? _matchGroupById(List<GroupModel>? groups, String groupId) {
   return null;
 }
 
-/// Looks up the in-memory [GroupModel] matching [bookmark.groupId], if loaded.
-GroupModel? findBookmarkOriginGroup(BookmarkModel bookmark, WidgetRef ref) {
-  final groupId = bookmark.groupId.trim();
+ProviderContainer? _tryProviderContainer(BuildContext context) {
+  try {
+    return ProviderScope.containerOf(context, listen: false);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Looks up the in-memory [GroupModel] matching [groupId], if loaded.
+GroupModel? findGroupById(
+  String rawGroupId, {
+  WidgetRef? ref,
+  ProviderContainer? container,
+}) {
+  final groupId = rawGroupId.trim();
   if (groupId.isEmpty) return null;
   try {
-    return _matchGroupById(ref.read(galleryGroupsProvider).value, groupId);
+    final groups = ref != null
+        ? ref.read(galleryGroupsProvider).value
+        : container?.read(galleryGroupsProvider).value;
+    return _matchGroupById(groups, groupId);
   } catch (_) {
     // Ignore when auth/Firebase providers are not initialized (e.g. minimal widget tests).
   }
   return null;
+}
+
+/// Looks up the in-memory [GroupModel] matching [bookmark.groupId], if loaded.
+GroupModel? findBookmarkOriginGroup(BookmarkModel bookmark, WidgetRef ref) {
+  return findGroupById(bookmark.groupId, ref: ref);
+}
+
+Color _resolveGalleryAccentColor({
+  WidgetRef? ref,
+  ProviderContainer? container,
+  GroupModel? group,
+}) {
+  try {
+    final customization = ref != null
+        ? ref.read(queendomCustomizationProvider)
+        : container?.read(queendomCustomizationProvider);
+    return resolveGroupAccentColor(group, customization);
+  } catch (_) {
+    return group == null ? tabColor : resolveGroupAccentColor(group, null);
+  }
 }
 
 /// Resolves the accent color for a bookmark's originating gallery.
@@ -42,43 +78,49 @@ Color resolveBookmarkGalleryAccentColor({
   GroupModel? matchedGroup,
 }) {
   final group = matchedGroup ?? findBookmarkOriginGroup(bookmark, ref);
-  try {
-    final customization = ref.read(queendomCustomizationProvider);
-    return resolveGroupAccentColor(group, customization);
-  } catch (_) {
-    return group == null ? tabColor : resolveGroupAccentColor(group, null);
-  }
+  return _resolveGalleryAccentColor(ref: ref, group: group);
 }
 
-/// Navigates from a bookmark to its originating [GroupGalleryScreen].
-Future<bool> openBookmarkOriginGallery({
+/// Navigates to [GroupGalleryScreen] for [rawGroupId] using cached Riverpod
+/// groups first, falling back to Firestore, and preserving offline resilience.
+Future<bool> openGroupGalleryById({
   required BuildContext context,
-  required WidgetRef ref,
-  required BookmarkModel bookmark,
+  required String rawGroupId,
+  String fallbackName = '',
+  WidgetRef? ref,
+  NavigatorState? navigator,
 }) async {
-  final groupId = bookmark.groupId.trim();
-  if (groupId.isEmpty) {
-    if (context.mounted) {
-      AppSnackBar.show(
-        context,
-        message: 'No linked gallery for this bookmark',
-        type: SnackBarType.info,
-      );
-    }
-    return false;
-  }
+  final groupId = rawGroupId.trim();
+  if (groupId.isEmpty) return false;
 
-  GroupModel? matchedGroup = findBookmarkOriginGroup(bookmark, ref);
-  if (matchedGroup == null) {
+  final container = ref == null ? _tryProviderContainer(context) : null;
+  GroupModel? matchedGroup = findGroupById(
+    groupId,
+    ref: ref,
+    container: container,
+  );
+
+  if (matchedGroup == null && (ref != null || container != null)) {
     ProviderSubscription<AsyncValue<List<GroupModel>>>? sub;
     try {
-      sub = ref.listenManual(galleryGroupsProvider, (_, _) {});
-      matchedGroup = _matchGroupById(sub.read().value, groupId);
-      if (matchedGroup == null) {
-        final groups = await ref
-            .read(galleryGroupsProvider.future)
-            .timeout(const Duration(milliseconds: 250));
-        matchedGroup = _matchGroupById(groups, groupId);
+      if (ref != null) {
+        sub = ref.listenManual(galleryGroupsProvider, (_, _) {});
+        matchedGroup = _matchGroupById(sub.read().value, groupId);
+        if (matchedGroup == null) {
+          final groups = await ref
+              .read(galleryGroupsProvider.future)
+              .timeout(const Duration(milliseconds: 250));
+          matchedGroup = _matchGroupById(groups, groupId);
+        }
+      } else if (container != null) {
+        sub = container.listen(galleryGroupsProvider, (_, _) {});
+        matchedGroup = _matchGroupById(sub.read().value, groupId);
+        if (matchedGroup == null) {
+          final groups = await container
+              .read(galleryGroupsProvider.future)
+              .timeout(const Duration(milliseconds: 250));
+          matchedGroup = _matchGroupById(groups, groupId);
+        }
       }
     } catch (_) {
       // Ignore when auth/Firebase providers are not initialized or offline.
@@ -86,6 +128,7 @@ Future<bool> openBookmarkOriginGallery({
       sub?.close();
     }
   }
+
   if (matchedGroup == null && Firebase.apps.isNotEmpty) {
     try {
       final doc = await FirebaseFirestore.instance
@@ -108,20 +151,20 @@ Future<bool> openBookmarkOriginGallery({
     }
   }
 
-  if (!context.mounted) return false;
-  final accent = resolveBookmarkGalleryAccentColor(
-    bookmark: bookmark,
+  final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
+  if (nav == null) return false;
+  final accent = _resolveGalleryAccentColor(
     ref: ref,
-    matchedGroup: matchedGroup,
+    container: container,
+    group: matchedGroup,
   );
   final liveName = matchedGroup?.nameWithPosition.trim() ?? '';
-  final fallbackName = bookmark.groupName.trim();
+  final cleanFallback = fallbackName.trim();
   final resolvedName = liveName.isNotEmpty
       ? liveName
-      : (fallbackName.isNotEmpty ? fallbackName : 'Group Gallery');
+      : (cleanFallback.isNotEmpty ? cleanFallback : 'Group Gallery');
 
-  await Navigator.push(
-    context,
+  await nav.push(
     MaterialPageRoute(
       builder: (_) => GroupGalleryScreen(
         groupId: groupId,
@@ -132,6 +175,60 @@ Future<bool> openBookmarkOriginGallery({
     ),
   );
   return true;
+}
+
+/// Opens the [GroupGalleryScreen] linked to a tapped Home/Desktop widget photo.
+Future<bool> openWidgetGalleryTarget({
+  required BuildContext context,
+  required HomeWidgetGalleryTarget target,
+  WidgetRef? ref,
+  NavigatorState? navigator,
+}) async {
+  if (!target.hasGroup) {
+    if (context.mounted) {
+      final label = target.title.trim();
+      AppSnackBar.info(
+        context,
+        label.isNotEmpty
+            ? 'Showing "$label" — pin from a group gallery to deep-link directly'
+            : 'Pin photos from a group gallery to open them directly',
+      );
+    }
+    return false;
+  }
+  return openGroupGalleryById(
+    context: context,
+    rawGroupId: target.groupId,
+    fallbackName:
+        target.groupName.isNotEmpty ? target.groupName : target.title,
+    ref: ref,
+    navigator: navigator,
+  );
+}
+
+/// Navigates from a bookmark to its originating [GroupGalleryScreen].
+Future<bool> openBookmarkOriginGallery({
+  required BuildContext context,
+  required WidgetRef ref,
+  required BookmarkModel bookmark,
+}) async {
+  final groupId = bookmark.groupId.trim();
+  if (groupId.isEmpty) {
+    if (context.mounted) {
+      AppSnackBar.show(
+        context,
+        message: 'No linked gallery for this bookmark',
+        type: SnackBarType.info,
+      );
+    }
+    return false;
+  }
+  return openGroupGalleryById(
+    context: context,
+    rawGroupId: groupId,
+    fallbackName: bookmark.groupName.trim(),
+    ref: ref,
+  );
 }
 
 /// Shared bottom-sheet option tile to open the bookmark's originating gallery.

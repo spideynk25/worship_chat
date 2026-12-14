@@ -391,7 +391,10 @@ class _MediaThumbState extends State<_MediaThumb> {
 
   Future<void> _resolveVideoAsync() async {
     try {
-      final path = await MediaCacheService().getMediaPath(widget.url);
+      final path = await MediaCacheService().getMediaPath(
+        widget.url,
+        defaultExtension: 'mp4',
+      );
       if (path != null && mounted && File(path).existsSync()) {
         setState(() => _localPath = path);
       }
@@ -512,7 +515,11 @@ class _GroupMediaViewerState extends State<_GroupMediaViewer> {
     final item = widget.items[_current];
     setState(() => _isDownloading = true);
     try {
-      final localPath = await MediaCacheService().getMediaPath(item.url);
+      final ext = item.type == 'video' ? 'mp4' : 'jpg';
+      final localPath = await MediaCacheService().getMediaPath(
+        item.url,
+        defaultExtension: ext,
+      );
       if (localPath == null) {
         if (mounted) AppSnackBar.error(context, 'Media file not ready for download');
         return;
@@ -533,7 +540,6 @@ class _GroupMediaViewerState extends State<_GroupMediaViewer> {
       }
 
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext = item.type == 'video' ? 'mp4' : 'jpg';
       final savePath = '${directory.path}/WorshipChat_$timestamp.$ext';
       await File(localPath).copy(savePath);
 

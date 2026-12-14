@@ -383,6 +383,13 @@ class _FakeBookmarkController extends Fake implements BookmarkController {
   Stream<List<BookmarkModel>> myBookmarks() => Stream.value(bookmarks);
 
   @override
+  Stream<List<BookmarkModel>> allBookmarks() => Stream.value(bookmarks);
+
+  @override
+  Stream<List<BookmarkCollectionModel>> allCollections() =>
+      Stream.value(collections);
+
+  @override
   Stream<List<BookmarkCollectionModel>> collectionsForUser(String userId) =>
       Stream.value(collections);
 }

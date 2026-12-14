@@ -35,6 +35,8 @@ Widget _buildSlideshowWallpaperButton({
           ? photo.caption!.trim()
           : (groupName.isNotEmpty ? groupName : 'Worship Slideshow'),
       subtitle: 'Slideshow',
+      groupId: photo.groupId,
+      groupName: groupName,
     ),
   );
 }
@@ -415,6 +417,8 @@ class _SlideshowScreenState extends State<SlideshowScreen>
                           ? activeGroupName
                           : 'Worship Slideshow'),
                 subtitle: 'Slideshow',
+                groupId: activePhoto.groupId,
+                groupName: activeGroupName,
               ),
       onEscape: () {
         if (_maximizedPhoto != null) {
@@ -1443,6 +1447,8 @@ class PhotoLightboxViewer extends StatelessWidget {
             ? photo.caption!.trim()
             : (groupName.isNotEmpty ? groupName : 'Worship Slideshow'),
         subtitle: 'Slideshow',
+        groupId: photo.groupId,
+        groupName: groupName,
       ),
       onEscape: () => Navigator.pop(context),
       accentColor: accentColor,

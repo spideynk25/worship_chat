@@ -446,6 +446,7 @@ class HomeBirthdayDeitiesAppBarBottom extends StatelessWidget
             radius: radius,
             backgroundColor: const Color(0xFF261D36),
             backgroundImage: imageProvider,
+            onBackgroundImageError: imageProvider != null ? (_, _) {} : null,
             child: imageProvider == null
                 ? Icon(Icons.person, color: Colors.white, size: radius * 1.2)
                 : null,
@@ -759,6 +760,7 @@ class _AnimatedBirthdayDeityAvatarState
         radius: widget.radius,
         backgroundColor: const Color(0xFF201C2E),
         backgroundImage: imageProvider,
+        onBackgroundImageError: imageProvider != null ? (_, _) {} : null,
         child: imageProvider == null
             ? Icon(
                 Icons.person,

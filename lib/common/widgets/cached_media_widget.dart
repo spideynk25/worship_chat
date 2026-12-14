@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import 'dart:developer';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/media_cache_service.dart';
 
 class CachedImageWidget extends StatefulWidget {
@@ -171,37 +172,61 @@ class _CachedVideoWidgetState extends State<CachedVideoWidget> {
   VideoPlayerController? _controller;
   bool _isLoading = true;
   bool _hasError = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadVideo();
+    _loadVideo(fromInitState: true);
   }
 
-  Future<void> _loadVideo() async {
+  @override
+  void didUpdateWidget(covariant CachedVideoWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoUrl != widget.videoUrl) {
+      _loadVideo();
+    }
+  }
+
+  Future<void> _loadVideo({bool fromInitState = false}) async {
+    final generation = ++_loadGeneration;
+    if (!fromInitState && mounted) {
+      setState(() {
+        _isLoading = true;
+        _hasError = false;
+      });
+    } else {
+      _isLoading = true;
+      _hasError = false;
+    }
     try {
-      final path = await MediaCacheService().getMediaPath(widget.videoUrl);
-      if (path == null) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _hasError = true;
-          });
-        }
+      final loaded = await ChatVideoLoader.loadVideo(
+        rawMediaData: widget.videoUrl,
+        useCachedMedia: true,
+        isCancelled: () => !mounted || generation != _loadGeneration,
+      );
+      if (!mounted || generation != _loadGeneration) {
+        loaded?.controller.dispose();
+        return;
+      }
+      if (loaded == null) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
         return;
       }
 
-      _controller = VideoPlayerController.file(File(path));
-      await _controller!.initialize();
-      
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      final old = _controller;
+      setState(() {
+        _controller = loaded.controller;
+        _isLoading = false;
+        _hasError = false;
+      });
+      old?.dispose();
     } catch (e) {
       log('Error loading cached video: $e');
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _isLoading = false;
           _hasError = true;
@@ -230,11 +255,26 @@ class _CachedVideoWidgetState extends State<CachedVideoWidget> {
     }
 
     if (_hasError || _controller == null) {
-      return Container(
-        width: widget.width,
-        height: widget.height,
-        color: Colors.black26,
-        child: const Icon(Icons.error, color: Colors.white),
+      return GestureDetector(
+        onTap: _loadVideo,
+        child: Container(
+          width: widget.width,
+          height: widget.height,
+          color: Colors.black26,
+          child: const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.refresh_rounded, color: Colors.white),
+                SizedBox(height: 4),
+                Text(
+                  'Tap to retry',
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 

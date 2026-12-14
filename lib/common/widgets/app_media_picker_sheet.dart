@@ -686,10 +686,9 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
 
   Widget _buildBookmarksTab() {
     final bookmarkController = ref.read(bookmarkControllerProvider);
-    final uid = safeCurrentUserId();
 
     return StreamBuilder<List<BookmarkModel>>(
-      stream: bookmarkController.myBookmarks(),
+      stream: bookmarkController.allBookmarks(),
       builder: (context, bmSnap) {
         if (bmSnap.connectionState == ConnectionState.waiting &&
             !bmSnap.hasData) {
@@ -697,13 +696,11 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
             child: CircularProgressIndicator(color: tabColor),
           );
         }
-        final allBookmarks = bmSnap.data ?? const <BookmarkModel>[];
-        if (uid == null || uid.isEmpty) {
-          return _buildBookmarksGrid(allBookmarks);
-        }
+        final rawBookmarks = bmSnap.data ?? const <BookmarkModel>[];
+        final allBookmarks = deduplicateBookmarksByImageUrl(rawBookmarks);
 
         return StreamBuilder<List<BookmarkCollectionModel>>(
-          stream: bookmarkController.collectionsForUser(uid),
+          stream: bookmarkController.allCollections(),
           builder: (context, colSnap) {
             final collections =
                 colSnap.data ?? const <BookmarkCollectionModel>[];
@@ -718,9 +715,13 @@ class _AppMediaPickerSheetState extends ConsumerState<AppMediaPickerSheet>
             }
             final filtered = activeCol == null
                 ? allBookmarks
-                : allBookmarks
-                    .where((b) => activeCol!.bookmarkIds.contains(b.bookmarkId))
-                    .toList();
+                : deduplicateBookmarksByImageUrl(
+                    rawBookmarks
+                        .where(
+                          (b) => activeCol!.bookmarkIds.contains(b.bookmarkId),
+                        )
+                        .toList(),
+                  );
 
             return Column(
               children: [

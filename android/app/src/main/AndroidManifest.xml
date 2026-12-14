@@ -149,6 +149,8 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.shadow.worshipchat.WIDGET_NEXT_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_PREV_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

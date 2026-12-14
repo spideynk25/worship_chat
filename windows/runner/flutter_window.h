@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "desktop_photo_widget.h"
 #include "win32_window.h"
 
 // A window that hosts the Flutter view and bridges desktop media intake.
@@ -52,6 +53,12 @@ class FlutterWindow : public Win32Window {
   // Channel for desktop device integration (wallpaper, file manager reveal).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       device_channel_;
+
+  // Channel emitting Home / Desktop photo widget actions back to Dart.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      widget_events_channel_;
+
+  std::unique_ptr<DesktopPhotoWidget> desktop_widget_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -34,7 +34,7 @@ class CollectionDetailScreen extends ConsumerStatefulWidget {
     required this.collection,
     required this.userId,
     required this.currentUserId,
-    required this.isOwner,
+    this.isOwner = true,
   });
 
   @override
@@ -52,6 +52,19 @@ class _CollectionDetailScreenState
   void initState() {
     super.initState();
     _collection = widget.collection;
+  }
+
+  String get _actingUserId =>
+      widget.currentUserId.isNotEmpty ? widget.currentUserId : widget.userId;
+
+  List<BookmarkModel> _syncShuffled(List<BookmarkModel> current) {
+    final shuffled = _shuffledBookmarks;
+    if (!_isShuffled || shuffled == null) return current;
+    final byId = {for (final bm in current) bm.bookmarkId: bm};
+    return shuffled
+        .map((bm) => byId[bm.bookmarkId])
+        .whereType<BookmarkModel>()
+        .toList();
   }
 
   void _shuffleImages(List<BookmarkModel> original) {
@@ -246,6 +259,8 @@ class _CollectionDetailScreenState
               imageUrl: bm.imageUrl,
               title: bm.groupName.isNotEmpty ? bm.groupName : _collection.name,
               subtitle: _collection.name,
+              groupId: bm.groupId,
+              groupName: bm.groupName,
             ),
           )
           .toList();
@@ -295,7 +310,7 @@ class _CollectionDetailScreenState
                 sheetContext: ctx,
                 hostContext: context,
                 bookmark: bm,
-                userId: widget.userId,
+                userId: _actingUserId,
                 sourceCollectionId: _collection.id,
                 sourceCollectionName: _collection.name,
               ),
@@ -349,7 +364,7 @@ class _CollectionDetailScreenState
                     context: context,
                     bookmarkId: bm.bookmarkId,
                     imageUrl: bm.imageUrl,
-                    userId: widget.userId,
+                    userId: _actingUserId,
                   );
                 },
               ),
@@ -469,6 +484,8 @@ class _CollectionDetailScreenState
                       ? bm.groupName
                       : _collection.name,
                   subtitle: 'Collection • ${_collection.name}',
+                  groupId: bm.groupId,
+                  groupName: bm.groupName,
                 );
               },
             ),
@@ -524,6 +541,9 @@ class _CollectionDetailScreenState
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  final addedByOther = bm.userId.isNotEmpty &&
+                      bm.userId != widget.currentUserId &&
+                      bm.userName.trim().isNotEmpty;
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (_) => AiAlertDialog(
@@ -533,6 +553,15 @@ class _CollectionDetailScreenState
                       title: const Text(
                         'Remove Bookmark Completely?',
                         style: TextStyle(color: Colors.white),
+                      ),
+                      content: Text(
+                        addedByOther
+                            ? 'This bookmark was added by ${bm.userName}. Remove it from Bookmarks and all collections?'
+                            : 'Remove this photo from Bookmarks and all collections?',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                        ),
                       ),
                       actions: [
                         TextButton(
@@ -551,14 +580,9 @@ class _CollectionDetailScreenState
                   );
 
                   if (ok == true) {
-                    await ref
-                        .read(bookmarkControllerProvider)
-                        .toggleBookmark(
+                    await ref.read(bookmarkControllerProvider).removeBookmark(
+                          bookmarkId: bm.bookmarkId,
                           imageUrl: bm.imageUrl,
-                          groupId: bm.groupId,
-                          groupName: bm.groupName,
-                          userName: bm.userName,
-                          userProfilePic: bm.userProfilePic,
                         );
                     if (mounted) {
                       AppSnackBar.show(context, message: 'Bookmark removed');
@@ -574,9 +598,7 @@ class _CollectionDetailScreenState
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<BookmarkCollectionModel>>(
-      stream: ref
-          .watch(bookmarkControllerProvider)
-          .collectionsForUser(widget.userId),
+      stream: ref.watch(bookmarkControllerProvider).allCollections(),
       builder: (context, colSnap) {
         // Find live collection if available
         final cols = colSnap.data ?? [];
@@ -587,18 +609,17 @@ class _CollectionDetailScreenState
         _collection = liveCol;
 
         return StreamBuilder<List<BookmarkModel>>(
-          stream: ref
-              .watch(bookmarkControllerProvider)
-              .bookmarksForUser(widget.userId),
+          stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
           builder: (context, bmSnap) {
-            final allBookmarks = bmSnap.data ?? [];
-            final collectionBookmarks = allBookmarks
-                .where((bm) => _collection.containsBookmark(bm.bookmarkId))
-                .toList();
+            final rawBookmarks = bmSnap.data ?? [];
+            final allBookmarks = deduplicateBookmarksByImageUrl(rawBookmarks);
+            final collectionBookmarks = deduplicateBookmarksByImageUrl(
+              rawBookmarks
+                  .where((bm) => _collection.containsBookmark(bm.bookmarkId))
+                  .toList(),
+            );
 
-            final displayList = _isShuffled && _shuffledBookmarks != null
-                ? _shuffledBookmarks!
-                : collectionBookmarks;
+            final displayList = _syncShuffled(collectionBookmarks);
 
             return Scaffold(
               backgroundColor: backgroundColor,

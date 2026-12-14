@@ -482,4 +482,91 @@ void main() {
       expect(reloadedIds, contains(offlineReport.id));
     });
   });
+
+  group('DiagnosticsService - Crash Reliability & Priority Retention', () {
+    test('records back-to-back sequential fatal crashes without dropping the second one',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      DiagnosticsService.instance.resetForTests();
+      await DiagnosticsService.instance.initialize();
+
+      // Fire two fatal crashes synchronously in the same turn while async
+      // storage writes happen, verifying the second crash is not dropped.
+      final results = await Future.wait([
+        DiagnosticsService.instance.recordReport(
+          kind: DiagnosticReportKind.crash,
+          title: 'First Fatal Crash',
+          message: 'Error A',
+          isFatal: true,
+        ),
+        DiagnosticsService.instance.recordReport(
+          kind: DiagnosticReportKind.crash,
+          title: 'Second Fatal Crash',
+          message: 'Error B',
+          isFatal: true,
+        ),
+      ]);
+
+      expect(results[0], isNotNull);
+      expect(results[1], isNotNull);
+
+      final titles = DiagnosticsService.instance.reportsNotifier.value
+          .map((r) => r.title)
+          .toList();
+      expect(titles, containsAll(['First Fatal Crash', 'Second Fatal Crash']));
+
+      // Reload from SharedPreferences to verify both survived async serialization.
+      DiagnosticsService.instance.resetForTests();
+      await DiagnosticsService.instance.initialize();
+      final reloadedTitles = DiagnosticsService.instance.reportsNotifier.value
+          .map((r) => r.title)
+          .toList();
+      expect(
+        reloadedTitles,
+        containsAll(['First Fatal Crash', 'Second Fatal Crash']),
+      );
+    });
+
+    test('preserves crashes and errors when high-volume performance reports exceed maxStoredReports',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      DiagnosticsService.instance.resetForTests();
+      final baseTime = DateTime(2026, 12, 5, 10, 0);
+      int offsetMinutes = 0;
+      DiagnosticsService.instance.configureForTests(
+        nowProvider: () => baseTime.add(Duration(minutes: offsetMinutes++)),
+      );
+      await DiagnosticsService.instance.initialize();
+
+      final crash = await DiagnosticsService.instance.recordReport(
+        kind: DiagnosticReportKind.crash,
+        title: 'Critical Provider Crash',
+        message: 'Tried to modify a provider while widget tree was building',
+        isFatal: true,
+      );
+      final error = await DiagnosticsService.instance.recordReport(
+        kind: DiagnosticReportKind.error,
+        title: 'Network Image Error',
+        message: 'HTTP request failed, statusCode: 502',
+      );
+      expect(crash, isNotNull);
+      expect(error, isNotNull);
+
+      // Push > maxStoredReports performance events afterward.
+      for (var i = 0; i < DiagnosticsService.maxStoredReports + 10; i++) {
+        await DiagnosticsService.instance.recordReport(
+          kind: DiagnosticReportKind.performance,
+          title: 'Jank burst #$i',
+          message: 'Frame took ${40 + i}ms',
+          allowDuplicateImmediate: true,
+        );
+      }
+
+      final stored = DiagnosticsService.instance.reportsNotifier.value;
+      expect(stored.length, DiagnosticsService.maxStoredReports);
+      final ids = stored.map((r) => r.id).toSet();
+      expect(ids, contains(crash!.id));
+      expect(ids, contains(error!.id));
+    });
+  });
 }

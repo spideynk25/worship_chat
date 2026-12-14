@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -17,7 +16,6 @@ import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.
 import 'package:worship_chat/features/home/screens/profile_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/models/group.dart';
-import 'package:worship_chat/models/user_model.dart';
 
 final galleryGroupsProvider = StreamProvider.autoDispose<List<GroupModel>>((
   ref,
@@ -62,9 +60,7 @@ class _GalleryHomeScreenState extends ConsumerState<GalleryHomeScreen> {
   bool _onlyWithPhotos = false;
 
   Future<void> _logout() async {
-    if (Hive.isBoxOpen('userBox')) {
-      await Hive.box<UserModel>('userBox').delete('currentUser');
-    }
+    await clearCachedCurrentUserSafely();
     if (mounted) ref.read(authControllerProvider).logout(context);
   }
 

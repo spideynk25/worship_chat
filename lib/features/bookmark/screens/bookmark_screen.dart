@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,330 +30,26 @@ import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BookmarkScreen — user list
+// BookmarkScreen — unified common bookmarks & collections across all users
 // ─────────────────────────────────────────────────────────────────────────────
 
-class BookmarkScreen extends ConsumerWidget {
+class BookmarkScreen extends ConsumerStatefulWidget {
   static const routeName = '/bookmarks';
-  const BookmarkScreen({super.key});
+  final String? currentUserId;
+
+  const BookmarkScreen({super.key, this.currentUserId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
-
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: appBarColor,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Bookmarks',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: StreamBuilder<List<BookmarkModel>>(
-          stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const BookmarkUserListSkeleton();
-            }
-
-            final all = snapshot.data ?? [];
-
-            if (all.isEmpty) {
-              return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.bookmark_outline,
-                      size: 52,
-                      color: Colors.grey[600],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No bookmarks yet',
-                      style: TextStyle(color: Colors.grey[400], fontSize: 15),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            // Group by userId, current user always first
-            final Map<String, _UserBookmarkSummary> byUser = {};
-            for (final bm in all) {
-              if (!byUser.containsKey(bm.userId)) {
-                byUser[bm.userId] = _UserBookmarkSummary(
-                  userId: bm.userId,
-                  userName: bm.userName,
-                  userProfilePic: bm.userProfilePic,
-                  bookmarks: [],
-                );
-              }
-              byUser[bm.userId]!.bookmarks.add(bm);
-            }
-
-            final users = byUser.values.toList()
-              ..sort((a, b) {
-                if (a.userId == currentUserId) return -1;
-                if (b.userId == currentUserId) return 1;
-                return a.userName.compareTo(b.userName);
-              });
-
-            final isWideDesktop =
-                DesktopLayout.isWideViewport(context, minWidth: 820);
-
-            if (isWideDesktop) {
-              return DesktopConstrainedBody(
-                maxWidth: 1320,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final cols = constraints.maxWidth >= 1020 ? 2 : 1;
-                    return GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 14,
-                        mainAxisExtent: 84,
-                      ),
-                      itemCount: users.length,
-                      itemBuilder: (context, index) {
-                        final u = users[index];
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF151324),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08),
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: _BookmarkUserTile(
-                            summary: u,
-                            currentUserId: currentUserId,
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              );
-            }
-
-            return ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: users.length,
-              separatorBuilder: (_, _) =>
-                  Divider(color: Colors.grey[800], height: 1, indent: 72),
-              itemBuilder: (context, index) {
-                final u = users[index];
-                return _BookmarkUserTile(
-                  summary: u,
-                  currentUserId: currentUserId,
-                );
-              },
-            );
-          },
-        ),
-      ),
-    );
-  }
+  ConsumerState<BookmarkScreen> createState() => _BookmarkScreenState();
 }
 
-class _BookmarkUserTile extends StatelessWidget {
-  final _UserBookmarkSummary summary;
-  final String currentUserId;
-
-  const _BookmarkUserTile({required this.summary, required this.currentUserId});
-
-  @override
-  Widget build(BuildContext context) {
-    final isMe = summary.userId == currentUserId;
-    final previews = summary.bookmarks.take(3).toList();
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(summary.userId)
-          .snapshots(),
-      builder: (context, snapshot) {
-        final userData = snapshot.data?.data();
-        final liveProfilePic = userData?['profilePic'] as String?;
-        final liveName = userData?['name'] as String?;
-
-        final effectiveProfilePic =
-            (liveProfilePic != null && liveProfilePic.isNotEmpty)
-            ? liveProfilePic
-            : summary.userProfilePic;
-        final effectiveName = (liveName != null && liveName.isNotEmpty)
-            ? liveName
-            : summary.userName;
-
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ),
-          leading: Stack(
-            children: [
-              UserAvatar(url: effectiveProfilePic, radius: 26),
-              if (isMe)
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: tabColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: backgroundColor, width: 1.5),
-                    ),
-                    child: const Icon(
-                      Icons.person,
-                      size: 10,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          title: Text(
-            isMe ? '$effectiveName (You)' : effectiveName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-          subtitle: Text(
-            '${summary.bookmarks.length} bookmark${summary.bookmarks.length == 1 ? '' : 's'}',
-            style: TextStyle(color: Colors.grey[500], fontSize: 12),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ...previews.map(
-                (bm) => Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: CachedNetworkImage(
-                      imageUrl: bm.imageUrl,
-                      width: 36,
-                      height: 36,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 120,
-                      memCacheHeight: 120,
-                      errorWidget: (_, _, _) => Container(
-                        width: 36,
-                        height: 36,
-                        color: Colors.grey[850],
-                        child: const Icon(
-                          Icons.broken_image_outlined,
-                          color: Colors.white38,
-                          size: 16,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (summary.bookmarks.length > 3)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[800],
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Center(
-                      child: Text(
-                        '+${summary.bookmarks.length - 3}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(width: 8),
-              const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
-            ],
-          ),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => _UserBookmarksScreen(
-                userId: summary.userId,
-                userName: isMe ? '$effectiveName (You)' : effectiveName,
-                userProfilePic: effectiveProfilePic,
-                currentUserId: currentUserId,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// User bookmark summary (local)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _UserBookmarkSummary {
-  final String userId;
-  final String userName;
-  final String userProfilePic;
-  final List<BookmarkModel> bookmarks;
-
-  _UserBookmarkSummary({
-    required this.userId,
-    required this.userName,
-    required this.userProfilePic,
-    required this.bookmarks,
-  });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Individual user's bookmarks screen — grid with fullscreen + slideshow
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _UserBookmarksScreen extends ConsumerStatefulWidget {
-  final String userId;
-  final String userName;
-  final String userProfilePic;
-  final String currentUserId;
-
-  const _UserBookmarksScreen({
-    required this.userId,
-    required this.userName,
-    required this.userProfilePic,
-    required this.currentUserId,
-  });
-
-  @override
-  ConsumerState<_UserBookmarksScreen> createState() =>
-      _UserBookmarksScreenState();
-}
-
-class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
+class _BookmarkScreenState extends ConsumerState<BookmarkScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   List<BookmarkModel>? _shuffledBookmarks;
   bool _isShuffled = false;
+
+  String get _currentUserId => widget.currentUserId ?? safeCurrentUserId() ?? '';
 
   @override
   void initState() {
@@ -448,6 +143,16 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     });
   }
 
+  List<BookmarkModel> _syncShuffled(List<BookmarkModel> current) {
+    final shuffled = _shuffledBookmarks;
+    if (!_isShuffled || shuffled == null) return current;
+    final byId = {for (final bm in current) bm.bookmarkId: bm};
+    return shuffled
+        .map((bm) => byId[bm.bookmarkId])
+        .whereType<BookmarkModel>()
+        .toList();
+  }
+
   // Convert BookmarkModel list to GroupGalleryImage list for slideshow
   List<GroupGalleryImage> _toGalleryImages(List<BookmarkModel> bookmarks) {
     return bookmarks
@@ -489,19 +194,72 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     }
   }
 
+  Future<void> _confirmAndRemoveBookmark(BookmarkModel bm) async {
+    final addedByOther = bm.userId.isNotEmpty &&
+        bm.userId != _currentUserId &&
+        bm.userName.trim().isNotEmpty;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AiAlertDialog(
+        backgroundColor: const Color(0xFF1E1A2D),
+        accentColor: Colors.redAccent,
+        badgeIcon: Icons.bookmark_remove_rounded,
+        title: const Text(
+          'Remove Bookmark?',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Text(
+          addedByOther
+              ? 'This bookmark was added by ${bm.userName}. Remove it from Bookmarks and all collections?'
+              : 'Remove this photo from Bookmarks and all collections?',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Remove',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (ok == true) {
+      await ref.read(bookmarkControllerProvider).removeBookmark(
+            bookmarkId: bm.bookmarkId,
+            imageUrl: bm.imageUrl,
+          );
+      if (mounted) {
+        AppSnackBar.show(context, message: 'Bookmark removed');
+      }
+    }
+  }
+
   void _showBookmarkOptions({
     required BookmarkModel bm,
     required List<BookmarkModel> bookmarks,
     required int index,
-    required bool isMe,
   }) {
+    final addedByOther = bm.userId.isNotEmpty &&
+        bm.userId != _currentUserId &&
+        bm.userName.trim().isNotEmpty;
+    final removeSubtitle = addedByOther
+        ? 'Added by ${bm.userName} • Remove for everyone'
+        : 'Remove from Bookmarks & collections';
+
     showAiModalBottomSheet(
       context: context,
       isScrollControlled: true,
       scrollable: true,
       accentColor: tabColor,
       badgeIcon: Icons.bookmark_rounded,
-      cueHint: 'managing your bookmark options',
+      cueHint: 'managing shared bookmark options',
       contentPadding: const EdgeInsets.only(top: 4, bottom: 12),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -549,7 +307,7 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                       images: _toGalleryImages(bookmarks),
                       initialIndex: index,
                       accentColor: tabColor,
-                      groupName: '${widget.userName}\'s Bookmarks',
+                      groupName: 'Bookmarks',
                     ),
                   ),
                 );
@@ -595,10 +353,8 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                   groupId: bm.groupId,
                   groupName: bm.groupName,
                   sourceBookmarkId: bm.bookmarkId,
-                  isOwner: isMe,
-                  title: bm.groupName.isNotEmpty
-                      ? bm.groupName
-                      : widget.userName,
+                  isOwner: true,
+                  title: bm.groupName.isNotEmpty ? bm.groupName : 'Bookmarks',
                 );
               },
             ),
@@ -621,10 +377,10 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                   context,
                   photoId: 'bm_${bm.bookmarkId}',
                   imageUrl: bm.imageUrl,
-                  title: bm.groupName.isNotEmpty
-                      ? bm.groupName
-                      : widget.userName,
+                  title: bm.groupName.isNotEmpty ? bm.groupName : 'Bookmarks',
                   subtitle: 'Saved Bookmark',
+                  groupId: bm.groupId,
+                  groupName: bm.groupName,
                 );
               },
             ),
@@ -648,9 +404,7 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                   imageUrl: bm.imageUrl,
                   sourceGroupId: bm.groupId,
                   sourceGroupName: bm.groupName,
-                  title: bm.groupName.isNotEmpty
-                      ? bm.groupName
-                      : widget.userName,
+                  title: bm.groupName.isNotEmpty ? bm.groupName : 'Bookmarks',
                 );
               },
             ),
@@ -675,91 +429,55 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                 ref: ref,
                 bookmark: bm,
               ),
-            if (isMe)
-              buildMoveToCollectionOptionTile(
-                sheetContext: ctx,
-                hostContext: context,
-                bookmark: bm,
-                userId: widget.userId,
+            buildMoveToCollectionOptionTile(
+              sheetContext: ctx,
+              hostContext: context,
+              bookmark: bm,
+              userId: _currentUserId,
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.folder_copy_outlined,
+                color: tabColor,
               ),
-            if (isMe)
-              ListTile(
-                leading: const Icon(
-                  Icons.folder_copy_outlined,
-                  color: tabColor,
-                ),
-                title: const Text(
-                  'Manage Collections',
-                  style: TextStyle(color: Colors.white),
-                ),
-                subtitle: const Text(
-                  'Organize into folders',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  SaveToCollectionSheet.show(
-                    context: context,
-                    bookmarkId: bm.bookmarkId,
-                    imageUrl: bm.imageUrl,
-                    userId: widget.userId,
-                  );
-                },
+              title: const Text(
+                'Manage Collections',
+                style: TextStyle(color: Colors.white),
               ),
-            if (isMe)
-              ListTile(
-                leading: const Icon(
-                  Icons.bookmark_remove,
-                  color: Colors.redAccent,
-                ),
-                title: const Text(
-                  'Remove Bookmark',
-                  style: TextStyle(color: Colors.redAccent),
-                ),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (_) => AiAlertDialog(
-                      backgroundColor: const Color(0xFF1E1A2D),
-                      accentColor: Colors.redAccent,
-                      badgeIcon: Icons.bookmark_remove_rounded,
-                      title: const Text(
-                        'Remove Bookmark?',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          child: const Text('Cancel'),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          child: const Text(
-                            'Remove',
-                            style: TextStyle(color: Colors.redAccent),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-
-                  if (ok == true) {
-                    await ref
-                        .read(bookmarkControllerProvider)
-                        .toggleBookmark(
-                          imageUrl: bm.imageUrl,
-                          groupId: bm.groupId,
-                          groupName: bm.groupName,
-                          userName: bm.userName,
-                          userProfilePic: bm.userProfilePic,
-                        );
-                    if (mounted) {
-                      AppSnackBar.show(context, message: 'Bookmark removed');
-                    }
-                  }
-                },
+              subtitle: const Text(
+                'Organize into folders',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
+              onTap: () {
+                Navigator.pop(ctx);
+                SaveToCollectionSheet.show(
+                  context: context,
+                  bookmarkId: bm.bookmarkId,
+                  imageUrl: bm.imageUrl,
+                  userId: _currentUserId,
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.bookmark_remove,
+                color: Colors.redAccent,
+              ),
+              title: const Text(
+                'Remove Bookmark',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+              subtitle: Text(
+                removeSubtitle,
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                _confirmAndRemoveBookmark(bm);
+              },
+            ),
           ],
         ),
     );
@@ -767,8 +485,6 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isMe = widget.userId == widget.currentUserId;
-
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
@@ -778,37 +494,9 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
-        title: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(widget.userId)
-              .snapshots(),
-          builder: (context, snapshot) {
-            final data = snapshot.data?.data();
-            final pic = (data?['profilePic'] as String?)?.isNotEmpty == true
-                ? data!['profilePic'] as String
-                : widget.userProfilePic;
-            final name = (data?['name'] as String?)?.isNotEmpty == true
-                ? (isMe ? '${data!['name']} (You)' : data!['name'] as String)
-                : widget.userName;
-
-            return Row(
-              children: [
-                UserAvatar(url: pic, radius: 16),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            );
-          },
+        title: const Text(
+          'Bookmarks',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
@@ -845,21 +533,19 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
           ),
         ),
         actions: [
-          if (isMe)
-            IconButton(
-              icon: const Icon(
-                Icons.create_new_folder_outlined,
-                color: tabColor,
-              ),
-              tooltip: 'New Collection',
-              onPressed: _showCreateCollectionDialog,
+          IconButton(
+            icon: const Icon(
+              Icons.create_new_folder_outlined,
+              color: tabColor,
             ),
+            tooltip: 'New Collection',
+            onPressed: _showCreateCollectionDialog,
+          ),
           StreamBuilder<List<BookmarkModel>>(
-            stream: ref
-                .watch(bookmarkControllerProvider)
-                .bookmarksForUser(widget.userId),
+            stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
             builder: (context, snapshot) {
-              final bookmarks = snapshot.data ?? [];
+              final bookmarks =
+                  deduplicateBookmarksByImageUrl(snapshot.data ?? []);
               if (bookmarks.isEmpty) return const SizedBox.shrink();
               return Row(
                 mainAxisSize: MainAxisSize.min,
@@ -898,34 +584,31 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
         child: TabBarView(
           controller: _tabCtrl,
           children: [
-            // ── TAB 1: INSTAGRAM STYLE COLLECTIONS ──
-            _buildCollectionsTab(isMe),
+            // ── TAB 1: COMMON COLLECTIONS ──
+            _buildCollectionsTab(),
 
-            // ── TAB 2: ALL BOOKMARKS GRID ──
-            _buildAllBookmarksTab(isMe),
+            // ── TAB 2: ALL COMMON BOOKMARKS GRID ──
+            _buildAllBookmarksTab(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildCollectionsTab(bool isMe) {
+  Widget _buildCollectionsTab() {
     return StreamBuilder<List<BookmarkModel>>(
-      stream: ref
-          .watch(bookmarkControllerProvider)
-          .bookmarksForUser(widget.userId),
+      stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
       builder: (context, bmSnap) {
         return StreamBuilder<List<BookmarkCollectionModel>>(
-          stream: ref
-              .watch(bookmarkControllerProvider)
-              .collectionsForUser(widget.userId),
+          stream: ref.watch(bookmarkControllerProvider).allCollections(),
           builder: (context, colSnap) {
             if (bmSnap.connectionState == ConnectionState.waiting &&
                 colSnap.connectionState == ConnectionState.waiting) {
               return const BookmarkGridSkeleton();
             }
 
-            final allBookmarks = bmSnap.data ?? [];
+            final rawBookmarks = bmSnap.data ?? [];
+            final allBookmarks = deduplicateBookmarksByImageUrl(rawBookmarks);
             final collections = colSnap.data ?? [];
 
             if (allBookmarks.isEmpty && collections.isEmpty) {
@@ -948,7 +631,7 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
               );
             }
 
-            final totalCards = 1 + collections.length + (isMe ? 1 : 0);
+            final totalCards = 1 + collections.length + 1;
 
             final isWide =
                 DesktopLayout.isWideViewport(context, minWidth: 720);
@@ -972,107 +655,109 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                     ),
                     itemCount: totalCards,
                     itemBuilder: (context, index) {
-                // First Card: All Bookmarks
-                if (index == 0) {
-                  return BookmarkCollectionCard(
-                    title: 'All Bookmarks',
-                    count: allBookmarks.length,
-                    previewImageUrls: allBookmarks
-                        .take(4)
-                        .map((b) => b.imageUrl)
-                        .toList(),
-                    isAllBookmarks: true,
-                    canManage: false,
-                    onTap: () => _tabCtrl.animateTo(1),
-                  );
-                }
+                      // First Card: All Bookmarks
+                      if (index == 0) {
+                        return BookmarkCollectionCard(
+                          title: 'All Bookmarks',
+                          count: allBookmarks.length,
+                          previewImageUrls: allBookmarks
+                              .take(4)
+                              .map((b) => b.imageUrl)
+                              .toList(),
+                          isAllBookmarks: true,
+                          canManage: false,
+                          onTap: () => _tabCtrl.animateTo(1),
+                        );
+                      }
 
-                // Collections Cards
-                final colIndex = index - 1;
-                if (colIndex < collections.length) {
-                  final col = collections[colIndex];
-                  final matching = allBookmarks
-                      .where((b) => col.containsBookmark(b.bookmarkId))
-                      .toList();
-                  final previews = matching.isNotEmpty
-                      ? matching.map((b) => b.imageUrl).toList()
-                      : (col.coverImageUrl != null
-                            ? [col.coverImageUrl!]
-                            : <String>[]);
+                      // Shared Collections Cards
+                      final colIndex = index - 1;
+                      if (colIndex < collections.length) {
+                        final col = collections[colIndex];
+                        final matching = deduplicateBookmarksByImageUrl(
+                          rawBookmarks
+                              .where((b) => col.containsBookmark(b.bookmarkId))
+                              .toList(),
+                        );
+                        final previews = matching.isNotEmpty
+                            ? matching.map((b) => b.imageUrl).toList()
+                            : (col.coverImageUrl != null
+                                  ? [col.coverImageUrl!]
+                                  : <String>[]);
 
-                  return BookmarkCollectionCard(
-                    collection: col,
-                    title: col.name,
-                    count: matching.length,
-                    previewImageUrls: previews,
-                    isAllBookmarks: false,
-                    canManage: isMe,
-                    onRename: () => _showRenameDialog(col),
-                    onDelete: () => _confirmDeleteCollection(col),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CollectionDetailScreen(
+                        return BookmarkCollectionCard(
                           collection: col,
-                          userId: widget.userId,
-                          currentUserId: widget.currentUserId,
-                          isOwner: isMe,
-                        ),
-                      ),
-                    ),
-                  );
-                }
+                          title: col.name,
+                          count: matching.length,
+                          previewImageUrls: previews,
+                          isAllBookmarks: false,
+                          canManage: true,
+                          onRename: () => _showRenameDialog(col),
+                          onDelete: () => _confirmDeleteCollection(col),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => CollectionDetailScreen(
+                                collection: col,
+                                userId: _currentUserId,
+                                currentUserId: _currentUserId,
+                                isOwner: true,
+                              ),
+                            ),
+                          ),
+                        );
+                      }
 
-                // New Collection Tile (Instagram Style)
-                return GestureDetector(
-                  onTap: _showCreateCollectionDialog,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1B1728),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: tabColor.withValues(alpha: 0.35),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
+                      // New Collection Tile
+                      return GestureDetector(
+                        onTap: _showCreateCollectionDialog,
+                        child: Container(
                           decoration: BoxDecoration(
-                            color: tabColor.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
+                            color: const Color(0xFF1B1728),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: tabColor.withValues(alpha: 0.35),
+                              width: 1.5,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.add_rounded,
-                            color: tabColor,
-                            size: 28,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: tabColor.withValues(alpha: 0.15),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.add_rounded,
+                                  color: tabColor,
+                                  size: 28,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'New Collection',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Create folder',
+                                style: TextStyle(
+                                  color: Colors.grey[400],
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'New Collection',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Create folder',
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                      );
+                    },
                   );
                 },
               ),
@@ -1196,20 +881,16 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
     }
   }
 
-  Widget _buildAllBookmarksTab(bool isMe) {
+  Widget _buildAllBookmarksTab() {
     return StreamBuilder<List<BookmarkModel>>(
-      stream: ref
-          .watch(bookmarkControllerProvider)
-          .bookmarksForUser(widget.userId),
+      stream: ref.watch(bookmarkControllerProvider).allBookmarks(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const BookmarkGridSkeleton();
         }
 
-        final original = snapshot.data ?? [];
-        final bookmarks = _isShuffled && _shuffledBookmarks != null
-            ? _shuffledBookmarks!
-            : original;
+        final original = deduplicateBookmarksByImageUrl(snapshot.data ?? []);
+        final bookmarks = _syncShuffled(original);
 
         if (bookmarks.isEmpty) {
           return Center(
@@ -1248,75 +929,70 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                 ),
                 itemCount: bookmarks.length,
                 itemBuilder: (context, index) {
-            final bm = bookmarks[index];
-            return GestureDetector(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => BookmarkFullscreenViewer(
-                    bookmarks: bookmarks,
-                    initialIndex: index,
-                    currentUserId: widget.currentUserId,
-                    isOwner: isMe,
-                    onRemove: isMe
-                        ? (bm) async {
+                  final bm = bookmarks[index];
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BookmarkFullscreenViewer(
+                          bookmarks: bookmarks,
+                          initialIndex: index,
+                          currentUserId: _currentUserId,
+                          isOwner: true,
+                          onRemove: (bm) async {
                             await ref
                                 .read(bookmarkControllerProvider)
-                                .toggleBookmark(
+                                .removeBookmark(
+                                  bookmarkId: bm.bookmarkId,
                                   imageUrl: bm.imageUrl,
-                                  groupId: bm.groupId,
-                                  groupName: bm.groupName,
-                                  userName: bm.userName,
-                                  userProfilePic: bm.userProfilePic,
                                 );
-                          }
-                        : null,
-                  ),
-                ),
-              ),
-              onLongPress: () => _showBookmarkOptions(
-                bm: bm,
-                bookmarks: bookmarks,
-                index: index,
-                isMe: isMe,
-              ),
-              onSecondaryTap: () => _showBookmarkOptions(
-                bm: bm,
-                bookmarks: bookmarks,
-                index: index,
-                isMe: isMe,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CachedNetworkImage(
-                    imageUrl: bm.imageUrl,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 400,
-                    errorWidget: (_, _, _) => Container(
-                      color: Colors.grey[900],
-                      child: const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white38,
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                  const Positioned(
-                    top: 4,
-                    right: 4,
-                    child: Icon(
-                      Icons.bookmark,
-                      color: Colors.amber,
-                      size: 16,
-                      shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                    onLongPress: () => _showBookmarkOptions(
+                      bm: bm,
+                      bookmarks: bookmarks,
+                      index: index,
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
-            );
-          },
+                    onSecondaryTap: () => _showBookmarkOptions(
+                      bm: bm,
+                      bookmarks: bookmarks,
+                      index: index,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CachedNetworkImage(
+                          imageUrl: bm.imageUrl,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 400,
+                          errorWidget: (_, _, _) => Container(
+                            color: Colors.grey[900],
+                            child: const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white38,
+                            ),
+                          ),
+                        ),
+                        const Positioned(
+                          top: 4,
+                          right: 4,
+                          child: Icon(
+                            Icons.bookmark,
+                            color: Colors.amber,
+                            size: 16,
+                            shadows: [
+                              Shadow(color: Colors.black54, blurRadius: 4),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
           ),
         );
       },
@@ -1342,7 +1018,7 @@ class BookmarkFullscreenViewer extends ConsumerStatefulWidget {
     required this.bookmarks,
     required this.initialIndex,
     required this.currentUserId,
-    required this.isOwner,
+    this.isOwner = true,
     this.sourceCollectionId,
     this.sourceCollectionName,
     required this.onRemove,
@@ -1817,6 +1493,8 @@ class BookmarkFullscreenViewerState
                                           ? bm.groupName
                                           : 'Saved Bookmark',
                                       subtitle: 'Worship Chat Bookmarks',
+                                      groupId: bm.groupId,
+                                      groupName: bm.groupName,
                                     ),
                                   ),
 
@@ -1867,8 +1545,8 @@ class BookmarkFullscreenViewerState
                                       },
                                     ),
 
-                                  // ── Remove bookmark (own only) ─────────
-                                  if (widget.isOwner)
+                                  // ── Remove bookmark ────────────────────
+                                  if (widget.isOwner && widget.onRemove != null)
                                     IconButton(
                                       icon: const Icon(
                                         Icons.bookmark_remove,
@@ -1926,15 +1604,17 @@ class BookmarkFullscreenViewerState
                                           true
                                       ? data!['profilePic'] as String
                                       : bm.userProfilePic;
-                                  final name =
+                                  final rawName =
                                       (data?['name'] as String?)?.isNotEmpty ==
                                           true
-                                      ? (bm.userId == widget.currentUserId
-                                            ? 'You'
-                                            : data!['name'] as String)
-                                      : (bm.userId == widget.currentUserId
-                                            ? 'You'
-                                            : bm.userName);
+                                      ? data!['name'] as String
+                                      : bm.userName;
+                                  final name =
+                                      bm.userId == widget.currentUserId
+                                          ? 'Added by You'
+                                          : (rawName.trim().isNotEmpty
+                                                ? 'Added by $rawName'
+                                                : 'Saved Bookmark');
 
                                   return Row(
                                     children: [

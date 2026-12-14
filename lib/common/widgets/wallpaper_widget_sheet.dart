@@ -9,14 +9,16 @@ import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 
-/// Shared bottom sheet for applying any photo as Phone Wallpaper or pinning
-/// it to the Android Home Screen Photo Widget.
+/// Shared bottom sheet for applying any photo as Wallpaper or pinning it to the
+/// Android Home Screen Widget / Desktop Floating Photo Frame.
 class WallpaperAndWidgetSheet extends StatefulWidget {
   final String photoId;
   final String? imageUrl;
   final String? localPath;
   final String title;
   final String subtitle;
+  final String groupId;
+  final String groupName;
 
   const WallpaperAndWidgetSheet({
     super.key,
@@ -25,6 +27,8 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
     this.localPath,
     this.title = '',
     this.subtitle = '',
+    this.groupId = '',
+    this.groupName = '',
   });
 
   static Future<void> show(
@@ -34,6 +38,8 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
     String? localPath,
     String title = '',
     String subtitle = '',
+    String groupId = '',
+    String groupName = '',
   }) {
     return showAiModalBottomSheet<void>(
       context: context,
@@ -47,6 +53,8 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
         localPath: localPath,
         title: title,
         subtitle: subtitle,
+        groupId: groupId,
+        groupName: groupName,
       ),
     );
   }
@@ -144,6 +152,8 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
         localPath: widget.localPath,
         title: widget.title,
         subtitle: widget.subtitle,
+        groupId: widget.groupId,
+        groupName: widget.groupName,
       ),
     );
 
@@ -167,6 +177,23 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
     });
 
     Navigator.pop(context);
+    if (HomeWidgetService.instance.isDesktopPlatform) {
+      if (!nativeStatus.desktopVisible) {
+        await HomeWidgetService.instance.requestPinWidget();
+      }
+      if (mounted) {
+        final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
+        AppSnackBar.success(
+          context,
+          isMac
+              ? 'Photo pinned to your Floating Desktop Widget & macOS Menu Bar!'
+              : 'Photo pinned to your Floating Desktop Widget & Windows Tray!',
+          title: 'Desktop Widget Updated',
+        );
+      }
+      return;
+    }
+
     if (nativeStatus.installedCount == 0 && nativeStatus.canPin) {
       final pinned = await HomeWidgetService.instance.requestPinWidget();
       if (mounted) {
@@ -230,7 +257,7 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                     children: [
                       Text(
                         isDesktop
-                            ? 'Desktop Wallpaper'
+                            ? 'Wallpaper & Desktop Widget'
                             : 'Wallpaper & Home Widget',
                         style: const TextStyle(
                           color: Colors.white,
@@ -332,6 +359,37 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                   subtitle: 'Keeps native pixel dimensions centered',
                   onTap: () =>
                       _applyDesktopWallpaper(DesktopWallpaperStyle.center),
+                ),
+              ]),
+              const SizedBox(height: 16),
+              _buildGroupLabel('DESKTOP PHOTO WIDGET'),
+              const SizedBox(height: 8),
+              _buildCard([
+                _buildActionRow(
+                  icon: Icons.widgets_rounded,
+                  color: const Color(0xFFFF2D78),
+                  title: 'Pin Photo to Desktop Widget',
+                  subtitle: isMacOS
+                      ? 'Shows on your floating frame, menu bar & synced devices'
+                      : 'Shows on your floating frame, system tray & synced devices',
+                  onTap: _pinToHomeWidget,
+                ),
+                _divider(),
+                _buildActionRow(
+                  icon: Icons.tune_rounded,
+                  color: const Color(0xFF00E676),
+                  title: 'Desktop Widget Settings & Sync',
+                  subtitle:
+                      'Manage floating frame, rotation interval & cloud sync',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HomeWidgetSettingsScreen(),
+                      ),
+                    );
+                  },
                 ),
               ]),
               if (hasLocalFile) ...[

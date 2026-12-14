@@ -631,13 +631,14 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       widget.groupId,
       chatName: widget.name,
     );
-    displayOrHideImage();
     String? currentUserUid = FirebaseAuth.instance.currentUser?.uid;
     receiverIds = widget.membersUid
         .where((uid) => uid != currentUserUid)
         .toList();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_isActiveInTree) return;
+      if (!mounted) return;
+      unawaited(displayOrHideImage());
+      if (!_isActiveInTree) return;
       FirebaseNotificationService.cancelNotificationsForChat(
         widget.groupId,
         chatName: widget.name,
@@ -734,15 +735,12 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   }
 
   Future<void> displayOrHideImage() async {
-    Box displayImageBox;
-    if (!Hive.isBoxOpen('displayImage')) {
-      displayImageBox = await Hive.openBox('displayImage');
-    } else {
-      displayImageBox = Hive.box('displayImage');
-    }
-    final displayImage = displayImageBox.get('displayImage') ?? true;
+    final displayImage = await readDisplayImagePreference();
     if (!mounted) return;
-    ref.read(displayImageProvider.notifier).set(displayImage);
+    runSafelyAfterBuild(
+      () => mounted,
+      () => ref.read(displayImageProvider.notifier).set(displayImage),
+    );
   }
 
   Future<File?> _cropImage(File imageFile) async {
