@@ -403,4 +403,45 @@ class BookmarkRepository {
       );
     }
   }
+
+  /// Atomically adds [bookmarkId] to [targetCollectionId] and removes it from
+  /// every collection in [removeFromCollectionIds] (excluding the target).
+  Future<bool> moveBookmarkToCollection({
+    required String bookmarkId,
+    required String targetCollectionId,
+    List<String> removeFromCollectionIds = const [],
+  }) async {
+    final cleanBookmarkId = bookmarkId.trim();
+    final cleanTargetId = targetCollectionId.trim();
+    if (cleanBookmarkId.isEmpty || cleanTargetId.isEmpty) return false;
+
+    final sourceIds = removeFromCollectionIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty && id != cleanTargetId)
+        .toSet();
+
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final batch = firestore.batch();
+      for (final sourceId in sourceIds) {
+        final sourceRef =
+            firestore.collection('bookmark_collections').doc(sourceId);
+        batch.update(sourceRef, {
+          'bookmarkIds': FieldValue.arrayRemove([cleanBookmarkId]),
+          'updatedAt': nowMs,
+        });
+      }
+      final targetRef =
+          firestore.collection('bookmark_collections').doc(cleanTargetId);
+      batch.update(targetRef, {
+        'bookmarkIds': FieldValue.arrayUnion([cleanBookmarkId]),
+        'updatedAt': nowMs,
+      });
+      await batch.commit();
+      return true;
+    } catch (e) {
+      log('❌ moveBookmarkToCollection error: $e');
+      return false;
+    }
+  }
 }

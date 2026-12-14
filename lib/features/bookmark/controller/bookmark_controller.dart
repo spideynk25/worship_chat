@@ -210,4 +210,21 @@ class BookmarkController {
       return false;
     }
   }
+
+  Future<bool> moveBookmarkToCollection({
+    required String bookmarkId,
+    required String targetCollectionId,
+    List<String> removeFromCollectionIds = const [],
+  }) async {
+    try {
+      return await repository.moveBookmarkToCollection(
+        bookmarkId: bookmarkId,
+        targetCollectionId: targetCollectionId,
+        removeFromCollectionIds: removeFromCollectionIds,
+      );
+    } catch (e) {
+      log('❌ BookmarkController.moveBookmarkToCollection: $e');
+      return false;
+    }
+  }
 }

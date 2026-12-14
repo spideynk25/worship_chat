@@ -7,17 +7,23 @@ import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
 
-/// Modal bottom sheet to save/organize a bookmark into collections (Instagram style).
+/// Modal bottom sheet to save/organize or move a bookmark across collections.
 class SaveToCollectionSheet extends ConsumerStatefulWidget {
   final String bookmarkId;
   final String imageUrl;
   final String userId;
+  final bool isMoveMode;
+  final String? sourceCollectionId;
+  final String? sourceCollectionName;
 
   const SaveToCollectionSheet({
     super.key,
     required this.bookmarkId,
     required this.imageUrl,
     required this.userId,
+    this.isMoveMode = false,
+    this.sourceCollectionId,
+    this.sourceCollectionName,
   });
 
   static Future<void> show({
@@ -37,6 +43,29 @@ class SaveToCollectionSheet extends ConsumerStatefulWidget {
     );
   }
 
+  /// Opens the sheet in move mode and returns the destination collection if moved.
+  static Future<BookmarkCollectionModel?> showMove({
+    required BuildContext context,
+    required String bookmarkId,
+    required String imageUrl,
+    required String userId,
+    String? sourceCollectionId,
+    String? sourceCollectionName,
+  }) {
+    return showAdaptiveModalDialogOrSheet<BookmarkCollectionModel?>(
+      context: context,
+      maxDialogWidth: 520,
+      builder: (_) => SaveToCollectionSheet(
+        bookmarkId: bookmarkId,
+        imageUrl: imageUrl,
+        userId: userId,
+        isMoveMode: true,
+        sourceCollectionId: sourceCollectionId,
+        sourceCollectionName: sourceCollectionName,
+      ),
+    );
+  }
+
   @override
   ConsumerState<SaveToCollectionSheet> createState() =>
       _SaveToCollectionSheetState();
@@ -45,6 +74,8 @@ class SaveToCollectionSheet extends ConsumerStatefulWidget {
 class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
   final TextEditingController _newCollectionCtrl = TextEditingController();
   bool _isCreating = false;
+  bool _isMoving = false;
+  List<BookmarkCollectionModel> _latestCollections = const [];
 
   @override
   void dispose() {
@@ -52,23 +83,108 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
     super.dispose();
   }
 
+  List<String> _sourceIdsForMove(
+    List<BookmarkCollectionModel> allCollections, {
+    required String excludeTargetId,
+  }) {
+    final explicitSource = widget.sourceCollectionId?.trim();
+    if (explicitSource != null && explicitSource.isNotEmpty) {
+      return explicitSource == excludeTargetId ? const [] : [explicitSource];
+    }
+    return allCollections
+        .where(
+          (c) => c.containsBookmark(widget.bookmarkId) && c.id != excludeTargetId,
+        )
+        .map((c) => c.id)
+        .toList();
+  }
+
+  Future<void> _moveToExistingCollection(
+    BookmarkCollectionModel target,
+    List<BookmarkCollectionModel> allCollections,
+  ) async {
+    if (_isMoving || _isCreating) return;
+    final currentMemberIds = allCollections
+        .where((c) => c.containsBookmark(widget.bookmarkId))
+        .map((c) => c.id)
+        .toList();
+
+    if (widget.sourceCollectionId == null &&
+        target.containsBookmark(widget.bookmarkId) &&
+        currentMemberIds.length == 1) {
+      AppSnackBar.show(
+        context,
+        message: 'Already in "${target.name}"',
+        type: SnackBarType.info,
+      );
+      return;
+    }
+
+    setState(() => _isMoving = true);
+    final removeIds = _sourceIdsForMove(
+      allCollections,
+      excludeTargetId: target.id,
+    );
+    final ok = await ref
+        .read(bookmarkControllerProvider)
+        .moveBookmarkToCollection(
+          bookmarkId: widget.bookmarkId,
+          targetCollectionId: target.id,
+          removeFromCollectionIds: removeIds,
+        );
+    if (!mounted) return;
+    setState(() => _isMoving = false);
+
+    if (ok) {
+      AppSnackBar.show(context, message: 'Moved to "${target.name}"');
+      Navigator.pop(context, target);
+    } else {
+      AppSnackBar.show(
+        context,
+        message: 'Could not move bookmark to "${target.name}"',
+        type: SnackBarType.error,
+      );
+    }
+  }
+
   Future<void> _createNewCollection() async {
     final name = _newCollectionCtrl.text.trim();
     if (name.isEmpty) return;
 
     setState(() => _isCreating = true);
-    final col = await ref.read(bookmarkControllerProvider).createCollection(
+    final ctrl = ref.read(bookmarkControllerProvider);
+    final col = await ctrl.createCollection(
           name: name,
           initialBookmarkIds: [widget.bookmarkId],
           coverImageUrl: widget.imageUrl,
         );
+
+    if (col != null && widget.isMoveMode) {
+      final removeIds = _sourceIdsForMove(
+        _latestCollections,
+        excludeTargetId: col.id,
+      );
+      if (removeIds.isNotEmpty) {
+        await ctrl.moveBookmarkToCollection(
+          bookmarkId: widget.bookmarkId,
+          targetCollectionId: col.id,
+          removeFromCollectionIds: removeIds,
+        );
+      }
+    }
+
     if (mounted) {
       setState(() {
         _isCreating = false;
         _newCollectionCtrl.clear();
       });
       if (col != null) {
-        AppSnackBar.show(context, message: 'Created collection "${col.name}"');
+        if (widget.isMoveMode) {
+          AppSnackBar.show(context, message: 'Moved to "${col.name}"');
+          Navigator.pop(context, col);
+        } else {
+          AppSnackBar.show(context, message: 'Created collection "${col.name}"');
+        }
       }
     }
   }
@@ -128,13 +244,26 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final hasSourceName = widget.sourceCollectionName?.trim().isNotEmpty == true;
+    final headerTitle =
+        widget.isMoveMode ? 'Move to Collection' : 'Save to Collection';
+    final headerSubtitle = widget.isMoveMode
+        ? (hasSourceName
+            ? 'Move from "${widget.sourceCollectionName!.trim()}" to another folder'
+            : 'Choose a destination collection')
+        : 'Tap to add or remove from folders';
+
     return AiCompanionBottomSheet(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.78,
       ),
       accentColor: tabColor,
-      badgeIcon: Icons.bookmark_add_rounded,
-      cueHint: 'saving to your collections',
+      badgeIcon: widget.isMoveMode
+          ? Icons.drive_file_move_rounded
+          : Icons.bookmark_add_rounded,
+      cueHint: widget.isMoveMode
+          ? 'moving bookmark to another collection'
+          : 'saving to your collections',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -166,25 +295,27 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Save to Collection',
-                          style: TextStyle(
+                          headerTitle,
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Tap to add or remove from folders',
-                          style: TextStyle(
+                          headerSubtitle,
+                          style: const TextStyle(
                             color: Colors.white54,
                             fontSize: 12,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -222,9 +353,11 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                   fontSize: 14,
                 ),
               ),
-              subtitle: const Text(
-                'Create a new folder for this photo',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
+              subtitle: Text(
+                widget.isMoveMode
+                    ? 'Create a new folder and move this photo there'
+                    : 'Create a new folder for this photo',
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
               ),
               trailing: _isCreating
                   ? const SizedBox(
@@ -236,7 +369,7 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                       ),
                     )
                   : null,
-              onTap: _isCreating ? null : _showCreateDialog,
+              onTap: (_isCreating || _isMoving) ? null : _showCreateDialog,
             ),
 
             const Divider(color: Colors.white10, height: 1),
@@ -258,8 +391,18 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                   }
 
                   final collections = snapshot.data ?? [];
+                  _latestCollections = collections;
+                  final visibleCollections =
+                      (widget.isMoveMode && widget.sourceCollectionId != null)
+                          ? collections
+                              .where((c) => c.id != widget.sourceCollectionId)
+                              .toList()
+                          : collections;
 
-                  if (collections.isEmpty) {
+                  if (visibleCollections.isEmpty) {
+                    final noOtherCollections = widget.isMoveMode &&
+                        widget.sourceCollectionId != null &&
+                        collections.isNotEmpty;
                     return Padding(
                       padding: const EdgeInsets.all(32),
                       child: Column(
@@ -271,14 +414,24 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                             color: Colors.white.withValues(alpha: 0.3),
                           ),
                           const SizedBox(height: 12),
-                          const Text(
-                            'No collections yet',
-                            style: TextStyle(color: Colors.white70, fontSize: 14),
+                          Text(
+                            noOtherCollections
+                                ? 'No other collections yet'
+                                : 'No collections yet',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 14,
+                            ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            'Tap "New Collection" above to create your first folder.',
-                            style: TextStyle(color: Colors.white38, fontSize: 12),
+                          Text(
+                            noOtherCollections
+                                ? 'Tap "New Collection" above to create another folder.'
+                                : 'Tap "New Collection" above to create your first folder.',
+                            style: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: 12,
+                            ),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -288,9 +441,9 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
 
                   return ListView.builder(
                     shrinkWrap: true,
-                    itemCount: collections.length,
+                    itemCount: visibleCollections.length,
                     itemBuilder: (context, index) {
-                      final col = collections[index];
+                      final col = visibleCollections[index];
                       final isSelected =
                           col.containsBookmark(widget.bookmarkId);
 
@@ -326,13 +479,41 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                                   size: 20,
                                 ),
                         ),
-                        title: Text(
-                          col.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                col.name,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (widget.isMoveMode && isSelected) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tabColor.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'Current',
+                                  style: TextStyle(
+                                    color: tabColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         subtitle: Text(
                           '${col.count} item${col.count == 1 ? '' : 's'}',
@@ -341,28 +522,40 @@ class _SaveToCollectionSheetState extends ConsumerState<SaveToCollectionSheet> {
                             fontSize: 12,
                           ),
                         ),
-                        trailing: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isSelected ? tabColor : Colors.transparent,
-                            border: Border.all(
-                              color: isSelected
-                                  ? tabColor
-                                  : Colors.white.withValues(alpha: 0.3),
-                              width: 2,
-                            ),
-                          ),
-                          child: isSelected
-                              ? const Icon(
-                                  Icons.check,
-                                  color: Colors.white,
-                                  size: 16,
-                                )
-                              : null,
-                        ),
+                        trailing: widget.isMoveMode
+                            ? Icon(
+                                Icons.drive_file_move_outlined,
+                                color: isSelected ? Colors.white38 : tabColor,
+                                size: 22,
+                              )
+                            : Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isSelected
+                                      ? tabColor
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? tabColor
+                                        : Colors.white.withValues(alpha: 0.3),
+                                    width: 2,
+                                  ),
+                                ),
+                                child: isSelected
+                                    ? const Icon(
+                                        Icons.check,
+                                        color: Colors.white,
+                                        size: 16,
+                                      )
+                                    : null,
+                              ),
                         onTap: () async {
+                          if (widget.isMoveMode) {
+                            await _moveToExistingCollection(col, collections);
+                            return;
+                          }
                           await ref
                               .read(bookmarkControllerProvider)
                               .toggleBookmarkInCollection(

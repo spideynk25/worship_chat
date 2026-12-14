@@ -12,6 +12,7 @@ import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/bookmark/screens/bookmark_screen.dart';
+import 'package:worship_chat/features/bookmark/utils/bookmark_actions_helper.dart';
 import 'package:worship_chat/features/bookmark/widgets/add_bookmarks_to_collection_sheet.dart';
 import 'package:worship_chat/features/bookmark/widgets/save_to_collection_sheet.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
@@ -282,6 +283,22 @@ class _CollectionDetailScreenState
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+            if (bm.groupId.trim().isNotEmpty)
+              buildGoToGalleryOptionTile(
+                sheetContext: ctx,
+                hostContext: context,
+                ref: ref,
+                bookmark: bm,
+              ),
+            if (widget.isOwner)
+              buildMoveToCollectionOptionTile(
+                sheetContext: ctx,
+                hostContext: context,
+                bookmark: bm,
+                userId: widget.userId,
+                sourceCollectionId: _collection.id,
+                sourceCollectionName: _collection.name,
+              ),
             if (widget.isOwner)
               ListTile(
                 leading: const Icon(
@@ -870,6 +887,7 @@ class _CollectionDetailScreenState
                                   currentUserId: widget.currentUserId,
                                   isOwner: widget.isOwner,
                                   sourceCollectionId: _collection.id,
+                                  sourceCollectionName: _collection.name,
                                   onRemove: widget.isOwner
                                       ? (bm) async {
                                           await ref
@@ -884,6 +902,11 @@ class _CollectionDetailScreenState
                               ),
                             ),
                             onLongPress: () => _showBookmarkOptions(
+                              bm: bm,
+                              bookmarks: displayList,
+                              index: index,
+                            ),
+                            onSecondaryTap: () => _showBookmarkOptions(
                               bm: bm,
                               bookmarks: displayList,
                               index: index,

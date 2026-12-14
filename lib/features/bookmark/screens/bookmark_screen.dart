@@ -23,6 +23,7 @@ import 'package:worship_chat/features/bookmark/controller/bookmark_controller.da
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
 import 'package:worship_chat/features/group/screens/slide_show_screen.dart';
 import 'package:worship_chat/features/bookmark/screens/collection_detail_screen.dart';
+import 'package:worship_chat/features/bookmark/utils/bookmark_actions_helper.dart';
 import 'package:worship_chat/features/bookmark/widgets/bookmark_collection_card.dart';
 import 'package:worship_chat/features/bookmark/widgets/save_to_collection_sheet.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
@@ -667,6 +668,20 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                 _savePhoto(bm);
               },
             ),
+            if (bm.groupId.trim().isNotEmpty)
+              buildGoToGalleryOptionTile(
+                sheetContext: ctx,
+                hostContext: context,
+                ref: ref,
+                bookmark: bm,
+              ),
+            if (isMe)
+              buildMoveToCollectionOptionTile(
+                sheetContext: ctx,
+                hostContext: context,
+                bookmark: bm,
+                userId: widget.userId,
+              ),
             if (isMe)
               ListTile(
                 leading: const Icon(
@@ -1265,6 +1280,12 @@ class _UserBookmarksScreenState extends ConsumerState<_UserBookmarksScreen>
                 index: index,
                 isMe: isMe,
               ),
+              onSecondaryTap: () => _showBookmarkOptions(
+                bm: bm,
+                bookmarks: bookmarks,
+                index: index,
+                isMe: isMe,
+              ),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1313,6 +1334,7 @@ class BookmarkFullscreenViewer extends ConsumerStatefulWidget {
   final String currentUserId;
   final bool isOwner;
   final String? sourceCollectionId;
+  final String? sourceCollectionName;
   final Future<void> Function(BookmarkModel bm)? onRemove;
 
   const BookmarkFullscreenViewer({
@@ -1322,6 +1344,7 @@ class BookmarkFullscreenViewer extends ConsumerStatefulWidget {
     required this.currentUserId,
     required this.isOwner,
     this.sourceCollectionId,
+    this.sourceCollectionName,
     required this.onRemove,
   });
 
@@ -1459,6 +1482,34 @@ class BookmarkFullscreenViewerState
     }
   }
 
+  Future<void> _moveCurrentToCollection() async {
+    if (!widget.isOwner || _bookmarks.isEmpty) return;
+    final bm = _bookmarks[_index];
+    final moved = await SaveToCollectionSheet.showMove(
+      context: context,
+      bookmarkId: bm.bookmarkId,
+      imageUrl: bm.imageUrl,
+      userId: widget.currentUserId,
+      sourceCollectionId: widget.sourceCollectionId,
+      sourceCollectionName: widget.sourceCollectionName,
+    );
+    if (!mounted || moved == null) return;
+    if (widget.sourceCollectionId != null &&
+        moved.id != widget.sourceCollectionId) {
+      setState(() {
+        _bookmarks.removeAt(_index);
+        if (_bookmarks.isNotEmpty && _index >= _bookmarks.length) {
+          _index = _bookmarks.length - 1;
+        }
+      });
+      if (_bookmarks.isEmpty) {
+        Navigator.pop(context);
+      } else if (_pageCtrl.hasClients) {
+        _pageCtrl.jumpToPage(_index);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_bookmarks.isEmpty) {
@@ -1466,6 +1517,19 @@ class BookmarkFullscreenViewerState
     }
 
     final bm = _bookmarks[_index];
+    final hasOriginGallery = bm.groupId.trim().isNotEmpty;
+    final matchedGroup =
+        hasOriginGallery ? findBookmarkOriginGroup(bm, ref) : null;
+    final liveGroupName = matchedGroup?.nameWithPosition.trim() ?? '';
+    final displayGroupName =
+        liveGroupName.isNotEmpty ? liveGroupName : bm.groupName;
+    final galleryAccent = hasOriginGallery
+        ? resolveBookmarkGalleryAccentColor(
+            bookmark: bm,
+            ref: ref,
+            matchedGroup: matchedGroup,
+          )
+        : tabColor;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -1543,31 +1607,78 @@ class BookmarkFullscreenViewerState
                                     onPressed: () => Navigator.pop(context),
                                   ),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Text(
-                                          'Bookmark',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: hasOriginGallery
+                                          ? () => openBookmarkOriginGallery(
+                                                context: context,
+                                                ref: ref,
+                                                bookmark: bm,
+                                              )
+                                          : null,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Text(
+                                            'Bookmark',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
-                                        ),
-                                        Text(
-                                          bm.groupName,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 11,
+                                          Text(
+                                            displayGroupName,
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 11,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
+                                  if (hasOriginGallery)
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          openBookmarkOriginGallery(
+                                        context: context,
+                                        ref: ref,
+                                        bookmark: bm,
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: galleryAccent,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        backgroundColor: galleryAccent
+                                            .withValues(alpha: 0.14),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          side: BorderSide(
+                                            color: galleryAccent
+                                                .withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.photo_library_rounded,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'Gallery',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -1727,6 +1838,17 @@ class BookmarkFullscreenViewerState
                                     ),
                                   ),
 
+                                  // ── Move to Other Collection (own only) ──
+                                  if (widget.isOwner)
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.drive_file_move_rounded,
+                                        color: Colors.white,
+                                      ),
+                                      tooltip: 'Move to other collection',
+                                      onPressed: _moveCurrentToCollection,
+                                    ),
+
                                   // ── Save to Collection (own only) ──────
                                   if (widget.isOwner)
                                     IconButton(
@@ -1844,7 +1966,7 @@ class BookmarkFullscreenViewerState
                                         ),
                                       ),
                                       Text(
-                                        '${_index + 1} / ${widget.bookmarks.length}',
+                                        '${_index + 1} / ${_bookmarks.length}',
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,
