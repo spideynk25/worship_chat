@@ -238,5 +238,131 @@ void main() {
       );
       expect(notificationCalls.where((c) => c.method == 'show'), hasLength(1));
     });
+
+    test('Android background notification with system payload suppresses second chime, whereas data-only and foreground alert normally', () async {
+      configurePlatform(TargetPlatform.android);
+
+      final bgWithSystemNotif = RemoteMessage(
+        messageId: 'android-sys-1',
+        notification: const RemoteNotification(
+          title: 'Alice',
+          body: 'System alert already fired',
+        ),
+        data: const {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'receiverId': 'user_me_123',
+          'name': 'Alice',
+          'messageId': 'msg-android-sys-1',
+          'messageType': 'text',
+          'text': 'System alert already fired',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        bgWithSystemNotif,
+      );
+
+      final bgDataOnly = RemoteMessage(
+        messageId: 'android-data-2',
+        data: const {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'receiverId': 'user_me_123',
+          'name': 'Alice',
+          'messageId': 'msg-android-data-2',
+          'messageType': 'text',
+          'text': 'Pure data push',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        bgDataOnly,
+      );
+
+      final fgWithSystemNotif = RemoteMessage(
+        messageId: 'android-fg-3',
+        notification: const RemoteNotification(
+          title: 'Alice',
+          body: 'Foreground message',
+        ),
+        data: const {
+          'type': 'chat',
+          'senderUid': 'alice_uid',
+          'receiverId': 'user_me_123',
+          'name': 'Alice',
+          'messageId': 'msg-android-fg-3',
+          'messageType': 'text',
+          'text': 'Foreground message',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        fgWithSystemNotif,
+        isForeground: true,
+      );
+
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
+      expect(showCalls, hasLength(3));
+
+      final bgSysSpecifics = Map<String, dynamic>.from(
+        (showCalls[0].arguments as Map)['platformSpecifics'] as Map,
+      );
+      expect(bgSysSpecifics['silent'], isTrue);
+      expect(bgSysSpecifics['onlyAlertOnce'], isTrue);
+      expect(bgSysSpecifics['playSound'], isFalse);
+      expect(bgSysSpecifics['enableVibration'], isFalse);
+
+      final bgDataSpecifics = Map<String, dynamic>.from(
+        (showCalls[1].arguments as Map)['platformSpecifics'] as Map,
+      );
+      expect(bgDataSpecifics['silent'], isFalse);
+      expect(bgDataSpecifics['onlyAlertOnce'], isFalse);
+      expect(bgDataSpecifics['playSound'], isTrue);
+      expect(bgDataSpecifics['enableVibration'], isTrue);
+
+      final fgSpecifics = Map<String, dynamic>.from(
+        (showCalls[2].arguments as Map)['platformSpecifics'] as Map,
+      );
+      expect(fgSpecifics['silent'], isFalse);
+      expect(fgSpecifics['onlyAlertOnce'], isFalse);
+      expect(fgSpecifics['playSound'], isTrue);
+      expect(fgSpecifics['enableVibration'], isTrue);
+    });
+
+    test('showAppUpdateNotification sets onlyAlertOnce and respects silent parameter', () async {
+      configurePlatform(TargetPlatform.android);
+
+      await FirebaseNotificationService.showAppUpdateNotification(
+        versionName: '1.0.20',
+        versionCode: 21,
+      );
+      await FirebaseNotificationService.showAppUpdateNotification(
+        versionName: '1.0.20',
+        versionCode: 21,
+        silent: true,
+      );
+
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
+      expect(showCalls, hasLength(2));
+
+      final loudSpecifics = Map<String, dynamic>.from(
+        (showCalls[0].arguments as Map)['platformSpecifics'] as Map,
+      );
+      expect(loudSpecifics['onlyAlertOnce'], isTrue);
+      expect(loudSpecifics['silent'], isFalse);
+      expect(loudSpecifics['playSound'], isTrue);
+
+      final silentSpecifics = Map<String, dynamic>.from(
+        (showCalls[1].arguments as Map)['platformSpecifics'] as Map,
+      );
+      expect(silentSpecifics['onlyAlertOnce'], isTrue);
+      expect(silentSpecifics['silent'], isTrue);
+      expect(silentSpecifics['playSound'], isFalse);
+    });
   });
 }

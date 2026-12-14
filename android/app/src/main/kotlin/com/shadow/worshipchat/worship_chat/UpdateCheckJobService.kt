@@ -174,17 +174,27 @@ class UpdateCheckJobService : JobService() {
             .joinToString(" • ")
 
         val displayVersion = if (remoteName.isNotEmpty()) remoteName else "b$remoteCode"
-        postUpdateNotification(
-            versionName = displayVersion,
-            versionCode = remoteCode,
-            summary = cleanedNotes,
-            forceUpdate = forceUpdate,
-        )
-
         prefs.edit()
             .putLong(KEY_NOTIFIED_CODE, remoteCode.toLong())
             .putString(KEY_NOTIFIED_NAME, displayVersion)
-            .apply()
+            .commit()
+
+        try {
+            postUpdateNotification(
+                versionName = displayVersion,
+                versionCode = remoteCode,
+                summary = cleanedNotes,
+                forceUpdate = forceUpdate,
+            )
+        } catch (t: Throwable) {
+            prefs.edit()
+                .apply {
+                    if (lastNotifiedCode > 0) putLong(KEY_NOTIFIED_CODE, lastNotifiedCode.toLong()) else remove(KEY_NOTIFIED_CODE)
+                    if (lastNotifiedName.isNotEmpty()) putString(KEY_NOTIFIED_NAME, lastNotifiedName) else remove(KEY_NOTIFIED_NAME)
+                }
+                .commit()
+            throw t
+        }
     }
 
     private fun fetchLatestReleaseJson(): JSONObject? {
@@ -259,6 +269,7 @@ class UpdateCheckJobService : JobService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setColor(0xFFD4AF37.toInt())
             .setContentIntent(pendingIntent)
             .build()

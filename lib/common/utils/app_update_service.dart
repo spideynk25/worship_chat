@@ -486,15 +486,29 @@ class AppUpdateService {
             forceUpdate: forceUpdate,
           );
 
-      await sender(
-        versionName: info.latestVersionName,
-        versionCode: info.latestVersionCode,
-        releaseNotes: info.releaseNotes,
-        forceUpdate: info.isForcedFor(outcome.installed.versionCode),
-      );
-
+      // Claim version keys before posting so concurrent update checks cannot double-alert.
       await prefs.setInt(notifiedVersionCodePrefKey, info.latestVersionCode);
       await prefs.setString(notifiedVersionNamePrefKey, info.latestVersionName);
+      try {
+        await sender(
+          versionName: info.latestVersionName,
+          versionCode: info.latestVersionCode,
+          releaseNotes: info.releaseNotes,
+          forceUpdate: info.isForcedFor(outcome.installed.versionCode),
+        );
+      } catch (_) {
+        if (lastCode > 0) {
+          await prefs.setInt(notifiedVersionCodePrefKey, lastCode);
+        } else {
+          await prefs.remove(notifiedVersionCodePrefKey);
+        }
+        if (lastName.isNotEmpty) {
+          await prefs.setString(notifiedVersionNamePrefKey, lastName);
+        } else {
+          await prefs.remove(notifiedVersionNamePrefKey);
+        }
+        rethrow;
+      }
       return true;
     } catch (e) {
       log('AppUpdateService: could not push update notification ($e)');

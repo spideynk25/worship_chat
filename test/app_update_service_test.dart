@@ -658,5 +658,71 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt('notified_update_version_code'), 6);
     });
+
+    test('notifyIfNewUpdateAvailable claims version keys before posting and restores them on failure', () async {
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+      addTearDown(AppCapabilities.resetForTests);
+
+      SharedPreferences.setMockInitialValues({
+        AppUpdateService.notifiedVersionCodePrefKey: 19,
+        AppUpdateService.notifiedVersionNamePrefKey: '1.0.18',
+      });
+
+      int? claimedCodeDuringSend;
+      var shouldThrow = true;
+
+      final service = AppUpdateService(
+        isAndroidOverride: true,
+        versionReader: () async => const InstalledAppVersion(
+          versionName: '1.0.19',
+          versionCode: 20,
+        ),
+        remoteFetcher: () async => const AppUpdateInfo(
+          latestVersionCode: 21,
+          latestVersionName: '1.0.20',
+          apkUrl: 'https://cdn.example.com/v1.0.20.apk',
+        ),
+        notificationSender: ({
+          required String versionName,
+          required int versionCode,
+          String? releaseNotes,
+          bool forceUpdate = false,
+        }) async {
+          final prefs = await SharedPreferences.getInstance();
+          claimedCodeDuringSend =
+              prefs.getInt(AppUpdateService.notifiedVersionCodePrefKey);
+          if (shouldThrow) {
+            throw StateError('Transient notification failure');
+          }
+        },
+      );
+      addTearDown(service.resetSessionState);
+
+      await service.checkForUpdate(respectSkippedVersion: false);
+      expect(claimedCodeDuringSend, 21);
+
+      final prefsAfterFailure = await SharedPreferences.getInstance();
+      expect(
+        prefsAfterFailure.getInt(AppUpdateService.notifiedVersionCodePrefKey),
+        19,
+      );
+      expect(
+        prefsAfterFailure.getString(
+          AppUpdateService.notifiedVersionNamePrefKey,
+        ),
+        '1.0.18',
+      );
+
+      shouldThrow = false;
+      service.resetSessionState();
+      await service.checkForUpdate(respectSkippedVersion: false);
+      expect(
+        prefsAfterFailure.getInt(AppUpdateService.notifiedVersionCodePrefKey),
+        21,
+      );
+    });
   });
 }

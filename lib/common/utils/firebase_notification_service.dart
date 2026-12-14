@@ -448,6 +448,7 @@ class FirebaseNotificationService {
     required int versionCode,
     String? releaseNotes,
     bool forceUpdate = false,
+    bool silent = false,
   }) async {
     if (!AppCapabilities.current.notificationsEnabled) return;
     await ensureStaticInitialized();
@@ -487,8 +488,10 @@ class FirebaseNotificationService {
       channelDescription: _appUpdatesChannel.description,
       importance: Importance.high,
       priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
+      playSound: !silent,
+      enableVibration: !silent,
+      silent: silent,
+      onlyAlertOnce: true,
       enableLights: true,
       ledColor: const Color(0xFF00E676),
       color: aiContext.accentColor ?? const Color(0xFFD4AF37),
@@ -607,6 +610,7 @@ class FirebaseNotificationService {
       priority: Priority.high,
       playSound: true,
       enableVibration: true,
+      onlyAlertOnce: true,
       enableLights: true,
       ledColor: const Color(0xFFFFD700),
       color: aiContext.accentColor ?? const Color(0xFFD4AF37),
@@ -1490,6 +1494,10 @@ class FirebaseNotificationService {
         }
 
         final msgType = meta.msgType;
+        final suppressDuplicateAlert = !isForeground &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            message.notification != null;
         if (msgType == 'app_update') {
           final rawCode = meta.rawUpdateCode;
           final effectiveName = meta.effectiveUpdateName;
@@ -1532,6 +1540,7 @@ class FirebaseNotificationService {
               versionCode: rawCode,
               releaseNotes: releaseNotes,
               forceUpdate: forceUpdate,
+              silent: suppressDuplicateAlert,
             );
           } catch (e) {
             await _removeProcessedRemoteKey(prefs, deliveryKey);
@@ -1841,37 +1850,45 @@ class FirebaseNotificationService {
 
       final actions = hasSenderOrGroup ? standardActions : const <AndroidNotificationAction>[];
 
-      final vibrationPattern = isWish
+      final vibrationPattern = isWish && !suppressDuplicateAlert
           ? Int64List.fromList([0, 160, 100, 240, 100, 380])
           : null;
 
-      final androidDetails = AndroidNotificationDetails(
-        channelId,
-        channelName,
-        channelDescription: channelDesc,
-        importance: Importance.max,
-        priority: Priority.high,
-        playSound: true,
-        enableVibration: true,
-        vibrationPattern: vibrationPattern,
-        enableLights: isWish,
-        ledColor: isWish ? const Color(0xFFFFD700) : null,
-        ledOnMs: isWish ? 500 : null,
-        ledOffMs: isWish ? 500 : null,
-        color: isWish
-            ? const Color(0xFFD4AF37)
-            : aiContext?.accentColor, // Metallic Royal Gold or AI accent
-        icon: '@mipmap/launcher_icon',
-        largeIcon: largeIconBitmap,
-        subText: aiGenericCopy?.summaryText,
-        tag: chatId,
-        styleInformation: resolvedStyle,
-        visibility: NotificationVisibility.public,
-        category: isWish
-            ? AndroidNotificationCategory.event
-            : AndroidNotificationCategory.message,
-        actions: actions,
-      );
+      AndroidNotificationDetails buildAndroidDetails(
+        StyleInformation styleInformation,
+      ) {
+        return AndroidNotificationDetails(
+          channelId,
+          channelName,
+          channelDescription: channelDesc,
+          importance: Importance.max,
+          priority: Priority.high,
+          playSound: !suppressDuplicateAlert,
+          enableVibration: !suppressDuplicateAlert,
+          silent: suppressDuplicateAlert,
+          onlyAlertOnce: suppressDuplicateAlert,
+          vibrationPattern: vibrationPattern,
+          enableLights: isWish,
+          ledColor: isWish ? const Color(0xFFFFD700) : null,
+          ledOnMs: isWish ? 500 : null,
+          ledOffMs: isWish ? 500 : null,
+          color: isWish
+              ? const Color(0xFFD4AF37)
+              : aiContext?.accentColor, // Metallic Royal Gold or AI accent
+          icon: '@mipmap/launcher_icon',
+          largeIcon: largeIconBitmap,
+          subText: aiGenericCopy?.summaryText,
+          tag: chatId,
+          styleInformation: styleInformation,
+          visibility: NotificationVisibility.public,
+          category: isWish
+              ? AndroidNotificationCategory.event
+              : AndroidNotificationCategory.message,
+          actions: actions,
+        );
+      }
+
+      final androidDetails = buildAndroidDetails(resolvedStyle);
 
       final List<DarwinNotificationAttachment> darwinAttachments = [
         if (!isWish && assets.mediaPreviewFile != null)
@@ -1924,32 +1941,12 @@ class FirebaseNotificationService {
         log('✅ Notification posted ($activeStyleName) for $chatId (id: $notifId)');
       } catch (styleErr) {
         log('⚠️ Notification style failed, falling back to BigTextStyle: $styleErr');
-        final fallbackAndroidDetails = AndroidNotificationDetails(
-          channelId,
-          channelName,
-          channelDescription: channelDesc,
-          importance: Importance.max,
-          priority: Priority.high,
-          playSound: true,
-          enableVibration: true,
-          vibrationPattern: vibrationPattern,
-          enableLights: isWish,
-          ledColor: isWish ? const Color(0xFFFFD700) : null,
-          color: isWish ? const Color(0xFFD4AF37) : aiContext?.accentColor,
-          icon: '@mipmap/launcher_icon',
-          largeIcon: largeIconBitmap,
-          subText: aiGenericCopy?.summaryText,
-          tag: chatId,
-          styleInformation: BigTextStyleInformation(
+        final fallbackAndroidDetails = buildAndroidDetails(
+          BigTextStyleInformation(
             resolvedBody,
             contentTitle: effectiveTitle,
             summaryText: aiGenericCopy?.summaryText,
           ),
-          visibility: NotificationVisibility.public,
-          category: isWish
-              ? AndroidNotificationCategory.event
-              : AndroidNotificationCategory.message,
-          actions: actions,
         );
         try {
           await _staticLocalNotifications.show(
