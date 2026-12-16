@@ -440,9 +440,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
                             ? user.name!
                             : widget.name;
                     final displayPic =
-                        (user?.profilePic != null && user!.profilePic!.isNotEmpty)
-                            ? user.profilePic
-                            : widget.profilePic;
+                        resolveLiveUserProfilePic(user, widget.profilePic);
 
                     // Show skeleton only if both display name and profile are empty while connecting
                     if (displayName.isEmpty &&
@@ -742,11 +740,17 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
                 stream: _typingStream,
                 builder: (context, snapshot) {
                   final isTyping = snapshot.data ?? false;
-                  return InChatTypingBubble(
-                    isTyping: isTyping,
-                    userName: widget.name,
-                    profilePic: widget.profilePic,
-                    accentColor: tabColor,
+                  return LiveUserProfileBuilder(
+                    userId: widget.uid,
+                    fallbackUrl: widget.profilePic,
+                    fallbackName: widget.name,
+                    builder: (context, livePic, liveName, _) =>
+                        InChatTypingBubble(
+                      isTyping: isTyping,
+                      userName: liveName,
+                      profilePic: livePic,
+                      accentColor: tabColor,
+                    ),
                   );
                 },
               ),

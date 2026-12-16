@@ -1774,10 +1774,17 @@ Widget _buildTargetTile({
           Stack(
             clipBehavior: Clip.none,
             children: [
-              UserAvatar(
-                url: target.avatarUrl,
-                radius: 22,
-              ),
+              if (target.type == ForwardTargetType.directChat)
+                LiveUserAvatar(
+                  userId: target.id,
+                  fallbackUrl: target.avatarUrl,
+                  radius: 22,
+                )
+              else
+                UserAvatar(
+                  url: target.avatarUrl,
+                  radius: 22,
+                ),
               if (isGallery)
                 Positioned(
                   bottom: -2,

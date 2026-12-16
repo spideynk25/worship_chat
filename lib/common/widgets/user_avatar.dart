@@ -1,7 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/auth/controller/auth_controller.dart';
+import 'package:worship_chat/models/user_model.dart';
 
 /// A consistent circular avatar used across every screen.
 ///
@@ -111,6 +114,125 @@ class UserAvatar extends StatelessWidget {
         color: tabColor.withValues(alpha: 0.6),
         size: size * 0.55,
       ),
+    );
+  }
+}
+
+/// Resolves the freshest profile picture URL from a live [UserModel], falling
+/// back to [fallbackUrl] only before live user data is available (or if
+/// [liveUser.profilePic] itself is null). When the user removes their photo
+/// (`profilePic == ''`), returns `null` rather than a stale fallback.
+String? resolveLiveUserProfilePic(UserModel? liveUser, String? fallbackUrl) {
+  if (liveUser != null) {
+    final livePic = liveUser.profilePic?.trim();
+    if (livePic != null) {
+      return livePic.isNotEmpty ? UserAvatar.sanitizeUrl(livePic) : null;
+    }
+  }
+  return UserAvatar.sanitizeUrl(fallbackUrl);
+}
+
+/// Resolves the freshest display name from [liveUser] with [fallbackName].
+String resolveLiveUserDisplayName(UserModel? liveUser, String fallbackName) {
+  final liveName = liveUser?.name?.trim();
+  if (liveName != null && liveName.isNotEmpty) return liveName;
+  return fallbackName;
+}
+
+bool _hasProviderScope(BuildContext context) {
+  try {
+    ProviderScope.containerOf(context, listen: false);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Subscribes to live Firestore/Hive updates for [userId] (via
+/// [userByIdStreamProvider]) and passes resolved profile pic, display name,
+/// and optional [UserModel] into [builder]. Safe outside [ProviderScope].
+class LiveUserProfileBuilder extends StatelessWidget {
+  final String userId;
+  final String? fallbackUrl;
+  final String fallbackName;
+  final Widget Function(
+    BuildContext context,
+    String? profilePicUrl,
+    String displayName,
+    UserModel? liveUser,
+  ) builder;
+
+  const LiveUserProfileBuilder({
+    super.key,
+    required this.userId,
+    this.fallbackUrl,
+    this.fallbackName = '',
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty || !_hasProviderScope(context)) {
+      return builder(
+        context,
+        UserAvatar.sanitizeUrl(fallbackUrl),
+        fallbackName,
+        null,
+      );
+    }
+    return Consumer(
+      builder: (context, ref, _) {
+        final liveUser = ref.watch(userByIdStreamProvider(cleanUid)).value;
+        return builder(
+          context,
+          resolveLiveUserProfilePic(liveUser, fallbackUrl),
+          resolveLiveUserDisplayName(liveUser, fallbackName),
+          liveUser,
+        );
+      },
+    );
+  }
+}
+
+/// Drop-in live-updating wrapper around [UserAvatar] that listens to
+/// [userByIdStreamProvider] so profile photo edits by any user reflect
+/// immediately across groups, chats, contacts, statuses, and sheets.
+class LiveUserAvatar extends StatelessWidget {
+  final String userId;
+  final String? fallbackUrl;
+  final double radius;
+  final Color? backgroundColor;
+  final bool? isOnline;
+  final bool showOnlineIndicator;
+  final Color? borderColor;
+
+  const LiveUserAvatar({
+    super.key,
+    required this.userId,
+    this.fallbackUrl,
+    this.radius = 20,
+    this.backgroundColor,
+    this.isOnline,
+    this.showOnlineIndicator = false,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LiveUserProfileBuilder(
+      userId: userId,
+      fallbackUrl: fallbackUrl,
+      builder: (context, profilePicUrl, _, liveUser) {
+        return UserAvatar(
+          url: profilePicUrl,
+          radius: radius,
+          backgroundColor: backgroundColor,
+          isOnline: isOnline ?? liveUser?.isOnline,
+          showOnlineIndicator: showOnlineIndicator,
+          borderColor: borderColor,
+        );
+      },
     );
   }
 }

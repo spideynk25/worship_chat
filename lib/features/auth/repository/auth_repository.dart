@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
@@ -41,6 +42,10 @@ class AuthRepository {
 
   Future<void> _saveUserToHive(UserModel user) async {
     await cacheCurrentUserSafely(user);
+    final uid = user.uid?.trim() ?? '';
+    if (uid.isNotEmpty) {
+      await cacheUserInHiveSafely(uid, user);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_current_user_pic', user.profilePic ?? '');
@@ -349,10 +354,14 @@ class AuthRepository {
         photoUrl = _normalizeHttpsUrl(photoUrl);
       }
 
-      await currentUserData.updateProfile(
-        displayName: cleanUserName ?? currentUserData.displayName,
-        photoURL: removeProfilePic ? null : photoUrl,
-      );
+      try {
+        await currentUserData.updateProfile(
+          displayName: cleanUserName ?? currentUserData.displayName,
+          photoURL: removeProfilePic ? null : photoUrl,
+        );
+      } catch (e) {
+        log('⚠️ FirebaseAuth updateProfile skipped (continuing with Firestore sync): $e');
+      }
 
       // Preserve existing user fields like fcmToken and groupId
       final cachedUser = Hive.isBoxOpen('userBox')
@@ -426,33 +435,27 @@ class AuthRepository {
       ref.invalidate(userDataAuthProvider);
       log('User data saved to Firestore and Hive: ${user.toMap()}');
 
-      // Update existing bookmarks created by this user to keep profile pic and name in sync
-      try {
-        final bookmarksQuery = await firestore
-            .collection('bookmarks')
-            .where('userId', isEqualTo: currentUserData.uid)
-            .get();
-        if (bookmarksQuery.docs.isNotEmpty) {
-          final docs = bookmarksQuery.docs;
-          for (var i = 0; i < docs.length; i += 450) {
-            final chunk = docs.sublist(
-              i,
-              i + 450 > docs.length ? docs.length : i + 450,
-            );
-            final batch = firestore.batch();
-            for (final doc in chunk) {
-              batch.update(doc.reference, {
-                'userProfilePic': photoUrl ?? "",
-                'userName': cleanName,
-              });
-            }
-            await batch.commit();
-          }
-          log('✅ Updated ${bookmarksQuery.docs.length} bookmarks with new user profile pic');
-        }
-      } catch (e) {
-        log('⚠️ Could not batch update bookmarks on profile pic change: $e');
-      }
+      // Keep denormalized user profile snapshots (bookmarks, statuses) in sync.
+      await Future.wait([
+        _syncDenormalizedUserDocs(
+          collection: 'bookmarks',
+          uidField: 'userId',
+          uid: currentUserData.uid,
+          updates: {
+            'userProfilePic': photoUrl ?? '',
+            'userName': cleanName,
+          },
+        ),
+        _syncDenormalizedUserDocs(
+          collection: 'status',
+          uidField: 'uid',
+          uid: currentUserData.uid,
+          updates: {
+            'profilePic': photoUrl ?? '',
+            'userName': cleanName,
+          },
+        ),
+      ]);
 
       if (navigateHomeOnComplete && context != null && context.mounted) {
         AiLiveTaskController.instance.setAuthenticated(true);
@@ -542,21 +545,82 @@ class AuthRepository {
     );
   }
 
-  Stream<UserModel> userData(String userId) {
+  Future<void> _syncDenormalizedUserDocs({
+    required String collection,
+    required String uidField,
+    required String uid,
+    required Map<String, dynamic> updates,
+  }) async {
+    try {
+      final query = await firestore
+          .collection(collection)
+          .where(uidField, isEqualTo: uid)
+          .get();
+      if (query.docs.isEmpty) return;
+      final docs = query.docs;
+      for (var i = 0; i < docs.length; i += 450) {
+        final chunk = docs.sublist(
+          i,
+          i + 450 > docs.length ? docs.length : i + 450,
+        );
+        final batch = firestore.batch();
+        for (final doc in chunk) {
+          batch.update(doc.reference, updates);
+        }
+        await batch.commit();
+      }
+      log('✅ Synced ${docs.length} $collection docs for user $uid');
+    } catch (e) {
+      log('⚠️ Could not sync $collection docs on profile update: $e');
+    }
+  }
+
+  /// Streams a user's live [UserModel] from Firestore `users/{userId}`, seeding
+  /// immediately from Hive cache and keeping Hive synchronized on every update.
+  Stream<UserModel?> watchUserById(String userId) async* {
     final cleanUid = userId.trim();
-    if (cleanUid.isEmpty) return const Stream.empty();
-    return firestore
-        .collection('users')
-        .doc(cleanUid)
-        .snapshots()
-        .where((event) => event.exists && event.data() != null)
-        .map((event) {
-          final user = UserModel.fromMap(event.data()!);
-          if (cleanUid == auth.currentUser?.uid) {
-            _saveUserToHive(user);
-          }
-          return user;
-        });
+    if (cleanUid.isEmpty) return;
+
+    String? currentAuthUid;
+    try {
+      currentAuthUid = auth.currentUser?.uid;
+    } catch (_) {}
+
+    try {
+      if (Hive.isBoxOpen('userBox')) {
+        final box = Hive.box<UserModel>('userBox');
+        final UserModel? cached =
+            (currentAuthUid != null && cleanUid == currentAuthUid)
+                ? (box.get('currentUser') ?? box.get(cleanUid))
+                : box.get(cleanUid);
+        if (cached != null) {
+          yield cached;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      yield* firestore
+          .collection('users')
+          .doc(cleanUid)
+          .snapshots()
+          .where((event) => event.exists && event.data() != null)
+          .map((event) {
+            final user = UserModel.fromMap(event.data()!);
+            if (currentAuthUid != null && cleanUid == currentAuthUid) {
+              unawaited(_saveUserToHive(user));
+            } else {
+              unawaited(cacheUserInHiveSafely(cleanUid, user));
+            }
+            return user;
+          });
+    } catch (e) {
+      log('⚠️ watchUserById stream unavailable for $cleanUid: $e');
+    }
+  }
+
+  Stream<UserModel> userData(String userId) {
+    return watchUserById(userId).where((u) => u != null).cast<UserModel>();
   }
 
   void setUserState(bool isOnline) async {

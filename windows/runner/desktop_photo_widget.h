@@ -6,24 +6,61 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 struct DesktopWidgetPhoto {
   std::string id;
   std::string path;
+  std::string media_type = "image";
   std::string title;
   std::string subtitle;
   std::string group_id;
   std::string group_name;
 };
 
-// Native Windows borderless Floating Desktop Photo Widget + System Tray
+struct DesktopWidgetBirthdayItem {
+  std::string id;
+  std::string celebrant_name;
+  std::string title;
+  int month = 1;
+  int day = 1;
+  int year = 2026;
+  bool is_recurring = true;
+  int days_until = 0;
+  std::string group_id;
+  std::string group_name;
+  std::string avatar_path;
+};
+
+struct DesktopWidgetSlotData {
+  std::string slot_id = "default";
+  std::string name = "Widget 1";
+  std::string kind = "media";
+  std::vector<DesktopWidgetPhoto> photos;
+  std::vector<DesktopWidgetBirthdayItem> birthdays;
+  bool show_upcoming_list = true;
+  int current_index = 0;
+  bool show_title = true;
+  std::string source_label = "Worship Chat";
+  bool desktop_visible = false;
+  bool always_on_top = true;
+
+  bool IsBirthday() const { return kind == "birthday"; }
+  int ItemCount() const {
+    return IsBirthday() ? static_cast<int>(birthdays.size())
+                        : static_cast<int>(photos.size());
+  }
+};
+
+// Native Windows borderless Floating Desktop Photo Widgets + System Tray
 // quick controller synchronized with Flutter via MethodChannel.
 class DesktopPhotoWidget {
  public:
-  using ActionCallback = std::function<void(const std::string& action,
-                                            const DesktopWidgetPhoto* photo)>;
+  using ActionCallback = std::function<void(
+      const std::string& action, const std::string& slot_id, bool visible,
+      bool always_on_top, const DesktopWidgetPhoto* photo)>;
 
   DesktopPhotoWidget() = default;
   ~DesktopPhotoWidget();
@@ -34,62 +71,64 @@ class DesktopPhotoWidget {
   void UpdateConfig(std::vector<DesktopWidgetPhoto> photos, int current_index,
                     bool show_title, const std::string& source_label,
                     bool desktop_visible, bool always_on_top);
-  void SetOptions(bool has_visible, bool visible, bool has_pin,
-                  bool always_on_top);
+  void UpdateMultiConfig(std::vector<DesktopWidgetSlotData> slots,
+                         const std::string& selected_slot_id);
+  void SetOptions(const std::string& slot_id, bool has_visible, bool visible,
+                  bool has_pin, bool always_on_top);
 
-  bool is_frame_visible() const { return desktop_visible_; }
-  bool is_always_on_top() const { return always_on_top_; }
+  bool is_frame_visible() const;
+  bool is_always_on_top() const;
 
   flutter::EncodableMap GetStatusSnapshot() const;
 
  private:
-  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
-                                  LPARAM lparam) noexcept;
-  LRESULT HandleMessage(HWND hwnd, UINT message, WPARAM wparam,
-                        LPARAM lparam) noexcept;
+  struct SlotWindow;
 
-  void EnsureWindowCreated();
+  static LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT message, WPARAM wparam,
+                                      LPARAM lparam) noexcept;
+  static LRESULT CALLBACK SlotWndProc(HWND hwnd, UINT message, WPARAM wparam,
+                                      LPARAM lparam) noexcept;
+
+  LRESULT HandleTrayMessage(HWND hwnd, UINT message, WPARAM wparam,
+                            LPARAM lparam) noexcept;
+  LRESULT HandleSlotMessage(SlotWindow* slot, HWND hwnd, UINT message,
+                            WPARAM wparam, LPARAM lparam) noexcept;
+
+  void EnsureTrayWindowCreated();
+  void EnsureSlotWindowCreated(SlotWindow* slot, int slot_index);
+  void DestroySlotWindow(SlotWindow* slot);
   void RegisterTrayIcon();
   void UnregisterTrayIcon();
   void UpdateTrayTooltip();
-  void ShowTrayContextMenu();
+  void ShowTrayContextMenu(const std::string& target_slot_id = "");
 
-  void RefreshWindowVisibility();
-  void RebuildCachedSurface();
-  void PaintWindow(HDC hdc);
-  void SaveWindowPosition();
-  bool LoadSavedPosition(int* out_x, int* out_y) const;
+  void RefreshSlotVisibility(SlotWindow* slot);
+  void RebuildSlotSurface(SlotWindow* slot);
+  void PaintSlotWindow(SlotWindow* slot, HDC hdc);
+  void SaveSlotPosition(const SlotWindow* slot);
+  bool LoadSavedSlotPosition(const std::string& slot_id, int* out_x,
+                             int* out_y) const;
 
-  const DesktopWidgetPhoto* ActivePhoto() const;
-  int HitTestButton(POINT pt) const;
+  SlotWindow* FindSlot(const std::string& slot_id);
+  const SlotWindow* FindSlotConst(const std::string& slot_id) const;
+  SlotWindow* SelectedSlot();
+  const SlotWindow* SelectedSlotConst() const;
+  const DesktopWidgetPhoto* ActivePhoto(const SlotWindow* slot) const;
+  const DesktopWidgetBirthdayItem* ActiveBirthday(const SlotWindow* slot) const;
+  void DispatchSlotAction(const SlotWindow* slot, const std::string& action) const;
+  int HitTestButton(const SlotWindow* slot, POINT pt) const;
 
   HWND host_window_ = nullptr;
-  HWND widget_hwnd_ = nullptr;
+  HWND tray_hwnd_ = nullptr;
   ActionCallback on_action_;
   bool tray_added_ = false;
 
-  std::vector<DesktopWidgetPhoto> photos_;
-  int current_index_ = 0;
-  bool show_title_ = true;
-  std::string source_label_ = "Worship Chat";
-  bool desktop_visible_ = false;
-  bool always_on_top_ = true;
+  std::vector<std::unique_ptr<SlotWindow>> slots_;
+  std::string selected_slot_id_ = "default";
+  std::string menu_target_slot_id_ = "default";
 
-  HBITMAP cached_surface_ = nullptr;
   int width_ = 260;
   int height_ = 320;
-
-  RECT prev_rect_{};
-  RECT shuffle_rect_{};
-  RECT next_rect_{};
-  RECT pin_rect_{};
-  RECT close_rect_{};
-
-  bool is_dragging_ = false;
-  bool has_dragged_ = false;
-  int down_button_id_ = 0;
-  POINT drag_start_cursor_{};
-  POINT drag_start_origin_{};
 };
 
 #endif  // RUNNER_DESKTOP_PHOTO_WIDGET_H_

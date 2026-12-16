@@ -476,8 +476,9 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                           child: Row(
                             children: [
                               // Avatar
-                              UserAvatar(
-                                url: contact.profilePic,
+                              LiveUserAvatar(
+                                userId: contact.uid,
+                                fallbackUrl: contact.profilePic,
                                 radius: 18,
                                 borderColor: isSelected ? accent : Colors.white12,
                               ),

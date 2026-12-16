@@ -2,6 +2,7 @@ package com.shadow.worshipchat
 
 import android.accounts.AccountManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -70,17 +71,33 @@ class MainActivity : FlutterActivity() {
         val groupName = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)?.trim().orEmpty()
         val photoId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)?.trim().orEmpty()
         val title = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)?.trim().orEmpty()
-        if (groupId.isEmpty() && photoId.isEmpty()) return null
+        val slotId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID)?.trim().orEmpty()
+        val mediaType = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_MEDIA_TYPE)?.trim().orEmpty()
+        val openSettings = incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS, false)
+        val openBirthdays = incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS, false)
+        if (groupId.isEmpty() && photoId.isEmpty() && !openSettings && !openBirthdays) return null
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_MEDIA_TYPE)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS)
+        incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS)
         val payload = mapOf<String, Any?>(
-            "action" to "open_gallery",
+            "action" to when {
+                openSettings -> "open_settings"
+                openBirthdays -> "open_birthdays"
+                else -> "open_gallery"
+            },
             "groupId" to groupId,
             "groupName" to groupName,
             "photoId" to photoId,
-            "title" to title
+            "title" to title,
+            "slotId" to slotId,
+            "mediaType" to mediaType.ifEmpty { "image" },
+            "openSettings" to openSettings,
+            "openBirthdays" to openBirthdays
         )
         pendingWidgetLaunch = payload
         return payload
@@ -92,6 +109,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "worship_chat/home_widget_events"
         )
+        WorshipPhotoWidgetProvider.onWidgetsChangedListener = {
+            runOnUiThread {
+                widgetEventsChannel?.invokeMethod("onWidgetsChanged", null)
+            }
+        }
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "worship_chat/device")
         deviceChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -131,21 +153,32 @@ class MainActivity : FlutterActivity() {
                     "updatePhotoWidget" -> {
                         try {
                             @Suppress("UNCHECKED_CAST")
-                            val photos = call.argument<List<Map<String, Any?>>>("photos") ?: emptyList()
-                            val currentIndex = call.argument<Int>("currentIndex") ?: 0
-                            val showTitle = call.argument<Boolean>("showTitle") ?: true
-                            val intervalMinutes = call.argument<Int>("intervalMinutes") ?: 60
-                            val sourceLabel = call.argument<String>("sourceLabel") ?: ""
-                            val shuffleOrder = call.argument<Boolean>("shuffleOrder") ?: false
-                            WorshipPhotoWidgetProvider.saveConfig(
-                                applicationContext,
-                                photos,
-                                currentIndex,
-                                showTitle,
-                                intervalMinutes,
-                                sourceLabel,
-                                shuffleOrder
-                            )
+                            val rawSlots = call.argument<List<Map<String, Any?>>>("slots")
+                            val selectedSlotId = call.argument<String>("selectedSlotId") ?: WorshipPhotoWidgetProvider.DEFAULT_SLOT_ID
+                            if (!rawSlots.isNullOrEmpty()) {
+                                WorshipPhotoWidgetProvider.saveMultiConfig(
+                                    applicationContext,
+                                    rawSlots,
+                                    selectedSlotId
+                                )
+                            } else {
+                                @Suppress("UNCHECKED_CAST")
+                                val photos = call.argument<List<Map<String, Any?>>>("photos") ?: emptyList()
+                                val currentIndex = call.argument<Int>("currentIndex") ?: 0
+                                val showTitle = call.argument<Boolean>("showTitle") ?: true
+                                val intervalMinutes = call.argument<Int>("intervalMinutes") ?: 60
+                                val sourceLabel = call.argument<String>("sourceLabel") ?: ""
+                                val shuffleOrder = call.argument<Boolean>("shuffleOrder") ?: false
+                                WorshipPhotoWidgetProvider.saveConfig(
+                                    applicationContext,
+                                    photos,
+                                    currentIndex,
+                                    showTitle,
+                                    intervalMinutes,
+                                    sourceLabel,
+                                    shuffleOrder
+                                )
+                            }
                             result.success(true)
                         } catch (e: Exception) {
                             result.error("WIDGET_UPDATE_ERROR", e.message, null)
@@ -153,7 +186,8 @@ class MainActivity : FlutterActivity() {
                     }
                     "nextPhotoWidget" -> {
                         try {
-                            val nextIndex = WorshipPhotoWidgetProvider.advanceAndRedraw(applicationContext)
+                            val slotId = call.argument<String>("slotId")
+                            val nextIndex = WorshipPhotoWidgetProvider.advanceAndRedraw(applicationContext, slotId = slotId)
                             result.success(nextIndex)
                         } catch (e: Exception) {
                             result.error("WIDGET_NEXT_ERROR", e.message, null)
@@ -161,7 +195,8 @@ class MainActivity : FlutterActivity() {
                     }
                     "prevPhotoWidget" -> {
                         try {
-                            val prevIndex = WorshipPhotoWidgetProvider.previousAndRedraw(applicationContext)
+                            val slotId = call.argument<String>("slotId")
+                            val prevIndex = WorshipPhotoWidgetProvider.previousAndRedraw(applicationContext, slotId = slotId)
                             result.success(prevIndex)
                         } catch (e: Exception) {
                             result.error("WIDGET_PREV_ERROR", e.message, null)
@@ -169,7 +204,8 @@ class MainActivity : FlutterActivity() {
                     }
                     "shufflePhotoWidget" -> {
                         try {
-                            val shuffledIndex = WorshipPhotoWidgetProvider.shuffleAndRedraw(applicationContext)
+                            val slotId = call.argument<String>("slotId")
+                            val shuffledIndex = WorshipPhotoWidgetProvider.shuffleAndRedraw(applicationContext, slotId = slotId)
                             result.success(shuffledIndex)
                         } catch (e: Exception) {
                             result.error("WIDGET_SHUFFLE_ERROR", e.message, null)
@@ -181,16 +217,26 @@ class MainActivity : FlutterActivity() {
                         } else {
                             false
                         }
-                        result.success(
-                            mapOf(
-                                "installedCount" to WorshipPhotoWidgetProvider.getInstalledCount(applicationContext),
-                                "canPin" to canPin,
-                                "currentIndex" to WorshipPhotoWidgetProvider.getCurrentIndex(applicationContext),
-                                "desktopSupported" to false,
-                                "desktopVisible" to false,
-                                "desktopAlwaysOnTop" to true
-                            )
-                        )
+                        val snapshot = WorshipPhotoWidgetProvider.getStatusSnapshot(applicationContext).toMutableMap()
+                        snapshot["canPin"] = canPin
+                        snapshot["birthdayInstalledCount"] = WorshipBirthdayWidgetProvider.getInstalledCount(applicationContext)
+                        snapshot["birthdayCanPin"] = canPin
+                        snapshot["desktopSupported"] = false
+                        snapshot["desktopVisible"] = false
+                        snapshot["desktopAlwaysOnTop"] = true
+                        result.success(snapshot)
+                    }
+                    "extractVideoThumbnail" -> {
+                        val videoPath = call.argument<String>("videoPath") ?: ""
+                        val outputPath = call.argument<String>("outputPath") ?: ""
+                        if (videoPath.isBlank() || outputPath.isBlank()) {
+                            result.success(null)
+                        } else {
+                            Thread {
+                                val thumb = WorshipPhotoWidgetProvider.extractVideoFrameToFile(videoPath, outputPath)
+                                runOnUiThread { result.success(thumb) }
+                            }.start()
+                        }
                     }
                     "setDesktopWidgetOptions" -> result.success(false)
                     "consumePendingWidgetLaunch" -> {
@@ -198,12 +244,59 @@ class MainActivity : FlutterActivity() {
                         pendingWidgetLaunch = null
                         result.success(payload)
                     }
+                    "requestPinBirthdayWidget" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val mgr = AppWidgetManager.getInstance(applicationContext)
+                            if (mgr.isRequestPinAppWidgetSupported) {
+                                val slotId = call.argument<String>("slotId")?.trim().orEmpty()
+                                val provider = ComponentName(applicationContext, WorshipBirthdayWidgetProvider::class.java)
+                                val callbackIntent = Intent(applicationContext, WorshipBirthdayWidgetProvider::class.java).apply {
+                                    action = WorshipBirthdayWidgetProvider.ACTION_BDAY_PINNED
+                                    putExtra(WorshipPhotoWidgetProvider.EXTRA_PIN_SLOT_ID, slotId)
+                                }
+                                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                                } else {
+                                    PendingIntent.FLAG_UPDATE_CURRENT
+                                }
+                                val successCallback = PendingIntent.getBroadcast(
+                                    applicationContext,
+                                    91_000 + (slotId.hashCode() and 0x7FFF),
+                                    callbackIntent,
+                                    flags
+                                )
+                                val ok = mgr.requestPinAppWidget(provider, null, successCallback)
+                                result.success(ok)
+                            } else {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    }
                     "requestPinPhotoWidget" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             val mgr = AppWidgetManager.getInstance(applicationContext)
                             if (mgr.isRequestPinAppWidgetSupported) {
+                                val slotId = call.argument<String>("slotId")?.trim().orEmpty()
+                                    .ifEmpty { WorshipPhotoWidgetProvider.DEFAULT_SLOT_ID }
                                 val provider = ComponentName(applicationContext, WorshipPhotoWidgetProvider::class.java)
-                                val ok = mgr.requestPinAppWidget(provider, null, null)
+                                val callbackIntent = Intent(applicationContext, WorshipPhotoWidgetProvider::class.java).apply {
+                                    action = WorshipPhotoWidgetProvider.ACTION_WIDGET_PINNED
+                                    putExtra(WorshipPhotoWidgetProvider.EXTRA_PIN_SLOT_ID, slotId)
+                                }
+                                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                                } else {
+                                    PendingIntent.FLAG_UPDATE_CURRENT
+                                }
+                                val successCallback = PendingIntent.getBroadcast(
+                                    applicationContext,
+                                    90_000 + (slotId.hashCode() and 0x7FFF),
+                                    callbackIntent,
+                                    flags
+                                )
+                                val ok = mgr.requestPinAppWidget(provider, null, successCallback)
                                 result.success(ok)
                             } else {
                                 result.success(false)
@@ -569,5 +662,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }.start()
+    }
+
+    override fun onDestroy() {
+        WorshipPhotoWidgetProvider.onWidgetsChangedListener = null
+        super.onDestroy()
     }
 }

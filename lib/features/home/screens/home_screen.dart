@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/screens/combined_contact_screen.dart';
@@ -141,23 +142,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     if (AppCapabilities.current.chatEnabled) {
       _authController = ref.read(authControllerProvider);
-      final uid = _safeGetCurrentUserUid();
-      if (uid.isNotEmpty) {
-        try {
-          _userSubscription = FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .snapshots()
-              .listen((snapshot) {
-            if (snapshot.exists && snapshot.data() != null) {
-              final user = UserModel.fromMap(snapshot.data() as Map<String, dynamic>);
-              unawaited(cacheCurrentUserSafely(user));
-            }
-          }, onError: (err) {
-            debugPrint('⚠️ HomeScreen user listener error: $err');
-          });
-        } catch (_) {}
-      }
+    }
+    final uid = _safeGetCurrentUserUid();
+    if (uid.isNotEmpty) {
+      try {
+        _userSubscription = FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .snapshots()
+            .listen((snapshot) {
+          if (snapshot.exists && snapshot.data() != null) {
+            final user = UserModel.fromMap(snapshot.data() as Map<String, dynamic>);
+            unawaited(cacheCurrentUserSafely(user));
+            unawaited(cacheUserInHiveSafely(uid, user));
+            SharedPreferences.getInstance().then((prefs) {
+              prefs.setString('cached_current_user_pic', user.profilePic ?? '');
+            }).catchError((_) {});
+          }
+        }, onError: (err) {
+          debugPrint('⚠️ HomeScreen user listener error: $err');
+        });
+      } catch (_) {}
     }
 
     // Delay so widget tree is fully ready before pushing routes

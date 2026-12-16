@@ -2,8 +2,10 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/features/auth/repository/auth_repository.dart';
 import 'package:worship_chat/models/user_model.dart';
 
@@ -18,6 +20,33 @@ final userDataAuthProvider = FutureProvider<UserModel?>((ref) {
   ref.watch(authStateChangesProvider);
   final authController = ref.watch(authControllerProvider);
   return authController.getUsetData();
+});
+
+/// Streams live Firestore user updates (profilePic, name, isOnline) for any user ID
+/// while seeding instantaneously from Hive `userBox`. Safe in Firebase-less tests.
+final userByIdStreamProvider = StreamProvider.family<UserModel?, String>((
+  ref,
+  userId,
+) async* {
+  final cleanUid = userId.trim();
+  if (cleanUid.isEmpty) return;
+
+  if (Firebase.apps.isEmpty) {
+    try {
+      if (Hive.isBoxOpen('userBox')) {
+        final box = Hive.box<UserModel>('userBox');
+        final current = box.get('currentUser');
+        final cached =
+            box.get(cleanUid) ?? (current?.uid == cleanUid ? current : null);
+        if (cached != null) {
+          yield cached;
+        }
+      }
+    } catch (_) {}
+    return;
+  }
+
+  yield* ref.watch(authControllerProvider).watchUserById(cleanUid);
 });
 
 final authStateChangesProvider = StreamProvider<User?>((ref) {
@@ -181,6 +210,10 @@ class AuthController {
 
   Stream<UserModel> userDataById(String userId) {
     return authRepository.userData(userId);
+  }
+
+  Stream<UserModel?> watchUserById(String userId) {
+    return authRepository.watchUserById(userId);
   }
 
   void setUserState(bool isOnline) {

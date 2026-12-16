@@ -31,25 +31,31 @@ class StatusContactsScreen extends ConsumerWidget {
           return ListView.builder(
             itemCount: groupedStatuses.length,
             itemBuilder: (context, index) {
-              final userStatuses = groupedStatuses[index].value;
+              final entry = groupedStatuses[index];
+              final userStatuses = entry.value;
               final latestStatus = userStatuses.last;
 
-              return ListTile(
-                leading: UserAvatar(
-                  url: latestStatus['profilePic']?.toString(),
-                  radius: 20,
+              return LiveUserProfileBuilder(
+                userId: entry.key.toString(),
+                fallbackUrl: latestStatus['profilePic']?.toString(),
+                fallbackName: latestStatus['userName']?.toString() ?? 'Contact',
+                builder: (context, livePic, liveName, _) => ListTile(
+                  leading: UserAvatar(
+                    url: livePic,
+                    radius: 20,
+                  ),
+                  title: Text(liveName),
+                  subtitle: Text(
+                    "${userStatuses.length} status${userStatuses.length > 1 ? 'es' : ''}",
+                  ),
+                  onTap: () {
+                    Navigator.pushNamed(
+                      context,
+                      ViewStatusesScreen.routeName,
+                      arguments: {"statuses": userStatuses, "initialIndex": 0},
+                    );
+                  },
                 ),
-                title: Text(latestStatus['userName']),
-                subtitle: Text(
-                  "${userStatuses.length} status${userStatuses.length > 1 ? 'es' : ''}",
-                ),
-                onTap: () {
-                  Navigator.pushNamed(
-                    context,
-                    ViewStatusesScreen.routeName,
-                    arguments: {"statuses": userStatuses, "initialIndex": 0},
-                  );
-                },
               );
             },
           );

@@ -16,6 +16,7 @@ import 'package:worship_chat/common/providers/message_edit_provider.dart';
 import 'package:worship_chat/common/widgets/custom_snackbar.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
+import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/chat/controller/chat_controller.dart';
 import 'package:worship_chat/features/chat/widgets/delete_message_dialog.dart';
 import 'package:worship_chat/features/chat/widgets/chat_power_ups.dart';
@@ -720,8 +721,9 @@ class _OneToOneChatListWidgetState extends ConsumerState<OneToOneChatListWidget>
                   ),
                 ],
               ),
-              child: UserAvatar(
-                url: widget.profilePic.isNotEmpty ? widget.profilePic : null,
+              child: LiveUserAvatar(
+                userId: widget.receiverUserId,
+                fallbackUrl: widget.profilePic.isNotEmpty ? widget.profilePic : null,
                 radius: 44,
               ),
             ),
@@ -1073,6 +1075,16 @@ class _ChatRowWidget extends ConsumerWidget {
     final seen = lastMsg.isSeen;
     final delivered = lastMsg.isDelivered;
     final sending = lastMsg.isSending;
+    final liveMyUser = row.isMyMessage
+        ? ref.watch(userByIdStreamProvider(currentUserId)).value
+        : null;
+    final livePeerUser = !row.isMyMessage
+        ? ref.watch(userByIdStreamProvider(receiverUserId)).value
+        : null;
+    final resolvedMyPic =
+        resolveLiveUserProfilePic(liveMyUser, currentUserProfilePic);
+    final resolvedPeerPic =
+        resolveLiveUserProfilePic(livePeerUser, receiverProfilePic);
 
     // ── Is this a grouped media row? ─────────────────────────────────────────
     final isGroup =
@@ -1129,13 +1141,13 @@ class _ChatRowWidget extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         groupWidget,
-                        _buildProfileAvatar(currentUserProfilePic, true),
+                        _buildProfileAvatar(resolvedMyPic, true),
                       ],
                     )
                   : Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        _buildProfileAvatar(receiverProfilePic, false),
+                        _buildProfileAvatar(resolvedPeerPic, false),
                         groupWidget,
                       ],
                     ),
@@ -1260,13 +1272,13 @@ class _ChatRowWidget extends ConsumerWidget {
                       onReplyTap: () => onReplyTap?.call(messageData),
                     ),
                   ),
-                  _buildProfileAvatar(currentUserProfilePic, true),
+                  _buildProfileAvatar(resolvedMyPic, true),
                 ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  _buildProfileAvatar(receiverProfilePic, false),
+                  _buildProfileAvatar(resolvedPeerPic, false),
                   Flexible(
                     child: SenderMessageCard(
                       key: ValueKey(
@@ -1289,7 +1301,7 @@ class _ChatRowWidget extends ConsumerWidget {
                       messageId: messageData.messageId,
                       currentUserId: currentUserId,
                       receiverId: receiverUserId,
-                      senderProfilePic: receiverProfilePic,
+                      senderProfilePic: resolvedPeerPic,
                       reactions: messageData.reactions,
                       isEdited: messageData.isEdited,
                       isDeleted: messageData.isDeleted,

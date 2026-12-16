@@ -110,18 +110,37 @@ bool isSameCachedUserModel(UserModel a, UserModel b) {
 
 Future<void> _userBoxMutationQueue = Future<void>.value();
 
-Future<T?> _enqueueUserBoxMutation<T>(Future<T?> Function() action) {
+/// Waits for all queued `userBox` mutations to settle (useful in test tearDown).
+@visibleForTesting
+Future<void> waitForUserBoxMutations() =>
+    _userBoxMutationQueue.catchError((_) {});
+
+Future<T?> _enqueueUserBoxMutation<T>(
+  Future<T?> Function() action, {
+  bool runInRootZone = false,
+}) {
   final completer = Completer<T?>();
-  _userBoxMutationQueue = _userBoxMutationQueue.then((_) async {
+  Future<void> run() async {
     try {
-      completer.complete(await action());
+      final result = await action();
+      if (!completer.isCompleted) {
+        completer.complete(result);
+      }
     } catch (e) {
       log('⚠️ Safe Hive userBox mutation error ignored: $e');
       if (!completer.isCompleted) {
         completer.complete(null);
       }
     }
-  });
+  }
+
+  if (runInRootZone) {
+    _userBoxMutationQueue = Zone.root.run(
+      () => _userBoxMutationQueue.then((_) => Zone.root.run(run)),
+    );
+  } else {
+    _userBoxMutationQueue = _userBoxMutationQueue.then((_) => run());
+  }
   return completer.future;
 }
 
@@ -143,7 +162,7 @@ Future<bool> cacheUserInHiveSafely(
     }
     await box.put(key, user);
     return true;
-  });
+  }, runInRootZone: boxOverride == null);
   return result ?? false;
 }
 
@@ -164,7 +183,7 @@ Future<void> clearCachedCurrentUserSafely({
         (Hive.isBoxOpen('userBox') ? Hive.box<UserModel>('userBox') : null);
     if (box == null || !box.containsKey('currentUser')) return;
     await box.delete('currentUser');
-  });
+  }, runInRootZone: boxOverride == null);
 }
 
 void showSnackBar({
@@ -737,6 +756,63 @@ String? getCompatibleCloudinaryVideoUrl(String rawUrl) {
   );
   final transformedPath =
       '${uri.path.substring(0, uploadIdx + uploadToken.length)}f_mp4,vc_h264/$afterUpload';
+  return uri.replace(path: transformedPath).toString();
+}
+
+/// Returns true when [value] looks like a video file path or video URL.
+bool looksLikeVideoPathOrUrl(String? value) {
+  final raw = (value ?? '').trim();
+  if (raw.isEmpty) return false;
+  final lower = raw.toLowerCase();
+  if (lower.contains('/video/upload')) return true;
+  final pathOnly = lower.split('?').first.split('#').first;
+  return pathOnly.endsWith('.mp4') ||
+      pathOnly.endsWith('.mov') ||
+      pathOnly.endsWith('.webm') ||
+      pathOnly.endsWith('.m4v') ||
+      pathOnly.endsWith('.avi') ||
+      pathOnly.endsWith('.mkv') ||
+      pathOnly.endsWith('.3gp');
+}
+
+/// Builds a fast JPEG video poster frame URL (`so_0,f_jpg`) for Cloudinary
+/// `/video/upload/` URLs, or returns `null` if [rawUrl] is not a Cloudinary video URL.
+String? getCloudinaryVideoThumbnailUrl(String rawUrl, {int width = 800}) {
+  final clean = extractMediaUrlOrRaw(rawUrl) ?? rawUrl.trim();
+  if (!clean.startsWith('https://') && !clean.startsWith('http://')) {
+    return null;
+  }
+  final uri = Uri.tryParse(clean);
+  if (uri == null || !uri.host.toLowerCase().contains('cloudinary.com')) {
+    return null;
+  }
+  const uploadToken = '/video/upload/';
+  final uploadIdx = uri.path.indexOf(uploadToken);
+  if (uploadIdx == -1) return null;
+
+  var afterUpload = uri.path.substring(uploadIdx + uploadToken.length);
+  if (afterUpload.isEmpty) return null;
+
+  final versionMatch = RegExp(r'^(?:[^/]+/)*(v\d+/.+)$').firstMatch(afterUpload);
+  if (versionMatch != null) {
+    afterUpload = versionMatch.group(1)!;
+  }
+
+  final hasVideoExt = RegExp(
+    r'\.(mp4|mov|mkv|avi|webm|3gp|m4v)$',
+    caseSensitive: false,
+  ).hasMatch(afterUpload);
+  if (hasVideoExt) {
+    afterUpload = afterUpload.replaceFirst(
+      RegExp(r'\.(mp4|mov|mkv|avi|webm|3gp|m4v)$', caseSensitive: false),
+      '.jpg',
+    );
+  } else if (!afterUpload.toLowerCase().endsWith('.jpg')) {
+    afterUpload = '$afterUpload.jpg';
+  }
+
+  final transformedPath =
+      '${uri.path.substring(0, uploadIdx + uploadToken.length)}so_0,f_jpg,q_auto,w_$width,c_limit/$afterUpload';
   return uri.replace(path: transformedPath).toString();
 }
 

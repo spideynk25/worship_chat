@@ -86,6 +86,9 @@ class _FakeAuthController implements AuthController {
 
   @override
   Stream<UserModel> userDataById(String userId) => const Stream.empty();
+
+  @override
+  Stream<UserModel?> watchUserById(String userId) => const Stream.empty();
 }
 
 void main() {

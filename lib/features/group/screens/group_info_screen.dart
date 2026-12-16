@@ -1939,8 +1939,11 @@ class _MembersTab extends StatelessWidget {
           Container(height: 0.5, color: Colors.white.withValues(alpha: 0.06)),
       itemBuilder: (context, index) {
         final uid = membersUid[index];
-        return FutureBuilder<DocumentSnapshot>(
-          future: FirebaseFirestore.instance.collection('users').doc(uid).get(),
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid.toString())
+              .snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
               return Container(
@@ -1966,7 +1969,7 @@ class _MembersTab extends StatelessWidget {
                 ),
               );
             }
-            final data = snapshot.data!.data() as Map<String, dynamic>?;
+            final data = snapshot.data!.data();
             if (data == null) return const SizedBox.shrink();
 
             final name = data['name'] ?? 'Unknown';

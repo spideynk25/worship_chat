@@ -132,9 +132,13 @@ class _CombinedContactsScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── Status / Stories row ───────────────────────────────────
-            StatusStoriesStrip(
-              currentUserUid: currentUserUid,
-              currentUserProfilePic: currentUserProfilePic,
+            LiveUserProfileBuilder(
+              userId: currentUserUid,
+              fallbackUrl: currentUserProfilePic,
+              builder: (context, liveMyPic, _, _) => StatusStoriesStrip(
+                currentUserUid: currentUserUid,
+                currentUserProfilePic: liveMyPic ?? '',
+              ),
             ),
 
             // ── Chats list ─────────────────────────────────────────────
@@ -172,115 +176,120 @@ class _CombinedContactsScreenState
                   itemCount: snapshot.data!.length,
                   itemBuilder: (context, index) {
                     final chat = snapshot.data![index];
-                    final pic = chat.profilePic;
                     final hasUnread =
                         chat.unseenCount != null && chat.unseenCount != false;
 
-                    return Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => OneToOneChatScreen(
-                              name: chat.name,
-                              uid: chat.uid,
-                              fcmToken: chat.fcmToken ?? "",
-                              unseenCount: chat.unseenCount,
-                              profilePic: chat.profilePic,
-                              chatBackgroundUrl: chat.chatBackgroundUrl,
+                    return LiveUserProfileBuilder(
+                      userId: chat.uid,
+                      fallbackUrl: chat.profilePic,
+                      fallbackName: chat.name,
+                      builder: (context, livePic, liveName, _) => Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => OneToOneChatScreen(
+                                name: liveName,
+                                uid: chat.uid,
+                                fcmToken: chat.fcmToken ?? "",
+                                unseenCount: chat.unseenCount,
+                                profilePic: livePic,
+                                chatBackgroundUrl: chat.chatBackgroundUrl,
+                              ),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                GestureDetector(
+                                  onTap: livePic != null
+                                      ? () => _showProfilePicDialog(
+                                            context,
+                                            livePic,
+                                            liveName,
+                                            chat.uid,
+                                          )
+                                      : null,
+                                  child: Hero(
+                                    tag: 'profile_pic_${chat.uid}',
+                                    child: UserAvatar(url: livePic, radius: 27),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        liveName,
+                                        style: TextStyle(
+                                          fontWeight: hasUnread
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        chat.lastMessage ?? "",
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: hasUnread
+                                              ? Theme.of(context)
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.color
+                                                    ?.withValues(alpha: 0.7)
+                                              : Colors.grey,
+                                          fontWeight: hasUnread
+                                              ? FontWeight.w500
+                                              : FontWeight.normal,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      chat.timeSent != null
+                                          ? DateFormat.jm().format(chat.timeSent!)
+                                          : '',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: hasUnread ? tabColor : Colors.grey,
+                                        fontWeight: hasUnread
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                      ),
+                                    ),
+                                    if (hasUnread) ...[
+                                      const SizedBox(height: 5),
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: tabColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: pic != null
-                                  ? () => _showProfilePicDialog(
-                                      context,
-                                      pic,
-                                      chat.name,
-                                      chat.uid,
-                                    )
-                                  : null,
-                              child: Hero(
-                                tag: 'profile_pic_${chat.uid}',
-                                child: UserAvatar(url: pic, radius: 27),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    chat.name,
-                                    style: TextStyle(
-                                      fontWeight: hasUnread
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    chat.lastMessage ?? "",
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: hasUnread
-                                          ? Theme.of(context)
-                                                .textTheme
-                                                .bodyMedium
-                                                ?.color
-                                                ?.withValues(alpha: 0.7)
-                                          : Colors.grey,
-                                      fontWeight: hasUnread
-                                          ? FontWeight.w500
-                                          : FontWeight.normal,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  chat.timeSent != null
-                                      ? DateFormat.jm().format(chat.timeSent!)
-                                      : '',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: hasUnread ? tabColor : Colors.grey,
-                                    fontWeight: hasUnread
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                                if (hasUnread) ...[
-                                  const SizedBox(height: 5),
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: tabColor,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
                       ),
-                    ),
                     );
                   },
                 );

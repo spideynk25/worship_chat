@@ -4,13 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
+import 'package:worship_chat/features/dashboard/utils/birthday_widget_sync_helper.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/queendom_badge_widget.dart';
+import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 import 'package:worship_chat/models/event.dart';
 import 'package:worship_chat/models/group.dart';
 
@@ -609,50 +612,116 @@ class _EventShortcutsWidgetState extends ConsumerState<EventShortcutsWidget> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        GestureDetector(
-                          onTap: () => _navigateToCalendar(null),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tabColor.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: tabColor.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.calendar_month,
-                                  size: 12,
-                                  color: tabColor,
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            GestureDetector(
+                              onTap: () => _navigateToCalendar(null),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
                                 ),
-                                SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    'Open Calendar',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: tabColor,
-                                    ),
+                                decoration: BoxDecoration(
+                                  color: tabColor.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: tabColor.withValues(alpha: 0.4),
                                   ),
                                 ),
-                                SizedBox(width: 2),
-                                Icon(
-                                  Icons.arrow_forward_ios,
-                                  size: 9,
-                                  color: tabColor,
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.calendar_month,
+                                      size: 12,
+                                      color: tabColor,
+                                    ),
+                                    SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Open Calendar',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: tabColor,
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(width: 2),
+                                    Icon(
+                                      Icons.arrow_forward_ios,
+                                      size: 9,
+                                      color: tabColor,
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
+                            GestureDetector(
+                              onTap: () async {
+                                final navigator = Navigator.of(context);
+                                await syncBirthdaysFromWidgetRef(
+                                  ref,
+                                  createIfNone: true,
+                                );
+                                if (!mounted) return;
+                                final birthdaySlot = HomeWidgetService
+                                    .instance.currentConfig.effectiveSlots
+                                    .where((s) => s.isBirthdayWidget)
+                                    .firstOrNull;
+                                navigator.push(
+                                  MaterialPageRoute(
+                                    builder: (_) => HomeWidgetSettingsScreen(
+                                      initialSlotId: birthdaySlot?.slotId,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF4081)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: const Color(0xFFFF4081)
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.widgets_rounded,
+                                      size: 12,
+                                      color: Color(0xFFFF4081),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Widget',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFFFF4081),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

@@ -13,6 +13,23 @@
         android:contentDescription="Pinned devotion photo"
         android:scaleType="centerCrop" />
 
+    <TextView
+        android:id="@+id/widget_video_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|left"
+        android:layout_margin="8dp"
+        android:background="@drawable/widget_pill_bg"
+        android:paddingLeft="8dp"
+        android:paddingTop="3dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="3dp"
+        android:text="▶ VIDEO"
+        android:textColor="#FFD700"
+        android:textSize="9.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Empty placeholder shown until user adds or syncs widget photos -->
     <LinearLayout
         android:id="@+id/widget_empty_container"
@@ -30,6 +47,7 @@
             android:src="@mipmap/launcher_icon" />
 
         <TextView
+            android:id="@+id/widget_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -40,6 +58,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/widget_empty_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

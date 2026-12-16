@@ -151,10 +151,29 @@
                 <action android:name="com.shadow.worshipchat.WIDGET_NEXT_PHOTO" />
                 <action android:name="com.shadow.worshipchat.WIDGET_PREV_PHOTO" />
                 <action android:name="com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_PINNED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/worship_photo_widget_info" />
+        </receiver>
+
+        <!-- Home Screen Birthday Widget Provider -->
+        <receiver
+            android:name=".WorshipBirthdayWidgetProvider"
+            android:exported="true"
+            android:label="Worship Chat Birthdays">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.shadow.worshipchat.WIDGET_BDAY_NEXT" />
+                <action android:name="com.shadow.worshipchat.WIDGET_BDAY_PREV" />
+                <action android:name="com.shadow.worshipchat.WIDGET_BDAY_PINNED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/worship_birthday_widget_info" />
         </receiver>
 
         <!-- Don't delete the meta-data below.

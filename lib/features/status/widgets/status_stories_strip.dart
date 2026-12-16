@@ -291,6 +291,7 @@ class StatusStoriesStrip extends ConsumerWidget {
                 );
 
                 return _ContactStoryCard(
+                  userId: entry.key,
                   profilePic: (latest['profilePic'] as String?) ?? '',
                   userName: (latest['userName'] as String?) ?? 'Contact',
                   segmentCount: total,
@@ -564,6 +565,7 @@ class _StorySkeletonPill extends StatelessWidget {
 }
 
 class _ContactStoryCard extends StatelessWidget {
+  final String userId;
   final String profilePic;
   final String userName;
   final int segmentCount;
@@ -572,6 +574,7 @@ class _ContactStoryCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ContactStoryCard({
+    required this.userId,
     required this.profilePic,
     required this.userName,
     required this.segmentCount,
@@ -583,80 +586,85 @@ class _ContactStoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allSeen = seenCount == segmentCount;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 72,
-        margin: const EdgeInsets.only(right: 12),
-        child: Column(
-          children: [
-            SizedBox(
-              width: 68,
-              height: 68,
-              child: CustomPaint(
-                painter: _RingPainter(
-                  segments: segmentCount,
-                  seen: seenCount,
-                  unseenColor: tabColor,
-                  seenColor: Colors.grey.shade400,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(3.5),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      ClipOval(
-                        child: profilePic.trim().isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: profilePic,
-                                width: 61,
-                                height: 61,
-                                fit: BoxFit.cover,
-                                placeholder: (_, _) => Container(
+    return LiveUserProfileBuilder(
+      userId: userId,
+      fallbackUrl: profilePic,
+      fallbackName: userName,
+      builder: (context, livePic, liveName, _) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 72,
+          margin: const EdgeInsets.only(right: 12),
+          child: Column(
+            children: [
+              SizedBox(
+                width: 68,
+                height: 68,
+                child: CustomPaint(
+                  painter: _RingPainter(
+                    segments: segmentCount,
+                    seen: seenCount,
+                    unseenColor: tabColor,
+                    seenColor: Colors.grey.shade400,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3.5),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        ClipOval(
+                          child: (livePic != null && livePic.isNotEmpty)
+                              ? CachedNetworkImage(
+                                  imageUrl: livePic,
                                   width: 61,
                                   height: 61,
-                                  color: tabColor.withValues(alpha: 0.08),
-                                ),
-                                errorWidget: (_, _, _) => _fallbackAvatar(),
-                              )
-                            : _fallbackAvatar(),
-                      ),
-                      if (isVideo)
-                        Positioned(
-                          bottom: 2,
-                          right: 2,
-                          child: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.65),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 11,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, _) => Container(
+                                    width: 61,
+                                    height: 61,
+                                    color: tabColor.withValues(alpha: 0.08),
+                                  ),
+                                  errorWidget: (_, _, _) => _fallbackAvatar(),
+                                )
+                              : _fallbackAvatar(),
+                        ),
+                        if (isVideo)
+                          Positioned(
+                            bottom: 2,
+                            right: 2,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 11,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              userName,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: allSeen ? FontWeight.w400 : FontWeight.w600,
-                color: allSeen ? Colors.grey : null,
+              const SizedBox(height: 6),
+              Text(
+                liveName,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: allSeen ? FontWeight.w400 : FontWeight.w600,
+                  color: allSeen ? Colors.grey : null,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

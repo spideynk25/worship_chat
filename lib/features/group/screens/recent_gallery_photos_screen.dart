@@ -448,7 +448,9 @@ class _RecentGalleryPhotosScreenState
                         final accent =
                             resolveGroupAccentColor(group, customization);
                         final thumbUrl = img.isVideo
-                            ? img.imageUrl
+                            ? (getCloudinaryVideoThumbnailUrl(img.imageUrl,
+                                    width: 420) ??
+                                img.imageUrl)
                             : getOptimizedRoleplayImageUrl(
                                 img.imageUrl,
                                 width: 420,
@@ -834,26 +836,27 @@ class _RecentPhotoViewerScreenState
                 context: context,
                 imageUrl: img.imageUrl,
               ),
-      onWallpaper: img.isVideo
-          ? null
-          : () => WallpaperAndWidgetSheet.show(
-                context,
-                photoId: 'gal_${img.imageId}',
-                imageUrl: img.imageUrl,
-                title: (img.caption?.trim().isNotEmpty ?? false)
-                    ? img.caption!.trim()
-                    : _currentGroupName,
-                subtitle: 'Recent Gallery',
-                groupId: img.groupId,
-                groupName: _currentGroupName,
-              ),
+      onWallpaper: () => WallpaperAndWidgetSheet.show(
+        context,
+        photoId: 'gal_${img.imageId}',
+        imageUrl: img.imageUrl,
+        thumbnailUrl:
+            img.isVideo ? getCloudinaryVideoThumbnailUrl(img.imageUrl) : null,
+        isVideo: img.isVideo,
+        title: (img.caption?.trim().isNotEmpty ?? false)
+            ? img.caption!.trim()
+            : _currentGroupName,
+        subtitle: 'Recent Gallery',
+        groupId: img.groupId,
+        groupName: _currentGroupName,
+      ),
       onEscape: () => Navigator.pop(context),
       accentColor: accent,
       helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
         isApple: isAppleDesktopPlatform(),
         hasSlideshow: photoOnlyImages.isNotEmpty,
         hasLens: !img.isVideo,
-        hasWallpaper: !img.isVideo,
+        hasWallpaper: true,
         hasDelete: false,
       ),
       child: Scaffold(
@@ -1178,28 +1181,6 @@ class _RecentPhotoViewerScreenState
                                         ),
                                         IconButton(
                                           icon: const Icon(
-                                            Icons.wallpaper_rounded,
-                                            color: Colors.white,
-                                          ),
-                                          tooltip: 'Wallpaper & Home Widget',
-                                          onPressed: () =>
-                                              WallpaperAndWidgetSheet.show(
-                                            context,
-                                            photoId: 'gal_${img.imageId}',
-                                            imageUrl: img.imageUrl,
-                                            title: (img.caption
-                                                        ?.trim()
-                                                        .isNotEmpty ??
-                                                    false)
-                                                ? img.caption!.trim()
-                                                : _currentGroupName,
-                                            subtitle: 'Recent Gallery',
-                                            groupId: img.groupId,
-                                            groupName: _currentGroupName,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(
                                             Icons.account_circle_outlined,
                                             color: Colors.white,
                                           ),
@@ -1219,6 +1200,38 @@ class _RecentPhotoViewerScreenState
                                           ),
                                         ),
                                       ],
+                                      IconButton(
+                                        icon: Icon(
+                                          img.isVideo
+                                              ? Icons.widgets_rounded
+                                              : Icons.wallpaper_rounded,
+                                          color: Colors.white,
+                                        ),
+                                        tooltip: img.isVideo
+                                            ? 'Add Video to Home Widget'
+                                            : 'Wallpaper & Home Widget',
+                                        onPressed: () =>
+                                            WallpaperAndWidgetSheet.show(
+                                          context,
+                                          photoId: 'gal_${img.imageId}',
+                                          imageUrl: img.imageUrl,
+                                          thumbnailUrl: img.isVideo
+                                              ? getCloudinaryVideoThumbnailUrl(
+                                                  img.imageUrl,
+                                                )
+                                              : null,
+                                          isVideo: img.isVideo,
+                                          title: (img.caption
+                                                      ?.trim()
+                                                      .isNotEmpty ??
+                                                  false)
+                                              ? img.caption!.trim()
+                                              : _currentGroupName,
+                                          subtitle: 'Recent Gallery',
+                                          groupId: img.groupId,
+                                          groupName: _currentGroupName,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),

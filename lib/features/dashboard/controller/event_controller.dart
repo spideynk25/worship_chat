@@ -3,7 +3,9 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/features/dashboard/repositories/event_repository.dart';
+import 'package:worship_chat/features/dashboard/utils/birthday_widget_sync_helper.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
 import 'package:worship_chat/models/event.dart';
 // import 'package:your_app/models/event.dart';
@@ -86,6 +88,7 @@ class EventController extends Notifier<EventState> {
       if (toPersist.isNotEmpty) {
         unawaited(_persistRepairedEvents(toPersist));
       }
+      _syncBirthdayWidgetsIfConfigured(eventsMap);
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -139,6 +142,7 @@ class EventController extends Notifier<EventState> {
       updatedEvents[eventDate]!.add(createdEvent);
 
       state = state.copyWith(events: updatedEvents);
+      _syncBirthdayWidgetsIfConfigured(updatedEvents);
     } catch (e) {
       state = state.copyWith(error: e.toString());
       rethrow;
@@ -164,6 +168,7 @@ class EventController extends Notifier<EventState> {
       }
 
       state = state.copyWith(events: updatedEvents);
+      _syncBirthdayWidgetsIfConfigured(updatedEvents);
     } catch (e) {
       state = state.copyWith(error: e.toString());
       rethrow;
@@ -203,10 +208,18 @@ class EventController extends Notifier<EventState> {
       updatedEvents[eventDate]!.add(event);
 
       state = state.copyWith(events: updatedEvents);
+      _syncBirthdayWidgetsIfConfigured(updatedEvents);
     } catch (e) {
       state = state.copyWith(error: e.toString());
       rethrow;
     }
+  }
+
+  void _syncBirthdayWidgetsIfConfigured(Map<DateTime, List<Event>> eventsMap) {
+    final cfg = HomeWidgetService.instance.currentConfig;
+    if (!cfg.effectiveSlots.any((s) => s.isBirthdayWidget)) return;
+    final flat = eventsMap.values.expand((e) => e).toSet().toList();
+    unawaited(syncAppBirthdaysToWidgets(events: flat));
   }
 
   // Get events for a specific day

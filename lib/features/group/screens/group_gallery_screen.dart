@@ -17,6 +17,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
@@ -83,6 +84,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
   bool _isDragHovering = false;
   bool _isProcessingIntake = false;
   bool _acquiredDesktopIntake = false;
+  bool _isWidgetSelectMode = false;
+  bool _isAddingSelectionToWidget = false;
+  final Set<String> _selectedWidgetMediaIds = {};
   StreamSubscription<bool>? _dragHoverSubscription;
   StreamSubscription<List<String>>? _droppedPathsSubscription;
   StreamSubscription<void>? _pasteTriggerSubscription;
@@ -690,6 +694,266 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
     AppSnackBar.show(context, message: msg);
   }
 
+  void _toggleWidgetSelectMode() {
+    setState(() {
+      _isWidgetSelectMode = !_isWidgetSelectMode;
+      _selectedWidgetMediaIds.clear();
+    });
+  }
+
+  void _toggleWidgetMediaItem(String imageId) {
+    setState(() {
+      if (_selectedWidgetMediaIds.contains(imageId)) {
+        _selectedWidgetMediaIds.remove(imageId);
+      } else {
+        _selectedWidgetMediaIds.add(imageId);
+      }
+    });
+  }
+
+  Future<void> _addSelectedMediaToWidget(
+    List<GroupGalleryImage> allMedia,
+  ) async {
+    if (_isAddingSelectionToWidget || _selectedWidgetMediaIds.isEmpty) return;
+    final selected = allMedia
+        .where((img) => _selectedWidgetMediaIds.contains(img.imageId))
+        .toList();
+    if (selected.isEmpty) return;
+
+    await HomeWidgetService.instance.loadConfig();
+    if (!mounted) return;
+    final cfg = HomeWidgetService.instance.currentConfig;
+    final mediaSlots =
+        cfg.effectiveSlots.where((s) => !s.isBirthdayWidget).toList();
+
+    String? chosenSlotId;
+    bool createNewSlot = false;
+    if (mediaSlots.isEmpty) {
+      createNewSlot = true;
+    } else if (mediaSlots.length == 1 && mediaSlots.first.photos.isEmpty) {
+      chosenSlotId = mediaSlots.first.slotId;
+    } else {
+      final pick = await showAiModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        accentColor: _accent,
+        badgeIcon: Icons.widgets_rounded,
+        cueHint: 'picking a widget for selected gallery photos and videos',
+        contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        builder: (sheetCtx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Add ${selected.length} Item${selected.length == 1 ? '' : 's'} to Which Widget?',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Individual photos and videos are added to your widget playlist.',
+              style: TextStyle(color: Colors.grey[400], fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            for (final slot in mediaSlots)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(
+                  Icons.widgets_rounded,
+                  color: Color(0xFFFFD700),
+                ),
+                title: Text(
+                  slot.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  slot.photos.isEmpty
+                      ? 'Empty widget'
+                      : '${slot.photos.length} item${slot.photos.length == 1 ? '' : 's'} • ${slot.sourceLabel}',
+                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(sheetCtx, slot.slotId),
+              ),
+            const Divider(color: Colors.white12),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: const Icon(
+                Icons.add_circle_outline_rounded,
+                color: Color(0xFF38BDF8),
+              ),
+              title: Text(
+                'Create New Widget for $_displayGroupName',
+                style: const TextStyle(
+                  color: Color(0xFF38BDF8),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () => Navigator.pop(sheetCtx, '__new__'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || pick == null) return;
+      if (pick == '__new__') {
+        createNewSlot = true;
+      } else {
+        chosenSlotId = pick;
+      }
+    }
+
+    setState(() => _isAddingSelectionToWidget = true);
+    try {
+      final inputs = selected.map((img) {
+        final isVideo = img.isVideo;
+        final caption = (img.caption ?? '').trim();
+        return HomeWidgetPhotoInput(
+          id: 'gal_${img.imageId}',
+          imageUrl: img.imageUrl,
+          thumbnailUrl:
+              isVideo ? getCloudinaryVideoThumbnailUrl(img.imageUrl) : null,
+          mediaType: isVideo ? 'video' : 'image',
+          title: caption.isNotEmpty ? caption : _displayGroupName,
+          subtitle: isVideo ? 'Queendom Video' : 'Queendom Gallery',
+          groupId: widget.groupId,
+          groupName: _displayGroupName,
+        );
+      }).toList();
+
+      final added = await HomeWidgetService.instance.addItemsToSlot(
+        items: inputs,
+        slotId: chosenSlotId,
+        createNewSlot: createNewSlot,
+        newSlotName: createNewSlot ? _displayGroupName : null,
+        sourceLabel: _displayGroupName,
+      );
+      if (!mounted) return;
+      final activeSlot = HomeWidgetService.instance.currentConfig.activeSlot;
+      if (added > 0) {
+        final status = await HomeWidgetService.instance.getNativeStatus();
+        if (HomeWidgetService.instance.isDesktopPlatform) {
+          final isVis = status.slotDesktopVisible[activeSlot.slotId] ??
+              activeSlot.desktopWidgetVisible;
+          if (!isVis) {
+            await HomeWidgetService.instance.requestPinWidget(
+              slotId: activeSlot.slotId,
+            );
+          }
+        } else if (createNewSlot &&
+            status.canPin &&
+            !status.isSlotPlacedOnAndroid(activeSlot.slotId)) {
+          await HomeWidgetService.instance.requestPinWidget(
+            slotId: activeSlot.slotId,
+          );
+        }
+        if (!mounted) return;
+        setState(() {
+          _isWidgetSelectMode = false;
+          _selectedWidgetMediaIds.clear();
+        });
+        _snack(
+          '✅ Added $added item${added == 1 ? '' : 's'} to "${activeSlot.name}"!',
+        );
+      } else {
+        _snack('⚠️ Could not cache selected media for Home Widget.');
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingSelectionToWidget = false);
+    }
+  }
+
+  Widget _buildWidgetSelectionBar(List<GroupGalleryImage> allMedia) {
+    final selectedItems = allMedia
+        .where((img) => _selectedWidgetMediaIds.contains(img.imageId))
+        .toList();
+    final photoCount = selectedItems.where((m) => !m.isVideo).length;
+    final videoCount = selectedItems.where((m) => m.isVideo).length;
+    final breakdown = selectedItems.isEmpty
+        ? 'Tap photos or videos to pick'
+        : [
+            if (photoCount > 0)
+              '$photoCount photo${photoCount == 1 ? '' : 's'}',
+            if (videoCount > 0)
+              '$videoCount video${videoCount == 1 ? '' : 's'}',
+          ].join(' & ');
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF161426),
+          border: Border(
+            top: BorderSide(color: _accent.withValues(alpha: 0.4)),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Widget Picker (${selectedItems.length} selected)',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    breakdown,
+                    style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: _isAddingSelectionToWidget
+                  ? null
+                  : _toggleWidgetSelectMode,
+              child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+            ),
+            const SizedBox(width: 6),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700),
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: (selectedItems.isEmpty || _isAddingSelectionToWidget)
+                  ? null
+                  : () => _addSelectedMediaToWidget(allMedia),
+              icon: _isAddingSelectionToWidget
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.black,
+                      ),
+                    )
+                  : const Icon(Icons.widgets_rounded, size: 17),
+              label: const Text(
+                'Add to Widget',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
@@ -741,7 +1005,11 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
           child: Scaffold(
             backgroundColor: backgroundColor,
           appBar: _buildAppBar(originalImages, photos, videos),
-          floatingActionButton: ScaleTransition(
+          bottomNavigationBar:
+              _isWidgetSelectMode ? _buildWidgetSelectionBar(originalImages) : null,
+          floatingActionButton: _isWidgetSelectMode
+              ? null
+              : ScaleTransition(
             scale: _fabScaleAnim,
             child: ValueListenableBuilder<bool>(
               valueListenable: _isUploadingNotifier,
@@ -803,6 +1071,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
                       groupName: _displayGroupName,
                       accentColor: _accent,
                       currentUserId: currentUserId,
+                      isSelectionMode: _isWidgetSelectMode,
+                      selectedIds: _selectedWidgetMediaIds,
+                      onToggleSelect: _toggleWidgetMediaItem,
                       onUpload: _pickImages,
                       onPaste: isDesktop ? _handleDesktopPaste : null,
                       onDelete: (id) => ref
@@ -816,6 +1087,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
                       groupName: _displayGroupName,
                       accentColor: _accent,
                       currentUserId: currentUserId,
+                      isSelectionMode: _isWidgetSelectMode,
+                      selectedIds: _selectedWidgetMediaIds,
+                      onToggleSelect: _toggleWidgetMediaItem,
                       onUpload: _pickVideos,
                       onPaste: isDesktop ? _handleDesktopPaste : null,
                       onDelete: (id) => ref
@@ -1355,6 +1629,19 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
               ),
               const SizedBox(width: 8),
               _buildDesktopToolbarPill(
+                icon: Icon(
+                  Icons.widgets_rounded,
+                  color: _isWidgetSelectMode
+                      ? const Color(0xFFFFD700)
+                      : Colors.white70,
+                  size: 17,
+                ),
+                label: _isWidgetSelectMode ? 'Done Picking' : 'Add to Widget',
+                isActive: _isWidgetSelectMode,
+                onPressed: _toggleWidgetSelectMode,
+              ),
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
                 icon: const Icon(
                   Icons.copy_rounded,
                   color: Colors.white70,
@@ -1468,6 +1755,24 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             onPressed: _isDownloadingZip
                 ? null
                 : () => _showDownloadZipDialog(images),
+          ),
+
+          const SizedBox(width: 14),
+
+          // ── Select Individual Photos & Videos for Home Widget ──
+          _buildActionIconButton(
+            icon: Icon(
+              Icons.widgets_rounded,
+              color: _isWidgetSelectMode
+                  ? const Color(0xFFFFD700)
+                  : Colors.white70,
+              size: 19,
+            ),
+            tooltip: _isWidgetSelectMode
+                ? 'Exit widget picker'
+                : 'Pick photos & videos for widget',
+            isActive: _isWidgetSelectMode,
+            onPressed: _toggleWidgetSelectMode,
           ),
 
           const SizedBox(width: 14),
@@ -1857,19 +2162,20 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
                 context: context,
                 imageUrl: img.imageUrl,
               ),
-      onWallpaper: img.isVideo
-          ? null
-          : () => WallpaperAndWidgetSheet.show(
-                context,
-                photoId: 'gal_${img.imageId}',
-                imageUrl: img.imageUrl,
-                title: (img.caption?.trim().isNotEmpty ?? false)
-                    ? img.caption!.trim()
-                    : widget.groupName,
-                subtitle: 'Queendom Gallery',
-                groupId: widget.groupId,
-                groupName: widget.groupName,
-              ),
+      onWallpaper: () => WallpaperAndWidgetSheet.show(
+        context,
+        photoId: 'gal_${img.imageId}',
+        imageUrl: img.imageUrl,
+        thumbnailUrl:
+            img.isVideo ? getCloudinaryVideoThumbnailUrl(img.imageUrl) : null,
+        isVideo: img.isVideo,
+        title: (img.caption?.trim().isNotEmpty ?? false)
+            ? img.caption!.trim()
+            : widget.groupName,
+        subtitle: 'Queendom Gallery',
+        groupId: widget.groupId,
+        groupName: widget.groupName,
+      ),
       onDelete: () async {
         final ok = await _confirmDelete();
         if (ok == true) {
@@ -1882,7 +2188,7 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
       helpEntries: DesktopMediaViewerShortcuts.defaultMediaViewerHelp(
         isApple: isAppleDesktopPlatform(),
         hasLens: !img.isVideo,
-        hasWallpaper: !img.isVideo,
+        hasWallpaper: true,
       ),
       child: Scaffold(
       backgroundColor: Colors.black,
@@ -2127,27 +2433,36 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
                                     ),
 
                                   // ── Wallpaper & Home Widget ─────────────
-                                  if (!img.isVideo)
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.wallpaper_rounded,
-                                        color: Colors.white,
-                                      ),
-                                      tooltip: 'Wallpaper & Home Widget',
-                                      onPressed: () =>
-                                          WallpaperAndWidgetSheet.show(
-                                        context,
-                                        photoId: 'gal_${img.imageId}',
-                                        imageUrl: img.imageUrl,
-                                        title: (img.caption?.trim().isNotEmpty ??
-                                                false)
-                                            ? img.caption!.trim()
-                                            : widget.groupName,
-                                        subtitle: 'Queendom Gallery',
-                                        groupId: widget.groupId,
-                                        groupName: widget.groupName,
-                                      ),
+                                  IconButton(
+                                    icon: Icon(
+                                      img.isVideo
+                                          ? Icons.widgets_rounded
+                                          : Icons.wallpaper_rounded,
+                                      color: Colors.white,
                                     ),
+                                    tooltip: img.isVideo
+                                        ? 'Add Video to Home Widget'
+                                        : 'Wallpaper & Home Widget',
+                                    onPressed: () =>
+                                        WallpaperAndWidgetSheet.show(
+                                      context,
+                                      photoId: 'gal_${img.imageId}',
+                                      imageUrl: img.imageUrl,
+                                      thumbnailUrl: img.isVideo
+                                          ? getCloudinaryVideoThumbnailUrl(
+                                              img.imageUrl,
+                                            )
+                                          : null,
+                                      isVideo: img.isVideo,
+                                      title: (img.caption?.trim().isNotEmpty ??
+                                              false)
+                                          ? img.caption!.trim()
+                                          : widget.groupName,
+                                      subtitle: 'Queendom Gallery',
+                                      groupId: widget.groupId,
+                                      groupName: widget.groupName,
+                                    ),
+                                  ),
 
                                   // ── Set as Profile Pic ─────────────────
                                   if (!img.isVideo)
@@ -2602,6 +2917,9 @@ class _GalleryGrid extends ConsumerWidget {
   final String groupName;
   final Color accentColor;
   final String currentUserId;
+  final bool isSelectionMode;
+  final Set<String> selectedIds;
+  final ValueChanged<String>? onToggleSelect;
   final VoidCallback onUpload;
   final VoidCallback? onPaste;
   final Future<void> Function(String imageId) onDelete;
@@ -2613,6 +2931,9 @@ class _GalleryGrid extends ConsumerWidget {
     required this.groupName,
     required this.accentColor,
     required this.currentUserId,
+    this.isSelectionMode = false,
+    this.selectedIds = const {},
+    this.onToggleSelect,
     required this.onUpload,
     this.onPaste,
     required this.onDelete,
@@ -2807,34 +3128,48 @@ class _GalleryGrid extends ConsumerWidget {
                                   );
                                 },
                               ),
-                            if (!img.isVideo)
-                              ListTile(
-                                leading: const Icon(
-                                  Icons.wallpaper_rounded,
-                                  color: Color(0xFFFFD700),
-                                ),
-                                title: const Text('Wallpaper & Home Widget',
-                                    style: TextStyle(color: Colors.white)),
-                                subtitle: const Text(
-                                    'Set phone wallpaper or pin to widget',
-                                    style: TextStyle(
-                                        color: Colors.white54, fontSize: 12)),
-                                onTap: () {
-                                  Navigator.pop(ctx);
-                                  WallpaperAndWidgetSheet.show(
-                                    context,
-                                    photoId: 'gal_${img.imageId}',
-                                    imageUrl: img.imageUrl,
-                                    title:
-                                        (img.caption?.trim().isNotEmpty ?? false)
-                                            ? img.caption!.trim()
-                                            : groupName,
-                                    subtitle: 'Queendom Gallery',
-                                    groupId: groupId,
-                                    groupName: groupName,
-                                  );
-                                },
+                            ListTile(
+                              leading: Icon(
+                                img.isVideo
+                                    ? Icons.widgets_rounded
+                                    : Icons.wallpaper_rounded,
+                                color: const Color(0xFFFFD700),
                               ),
+                              title: Text(
+                                img.isVideo
+                                    ? 'Add Video to Home Widget'
+                                    : 'Wallpaper & Home Widget',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              subtitle: Text(
+                                img.isVideo
+                                    ? 'Pin this video to Home or Desktop Widget'
+                                    : 'Set phone wallpaper or pin to widget',
+                                style: const TextStyle(
+                                    color: Colors.white54, fontSize: 12),
+                              ),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                WallpaperAndWidgetSheet.show(
+                                  context,
+                                  photoId: 'gal_${img.imageId}',
+                                  imageUrl: img.imageUrl,
+                                  thumbnailUrl: img.isVideo
+                                      ? getCloudinaryVideoThumbnailUrl(
+                                          img.imageUrl,
+                                        )
+                                      : null,
+                                  isVideo: img.isVideo,
+                                  title:
+                                      (img.caption?.trim().isNotEmpty ?? false)
+                                          ? img.caption!.trim()
+                                          : groupName,
+                                  subtitle: 'Queendom Gallery',
+                                  groupId: groupId,
+                                  groupName: groupName,
+                                );
+                              },
+                            ),
                             if (!img.isVideo)
                               ListTile(
                                 leading: const Icon(
@@ -2866,6 +3201,14 @@ class _GalleryGrid extends ConsumerWidget {
                     );
                   }
 
+                  final isTileSelected =
+                      isSelectionMode && selectedIds.contains(img.imageId);
+                  final tileImageUrl = img.isVideo
+                      ? (getCloudinaryVideoThumbnailUrl(img.imageUrl,
+                              width: 420) ??
+                          img.imageUrl)
+                      : img.imageUrl;
+
                   final tileVisual = ClipRRect(
                     borderRadius:
                         BorderRadius.circular(useDesktopGrid ? 12 : 0),
@@ -2874,17 +3217,23 @@ class _GalleryGrid extends ConsumerWidget {
                         color: Colors.grey[900],
                         borderRadius:
                             BorderRadius.circular(useDesktopGrid ? 12 : 0),
-                        border: useDesktopGrid
+                        border: isTileSelected
                             ? Border.all(
-                                color: Colors.white.withValues(alpha: 0.08),
+                                color: const Color(0xFFFFD700),
+                                width: 2.5,
                               )
-                            : null,
+                            : (useDesktopGrid
+                                ? Border.all(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.08),
+                                  )
+                                : null),
                       ),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
                           CachedNetworkImage(
-                            imageUrl: img.imageUrl,
+                            imageUrl: tileImageUrl,
                             fit: BoxFit.cover,
                             memCacheWidth: 400,
                             errorWidget: (context, url, error) => Container(
@@ -2944,6 +3293,32 @@ class _GalleryGrid extends ConsumerWidget {
                               ),
                             ),
                           ],
+                          if (isSelectionMode)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: isTileSelected
+                                      ? const Color(0xFFFFD700)
+                                      : Colors.black54,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: isTileSelected
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: Colors.black,
+                                      )
+                                    : null,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2952,6 +3327,10 @@ class _GalleryGrid extends ConsumerWidget {
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
+                      if (isSelectionMode) {
+                        onToggleSelect?.call(img.imageId);
+                        return;
+                      }
                       if (img.isVideo) {
                         Navigator.push(
                           context,
@@ -3345,6 +3724,32 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.widgets_rounded,
+                                    color: Color(0xFFFFD700),
+                                  ),
+                                  tooltip: 'Add Video to Home Widget',
+                                  onPressed: () => WallpaperAndWidgetSheet.show(
+                                    context,
+                                    photoId: 'gal_${widget.video.imageId}',
+                                    imageUrl: widget.video.imageUrl,
+                                    thumbnailUrl:
+                                        getCloudinaryVideoThumbnailUrl(
+                                      widget.video.imageUrl,
+                                    ),
+                                    isVideo: true,
+                                    title: (widget.video.caption
+                                                ?.trim()
+                                                .isNotEmpty ??
+                                            false)
+                                        ? widget.video.caption!.trim()
+                                        : widget.groupName,
+                                    subtitle: 'Queendom Gallery',
+                                    groupId: widget.groupId,
+                                    groupName: widget.groupName,
+                                  ),
+                                ),
                                 IconButton(
                                   icon: _isDownloading
                                       ? SizedBox(

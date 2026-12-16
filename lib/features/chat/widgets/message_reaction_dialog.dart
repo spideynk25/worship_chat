@@ -1054,9 +1054,9 @@ class _ReactionUserTile extends StatelessWidget {
       );
     }
 
-    // Lookup user from Firestore
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: FirebaseFirestore.instance.collection('users').doc(userId).get(),
+    // Lookup user via live stream so name/profilePic stay fresh.
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('users').doc(userId).snapshots(),
       builder: (ctx, snap) {
         final data = snap.data?.data();
         final name = data?['name']?.toString() ?? 'Worship User';

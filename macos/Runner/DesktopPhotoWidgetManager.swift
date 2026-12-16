@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 import QuartzCore
@@ -5,20 +6,96 @@ import QuartzCore
 struct DesktopWidgetPhotoItem {
   let id: String
   let path: String
+  let mediaType: String
+  let videoPath: String
   let title: String
   let subtitle: String
   let groupId: String
   let groupName: String
+
+  var isVideo: Bool {
+    mediaType == "video" || !videoPath.isEmpty
+  }
 }
 
-/// Manages the native macOS Floating Desktop Photo Widget (`NSPanel`) and
-/// Top Menu Bar Quick Viewer (`NSStatusItem` + `NSPopover`), synchronized
+struct DesktopWidgetBirthdayItem {
+  let id: String
+  let celebrantName: String
+  let title: String
+  let month: Int
+  let day: Int
+  let year: Int
+  let isRecurring: Bool
+  let daysUntil: Int
+  let groupId: String
+  let groupName: String
+  let avatarPath: String
+
+  func computedDaysUntil() -> Int {
+    let cal = Calendar.current
+    let today = cal.startOfDay(for: Date())
+    var comps = DateComponents()
+    comps.year = isRecurring ? cal.component(.year, from: today) : max(1970, year)
+    comps.month = max(1, min(12, month))
+    comps.day = max(1, min(31, day))
+    guard var target = cal.date(from: comps) else { return daysUntil }
+    target = cal.startOfDay(for: target)
+    if isRecurring && target < today {
+      target = cal.date(byAdding: .year, value: 1, to: target) ?? target
+    }
+    return cal.dateComponents([.day], from: today, to: target).day ?? daysUntil
+  }
+
+  func formattedMonthDay() -> String {
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let m = names[max(0, min(11, month - 1))]
+    return "\(m) \(day)"
+  }
+}
+
+struct DesktopWidgetSlotState {
+  let slotId: String
+  var name: String
+  var kind: String
+  var photos: [DesktopWidgetPhotoItem]
+  var birthdays: [DesktopWidgetBirthdayItem]
+  var showUpcomingList: Bool
+  var currentIndex: Int
+  var showTitle: Bool
+  var sourceLabel: String
+  var isFrameVisible: Bool
+  var alwaysOnTop: Bool
+
+  var isBirthdayWidget: Bool {
+    kind == "birthday"
+  }
+
+  var itemCount: Int {
+    isBirthdayWidget ? birthdays.count : photos.count
+  }
+
+  func activePhoto() -> DesktopWidgetPhotoItem? {
+    guard !photos.isEmpty else { return nil }
+    let idx = max(0, min(currentIndex, photos.count - 1))
+    return photos[idx]
+  }
+
+  func activeBirthday() -> DesktopWidgetBirthdayItem? {
+    guard !birthdays.isEmpty else { return nil }
+    let idx = max(0, min(currentIndex, birthdays.count - 1))
+    return birthdays[idx]
+  }
+}
+
+/// Manages one or more independent macOS Floating Desktop Photo Widgets (`NSPanel`)
+/// and the Top Menu Bar Quick Viewer (`NSStatusItem` + `NSPopover`), synchronized
 /// bidirectionally with Flutter via [MethodChannel].
 final class DesktopPhotoWidgetManager: NSObject {
   static let shared = DesktopPhotoWidgetManager()
 
-  private let defaultsOriginXKey = "worship_desktop_widget_origin_x"
-  private let defaultsOriginYKey = "worship_desktop_widget_origin_y"
+  private let defaultSlotId = "default"
+  private let legacyDefaultsOriginXKey = "worship_desktop_widget_origin_x"
+  private let legacyDefaultsOriginYKey = "worship_desktop_widget_origin_y"
 
   private weak var eventsChannel: FlutterMethodChannel?
   private weak var hostWindow: NSWindow?
@@ -26,15 +103,32 @@ final class DesktopPhotoWidgetManager: NSObject {
   private var statusItem: NSStatusItem?
   private var popover: NSPopover?
   private var popoverVC: DesktopWidgetPopoverController?
-  private var panel: DesktopFloatingWidgetPanel?
-  private var cardView: DesktopWidgetCardView?
+  private var panelsBySlotId: [String: (panel: DesktopFloatingWidgetPanel, cardView: DesktopWidgetCardView)] = [:]
 
-  private var photos: [DesktopWidgetPhotoItem] = []
-  private var currentIndex: Int = 0
-  private var showTitle: Bool = true
-  private var sourceLabel: String = "Worship Chat"
-  private(set) var isFrameVisible: Bool = false
-  private(set) var alwaysOnTop: Bool = true
+  private var slots: [DesktopWidgetSlotState] = [
+    DesktopWidgetSlotState(
+      slotId: "default",
+      name: "Widget 1",
+      kind: "media",
+      photos: [],
+      birthdays: [],
+      showUpcomingList: true,
+      currentIndex: 0,
+      showTitle: true,
+      sourceLabel: "Worship Chat",
+      isFrameVisible: false,
+      alwaysOnTop: true
+    )
+  ]
+  private var selectedSlotId: String = "default"
+
+  var isFrameVisible: Bool {
+    selectedSlot().isFrameVisible
+  }
+
+  var alwaysOnTop: Bool {
+    selectedSlot().alwaysOnTop
+  }
 
   private override init() {
     super.init()
@@ -56,79 +150,224 @@ final class DesktopPhotoWidgetManager: NSObject {
     desktopVisible: Bool,
     alwaysOnTop: Bool
   ) {
-    var parsed: [DesktopWidgetPhotoItem] = []
-    for raw in rawPhotos {
-      let path = (raw["path"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { continue }
-      parsed.append(
-        DesktopWidgetPhotoItem(
-          id: (raw["id"] as? String) ?? path,
-          path: path,
-          title: (raw["title"] as? String) ?? "",
-          subtitle: (raw["subtitle"] as? String) ?? "",
-          groupId: (raw["groupId"] as? String) ?? "",
-          groupName: (raw["groupName"] as? String) ?? ""
+    let singleSlot: [String: Any] = [
+      "slotId": defaultSlotId,
+      "name": "Widget 1",
+      "photos": rawPhotos,
+      "currentIndex": currentIndex,
+      "showTitle": showTitle,
+      "sourceLabel": sourceLabel,
+      "desktopWidgetVisible": desktopVisible,
+      "desktopAlwaysOnTop": alwaysOnTop,
+    ]
+    updateMultiConfig(rawSlots: [singleSlot], selectedSlotId: defaultSlotId)
+  }
+
+  func updateMultiConfig(
+    rawSlots: [[String: Any]],
+    selectedSlotId: String?
+  ) {
+    var parsedSlots: [DesktopWidgetSlotState] = []
+    for (idx, rawSlot) in rawSlots.enumerated() {
+      let rawId = (rawSlot["slotId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let slotId = rawId.isEmpty ? (idx == 0 ? defaultSlotId : "slot_\(idx + 1)") : rawId
+      let rawName = (rawSlot["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let slotName = rawName.isEmpty ? "Widget \(idx + 1)" : rawName
+      let rawKind = (rawSlot["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "media"
+      let kind = rawKind == "birthday" ? "birthday" : "media"
+
+      let rawPhotos = rawSlot["photos"] as? [[String: Any]] ?? []
+      var parsedPhotos: [DesktopWidgetPhotoItem] = []
+      for raw in rawPhotos {
+        let path = (raw["path"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let videoPath = (raw["videoPath"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let mediaType = (raw["mediaType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "image"
+        let hasPath = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        let hasVideo = !videoPath.isEmpty && FileManager.default.fileExists(atPath: videoPath)
+        guard hasPath || hasVideo else { continue }
+        parsedPhotos.append(
+          DesktopWidgetPhotoItem(
+            id: (raw["id"] as? String) ?? (hasPath ? path : videoPath),
+            path: hasPath ? path : videoPath,
+            mediaType: (mediaType == "video" || hasVideo) ? "video" : "image",
+            videoPath: videoPath,
+            title: (raw["title"] as? String) ?? "",
+            subtitle: (raw["subtitle"] as? String) ?? "",
+            groupId: (raw["groupId"] as? String) ?? "",
+            groupName: (raw["groupName"] as? String) ?? ""
+          )
+        )
+      }
+
+      let rawBirthdays = rawSlot["birthdays"] as? [[String: Any]] ?? []
+      var parsedBirthdays: [DesktopWidgetBirthdayItem] = []
+      for rawB in rawBirthdays {
+        let bId = (rawB["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let celebrant = (rawB["celebrantName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = (rawB["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !bId.isEmpty || !celebrant.isEmpty || !title.isEmpty else { continue }
+        parsedBirthdays.append(
+          DesktopWidgetBirthdayItem(
+            id: bId,
+            celebrantName: celebrant.isEmpty ? title : celebrant,
+            title: title,
+            month: (rawB["month"] as? NSNumber)?.intValue ?? 1,
+            day: (rawB["day"] as? NSNumber)?.intValue ?? 1,
+            year: (rawB["year"] as? NSNumber)?.intValue ?? Calendar.current.component(.year, from: Date()),
+            isRecurring: (rawB["isRecurring"] as? Bool) ?? true,
+            daysUntil: (rawB["daysUntil"] as? NSNumber)?.intValue ?? 0,
+            groupId: (rawB["groupId"] as? String) ?? "",
+            groupName: (rawB["groupName"] as? String) ?? "",
+            avatarPath: (rawB["avatarPath"] as? String) ?? ""
+          )
+        )
+      }
+      if !parsedBirthdays.isEmpty {
+        parsedBirthdays.sort { $0.computedDaysUntil() < $1.computedDaysUntil() }
+      }
+
+      let count = kind == "birthday" ? parsedBirthdays.count : parsedPhotos.count
+      let rawIndex = (rawSlot["currentIndex"] as? NSNumber)?.intValue ?? 0
+      let safeIndex = count == 0 ? 0 : ((rawIndex % count) + count) % count
+      let showTitle = (rawSlot["showTitle"] as? Bool) ?? true
+      let showUpcomingList = (rawSlot["showUpcomingList"] as? Bool) ?? true
+      let rawLabel = (rawSlot["sourceLabel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let sourceLabel = rawLabel.isEmpty ? (kind == "birthday" ? "Birthdays" : "Worship Chat") : rawLabel
+      let visible = (rawSlot["desktopWidgetVisible"] as? Bool) ?? false
+      let alwaysOnTop = (rawSlot["desktopAlwaysOnTop"] as? Bool) ?? true
+
+      parsedSlots.append(
+        DesktopWidgetSlotState(
+          slotId: slotId,
+          name: slotName,
+          kind: kind,
+          photos: parsedPhotos,
+          birthdays: parsedBirthdays,
+          showUpcomingList: showUpcomingList,
+          currentIndex: safeIndex,
+          showTitle: showTitle,
+          sourceLabel: sourceLabel,
+          isFrameVisible: visible,
+          alwaysOnTop: alwaysOnTop
         )
       )
     }
 
+    if parsedSlots.isEmpty {
+      parsedSlots.append(
+        DesktopWidgetSlotState(
+          slotId: defaultSlotId,
+          name: "Widget 1",
+          kind: "media",
+          photos: [],
+          birthdays: [],
+          showUpcomingList: true,
+          currentIndex: 0,
+          showTitle: true,
+          sourceLabel: "Worship Chat",
+          isFrameVisible: false,
+          alwaysOnTop: true
+        )
+      )
+    }
+
+    let resolvedSelected: String = {
+      if let candidate = selectedSlotId?.trimmingCharacters(in: .whitespacesAndNewlines),
+         !candidate.isEmpty,
+         parsedSlots.contains(where: { $0.slotId == candidate }) {
+        return candidate
+      }
+      if parsedSlots.contains(where: { $0.slotId == self.selectedSlotId }) {
+        return self.selectedSlotId
+      }
+      return parsedSlots[0].slotId
+    }()
+
     DispatchQueue.main.async { [weak self] in
       guard let self = self else { return }
-      self.photos = parsed
-      if parsed.isEmpty {
-        self.currentIndex = 0
-      } else {
-        self.currentIndex = ((currentIndex % parsed.count) + parsed.count) % parsed.count
-      }
-      self.showTitle = showTitle
-      self.sourceLabel = sourceLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        ? "Worship Chat"
-        : sourceLabel
-      self.alwaysOnTop = alwaysOnTop
-      self.isFrameVisible = desktopVisible
+      self.slots = parsedSlots
+      self.selectedSlotId = resolvedSelected
       self.refreshViews()
     }
   }
 
-  func setDesktopOptions(visible: Bool?, alwaysOnTop: Bool?) {
+  func setDesktopOptions(slotId: String? = nil, visible: Bool?, alwaysOnTop: Bool?) {
     DispatchQueue.main.async { [weak self] in
       guard let self = self else { return }
-      if let v = visible {
-        self.isFrameVisible = v
-      }
-      if let pin = alwaysOnTop {
-        self.alwaysOnTop = pin
+      let targetId = self.resolveSlotId(slotId)
+      if let idx = self.slots.firstIndex(where: { $0.slotId == targetId }) {
+        if let v = visible {
+          self.slots[idx].isFrameVisible = v
+        }
+        if let pin = alwaysOnTop {
+          self.slots[idx].alwaysOnTop = pin
+        }
       }
       self.refreshViews()
     }
   }
 
   func statusSnapshot() -> [String: Any] {
+    var slotIndexes: [String: Int] = [:]
+    var slotVisible: [String: Bool] = [:]
+    var slotPins: [String: Bool] = [:]
+    var visibleCount = 0
+    for s in slots {
+      slotIndexes[s.slotId] = s.currentIndex
+      slotVisible[s.slotId] = s.isFrameVisible
+      slotPins[s.slotId] = s.alwaysOnTop
+      if s.isFrameVisible { visibleCount += 1 }
+    }
+    let active = selectedSlot()
     return [
-      "installedCount": isFrameVisible ? 1 : 0,
+      "installedCount": visibleCount,
       "canPin": true,
-      "currentIndex": currentIndex,
+      "currentIndex": active.currentIndex,
       "desktopSupported": true,
-      "desktopVisible": isFrameVisible,
-      "desktopAlwaysOnTop": alwaysOnTop,
+      "desktopVisible": active.isFrameVisible,
+      "desktopAlwaysOnTop": active.alwaysOnTop,
+      "slotIndexes": slotIndexes,
+      "slotDesktopVisible": slotVisible,
+      "slotDesktopAlwaysOnTop": slotPins,
     ]
   }
 
-  // MARK: - Actions from Floating Card or Menu Bar
+  // MARK: - Actions from Floating Cards or Menu Bar
 
-  func emitAction(_ action: String) {
+  func emitAction(_ action: String, slotId: String? = nil) {
+    let targetId = resolveSlotId(slotId)
+    let slot = slotForId(targetId)
     var args: [String: Any] = [
       "action": action,
-      "visible": isFrameVisible,
-      "alwaysOnTop": alwaysOnTop,
+      "slotId": slot.slotId,
+      "visible": slot.isFrameVisible,
+      "alwaysOnTop": slot.alwaysOnTop,
     ]
-    if let item = activePhoto() {
+    if slot.isBirthdayWidget {
+      if let bday = slot.activeBirthday() {
+        args["photoId"] = bday.id
+        args["groupId"] = bday.groupId
+        args["groupName"] = bday.groupName
+        args["title"] = bday.celebrantName
+        if bday.groupId.isEmpty && action == "open_gallery" {
+          args["action"] = "open_birthdays"
+          args["openBirthdays"] = true
+        }
+      } else if action == "open_gallery" || action == "open_settings" {
+        args["action"] = "open_settings"
+        args["openSettings"] = true
+      }
+    } else if let item = slot.activePhoto() {
       args["photoId"] = item.id
       args["groupId"] = item.groupId
       args["groupName"] = item.groupName
       args["title"] = item.title
+      args["mediaType"] = item.mediaType
+    } else if action == "open_gallery" || action == "open_settings" {
+      args["action"] = "open_settings"
+      args["openSettings"] = true
     }
-    if action == "open_gallery" {
+    if action == "open_gallery" || action == "open_settings" {
       popover?.performClose(nil)
       NSApp.activate(ignoringOtherApps: true)
       hostWindow?.makeKeyAndOrderFront(nil)
@@ -137,24 +376,50 @@ final class DesktopPhotoWidgetManager: NSObject {
   }
 
   func toggleFrameFromPopover() {
-    let nextVisible = !isFrameVisible
-    isFrameVisible = nextVisible
+    let targetId = resolveSlotId(nil)
+    guard let idx = slots.firstIndex(where: { $0.slotId == targetId }) else { return }
+    let nextVisible = !slots[idx].isFrameVisible
+    slots[idx].isFrameVisible = nextVisible
     refreshViews()
-    emitAction(nextVisible ? "show" : "closed")
+    emitAction(nextVisible ? "show" : "closed", slotId: targetId)
   }
 
-  func togglePinFromPopover() {
-    alwaysOnTop.toggle()
+  func togglePinFromPopover(slotId: String? = nil) {
+    let targetId = resolveSlotId(slotId)
+    guard let idx = slots.firstIndex(where: { $0.slotId == targetId }) else { return }
+    slots[idx].alwaysOnTop.toggle()
     refreshViews()
-    emitAction("toggle_pin")
+    emitAction("toggle_pin", slotId: targetId)
+  }
+
+  func cyclePopoverSlot(delta: Int) {
+    guard slots.count > 1 else { return }
+    let currentPos = slots.firstIndex(where: { $0.slotId == selectedSlotId }) ?? 0
+    let nextPos = ((currentPos + delta) % slots.count + slots.count) % slots.count
+    selectedSlotId = slots[nextPos].slotId
+    refreshViews()
   }
 
   // MARK: - Internal UI Management
 
-  func activePhoto() -> DesktopWidgetPhotoItem? {
-    guard !photos.isEmpty else { return nil }
-    let idx = max(0, min(currentIndex, photos.count - 1))
-    return photos[idx]
+  private func resolveSlotId(_ explicit: String?) -> String {
+    if let s = explicit?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !s.isEmpty,
+       slots.contains(where: { $0.slotId == s }) {
+      return s
+    }
+    if slots.contains(where: { $0.slotId == selectedSlotId }) {
+      return selectedSlotId
+    }
+    return slots[0].slotId
+  }
+
+  private func slotForId(_ slotId: String) -> DesktopWidgetSlotState {
+    return slots.first(where: { $0.slotId == slotId }) ?? slots[0]
+  }
+
+  private func selectedSlot() -> DesktopWidgetSlotState {
+    return slotForId(selectedSlotId)
   }
 
   private func ensureMenuBarItem() {
@@ -178,7 +443,7 @@ final class DesktopPhotoWidgetManager: NSObject {
     let pop = NSPopover()
     pop.behavior = .transient
     pop.contentViewController = vc
-    pop.contentSize = NSSize(width: 264, height: 348)
+    pop.contentSize = NSSize(width: 264, height: 374)
     self.popover = pop
     self.popoverVC = vc
   }
@@ -194,16 +459,27 @@ final class DesktopPhotoWidgetManager: NSObject {
     }
   }
 
-  private func ensurePanel() {
-    if panel != nil { return }
+  private func originKeys(for slotId: String) -> (xKey: String, yKey: String) {
+    if slotId == defaultSlotId {
+      return (legacyDefaultsOriginXKey, legacyDefaultsOriginYKey)
+    }
+    return ("worship_desktop_widget_origin_x_\(slotId)", "worship_desktop_widget_origin_y_\(slotId)")
+  }
+
+  private func ensurePanel(for slot: DesktopWidgetSlotState, slotIndex: Int) -> (panel: DesktopFloatingWidgetPanel, cardView: DesktopWidgetCardView) {
+    if let existing = panelsBySlotId[slot.slotId] {
+      return existing
+    }
     let size = NSSize(width: 260, height: 320)
-    let savedX = UserDefaults.standard.object(forKey: defaultsOriginXKey) as? Double
-    let savedY = UserDefaults.standard.object(forKey: defaultsOriginYKey) as? Double
+    let keys = originKeys(for: slot.slotId)
+    let savedX = UserDefaults.standard.object(forKey: keys.xKey) as? Double
+    let savedY = UserDefaults.standard.object(forKey: keys.yKey) as? Double
 
     let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
+    let stagger = CGFloat((slotIndex % 5) * 34)
     var origin = NSPoint(
-      x: visibleFrame.maxX - size.width - 28,
-      y: visibleFrame.maxY - size.height - 42
+      x: max(visibleFrame.minX + 16, visibleFrame.maxX - size.width - 28 - stagger),
+      y: max(visibleFrame.minY + 16, visibleFrame.maxY - size.height - 42 - stagger)
     )
     if let sx = savedX, let sy = savedY {
       let candidate = NSRect(x: sx, y: sy, width: size.width, height: size.height)
@@ -223,64 +499,83 @@ final class DesktopPhotoWidgetManager: NSObject {
     p.hasShadow = true
     p.isMovableByWindowBackground = true
     p.hidesOnDeactivate = false
-    p.onMovedOrigin = { [weak self] pt in
-      guard let self = self else { return }
-      UserDefaults.standard.set(Double(pt.x), forKey: self.defaultsOriginXKey)
-      UserDefaults.standard.set(Double(pt.y), forKey: self.defaultsOriginYKey)
+    let slotId = slot.slotId
+    p.onMovedOrigin = { pt in
+      UserDefaults.standard.set(Double(pt.x), forKey: keys.xKey)
+      UserDefaults.standard.set(Double(pt.y), forKey: keys.yKey)
     }
 
-    let view = DesktopWidgetCardView(frame: NSRect(origin: .zero, size: size), manager: self)
+    let view = DesktopWidgetCardView(
+      frame: NSRect(origin: .zero, size: size),
+      manager: self,
+      slotId: slotId,
+      isPopoverMode: false
+    )
     p.contentView = view
-    self.panel = p
-    self.cardView = view
+    let entry = (panel: p, cardView: view)
+    panelsBySlotId[slotId] = entry
+    return entry
   }
 
   private func refreshViews() {
-    let active = activePhoto()
-    let counter = photos.count > 1 ? "\(currentIndex + 1) / \(photos.count)" : ""
-    let hasMultiple = photos.count > 1
+    let validSlotIds = Set(slots.map { $0.slotId })
+    for (existingId, entry) in panelsBySlotId where !validSlotIds.contains(existingId) {
+      entry.panel.orderOut(nil)
+      panelsBySlotId.removeValue(forKey: existingId)
+    }
+
+    let selectedIdx = slots.firstIndex(where: { $0.slotId == selectedSlotId }) ?? 0
+    let activeSlot = slots[selectedIdx]
+    let activeCounter = activeSlot.itemCount > 1
+      ? "\(activeSlot.currentIndex + 1) / \(activeSlot.itemCount)"
+      : ""
 
     if let button = statusItem?.button {
-      let label = active?.title.isEmpty == false ? active!.title : sourceLabel
-      button.toolTip = active != nil ? "Worship Chat • \(label)" : "Worship Chat Desktop Widget"
+      let label: String = {
+        if activeSlot.isBirthdayWidget {
+          return activeSlot.activeBirthday()?.celebrantName ?? activeSlot.name
+        }
+        let photoTitle = activeSlot.activePhoto()?.title ?? ""
+        return photoTitle.isEmpty ? activeSlot.sourceLabel : photoTitle
+      }()
+      button.toolTip = activeSlot.itemCount > 0
+        ? "Worship Chat • \(activeSlot.name): \(label)"
+        : "Worship Chat Desktop Widget"
     }
 
     popoverVC?.applyState(
-      photo: active,
-      showTitle: showTitle,
-      sourceLabel: sourceLabel,
-      counterText: counter,
-      hasMultiple: hasMultiple,
-      isFrameVisible: isFrameVisible,
-      alwaysOnTop: alwaysOnTop
+      slot: activeSlot,
+      slotPositionText: slots.count > 1 ? "\(selectedIdx + 1)/\(slots.count)" : nil,
+      counterText: activeCounter
     )
 
-    if isFrameVisible {
-      ensurePanel()
-      applyPanelWindowLevel()
-      cardView?.applyState(
-        photo: active,
-        showTitle: showTitle,
-        sourceLabel: sourceLabel,
-        counterText: counter,
-        hasMultiple: hasMultiple,
-        alwaysOnTop: alwaysOnTop
-      )
-      panel?.orderFrontRegardless()
-    } else {
-      panel?.orderOut(nil)
+    for (idx, slot) in slots.enumerated() {
+      if slot.isFrameVisible {
+        let entry = ensurePanel(for: slot, slotIndex: idx)
+        applyPanelWindowLevel(entry.panel, alwaysOnTop: slot.alwaysOnTop)
+        let counter = slot.itemCount > 1
+          ? "\(slot.currentIndex + 1) / \(slot.itemCount)"
+          : ""
+        entry.cardView.applyState(
+          slot: slot,
+          counterText: counter
+        )
+        entry.panel.orderFrontRegardless()
+      } else if let entry = panelsBySlotId[slot.slotId] {
+        entry.cardView.stopVideo()
+        entry.panel.orderOut(nil)
+      }
     }
   }
 
-  private func applyPanelWindowLevel() {
-    guard let p = panel else { return }
+  private func applyPanelWindowLevel(_ panel: DesktopFloatingWidgetPanel, alwaysOnTop: Bool) {
     if alwaysOnTop {
-      p.level = .floating
-      p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      panel.level = .floating
+      panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     } else {
       let desktopLevel = Int(CGWindowLevelForKey(.desktopIconWindow)) + 1
-      p.level = NSWindow.Level(rawValue: desktopLevel)
-      p.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle, .stationary]
+      panel.level = NSWindow.Level(rawValue: desktopLevel)
+      panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle, .stationary]
     }
   }
 }
@@ -309,9 +604,27 @@ private final class DesktopFloatingWidgetPanel: NSPanel {
 private final class DesktopWidgetCardView: NSView {
   private weak var manager: DesktopPhotoWidgetManager?
   private let isPopoverMode: Bool
+  private var currentSlotId: String
 
   private let imageView = NSImageView()
-  private let emptyLabel = NSTextField(labelWithString: "No Photos Pinned\nSync a collection in Widget Settings")
+  private let videoContainer = NSView()
+  private var videoPlayer: AVQueuePlayer?
+  private var videoLooper: AVPlayerLooper?
+  private var videoLayer: AVPlayerLayer?
+  private var currentVideoPath: String?
+
+  private let videoBadgeContainer = NSView()
+  private let videoBadgeLabel = NSTextField(labelWithString: "▶ VIDEO")
+
+  private let birthdayContainer = NSView()
+  private let birthdayBadgeLabel = NSTextField(labelWithString: "BIRTHDAYS")
+  private let birthdayAvatarView = NSImageView()
+  private let birthdayNameLabel = NSTextField(labelWithString: "")
+  private let birthdayDateLabel = NSTextField(labelWithString: "")
+  private let birthdayUpcoming1 = NSTextField(labelWithString: "")
+  private let birthdayUpcoming2 = NSTextField(labelWithString: "")
+
+  private let emptyLabel = NSTextField(labelWithString: "No Photos Pinned\nClick to pick a photo or bookmark")
   private let scrimView = DesktopGradientView()
   private let titleLabel = NSTextField(labelWithString: "")
   private let subtitleLabel = NSTextField(labelWithString: "")
@@ -324,15 +637,73 @@ private final class DesktopWidgetCardView: NSView {
   private let controlsRow = NSStackView()
   private let topControlsRow = NSStackView()
 
-  init(frame: NSRect, manager: DesktopPhotoWidgetManager, isPopoverMode: Bool = false) {
+  init(
+    frame: NSRect,
+    manager: DesktopPhotoWidgetManager,
+    slotId: String = "default",
+    isPopoverMode: Bool = false
+  ) {
     self.manager = manager
+    self.currentSlotId = slotId
     self.isPopoverMode = isPopoverMode
     super.init(frame: frame)
     setupUI()
   }
 
+  deinit {
+    stopVideo()
+  }
+
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    videoLayer?.frame = videoContainer.bounds
+    CATransaction.commit()
+  }
+
+  func stopVideo() {
+    videoPlayer?.pause()
+    videoLooper?.disableLooping()
+    videoLooper = nil
+    videoPlayer = nil
+    videoLayer?.removeFromSuperlayer()
+    videoLayer = nil
+    currentVideoPath = nil
+    videoContainer.isHidden = true
+  }
+
+  private func playVideoIfNeeded(path: String) {
+    guard !isPopoverMode, !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
+      stopVideo()
+      return
+    }
+    if currentVideoPath == path && videoPlayer != nil {
+      videoContainer.isHidden = false
+      videoPlayer?.play()
+      return
+    }
+    stopVideo()
+    let item = AVPlayerItem(url: URL(fileURLWithPath: path))
+    let queue = AVQueuePlayer(items: [item])
+    queue.isMuted = true
+    queue.volume = 0.0
+    queue.actionAtItemEnd = .none
+    let looper = AVPlayerLooper(player: queue, templateItem: item)
+    let pLayer = AVPlayerLayer(player: queue)
+    pLayer.videoGravity = .resizeAspectFill
+    pLayer.frame = videoContainer.bounds
+    videoContainer.layer?.addSublayer(pLayer)
+    videoContainer.isHidden = false
+    self.videoPlayer = queue
+    self.videoLooper = looper
+    self.videoLayer = pLayer
+    self.currentVideoPath = path
+    queue.play()
   }
 
   private func setupUI() {
@@ -350,8 +721,80 @@ private final class DesktopWidgetCardView: NSView {
     imageView.layer?.masksToBounds = true
     addSubview(imageView)
 
+    videoContainer.translatesAutoresizingMaskIntoConstraints = false
+    videoContainer.wantsLayer = true
+    videoContainer.layer?.masksToBounds = true
+    videoContainer.isHidden = true
+    addSubview(videoContainer)
+
+    videoBadgeContainer.translatesAutoresizingMaskIntoConstraints = false
+    videoBadgeContainer.wantsLayer = true
+    videoBadgeContainer.layer?.backgroundColor = NSColor(calibratedRed: 0.059, green: 0.055, blue: 0.09, alpha: 0.82).cgColor
+    videoBadgeContainer.layer?.cornerRadius = 8
+    videoBadgeContainer.layer?.borderWidth = 0.8
+    videoBadgeContainer.layer?.borderColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 0.55).cgColor
+    videoBadgeContainer.isHidden = true
+    addSubview(videoBadgeContainer)
+
+    videoBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
+    videoBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+    videoBadgeLabel.font = NSFont.systemFont(ofSize: 9.5, weight: .bold)
+    videoBadgeContainer.addSubview(videoBadgeLabel)
+
+    birthdayContainer.translatesAutoresizingMaskIntoConstraints = false
+    birthdayContainer.wantsLayer = true
+    birthdayContainer.layer?.backgroundColor = NSColor(calibratedRed: 0.086, green: 0.078, blue: 0.149, alpha: 1.0).cgColor
+    birthdayContainer.isHidden = true
+    addSubview(birthdayContainer)
+
+    birthdayBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
+    birthdayBadgeLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .bold)
+    birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+    birthdayBadgeLabel.lineBreakMode = .byTruncatingTail
+    birthdayBadgeLabel.maximumNumberOfLines = 1
+    birthdayContainer.addSubview(birthdayBadgeLabel)
+
+    birthdayAvatarView.translatesAutoresizingMaskIntoConstraints = false
+    birthdayAvatarView.imageScaling = .scaleNone
+    birthdayAvatarView.wantsLayer = true
+    birthdayAvatarView.layer?.contentsGravity = .resizeAspectFill
+    birthdayAvatarView.layer?.cornerRadius = 16
+    birthdayAvatarView.layer?.masksToBounds = true
+    birthdayAvatarView.layer?.borderWidth = 1.5
+    birthdayAvatarView.layer?.borderColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 0.72).cgColor
+    birthdayContainer.addSubview(birthdayAvatarView)
+
+    birthdayNameLabel.translatesAutoresizingMaskIntoConstraints = false
+    birthdayNameLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .bold)
+    birthdayNameLabel.textColor = .white
+    birthdayNameLabel.alignment = .center
+    birthdayNameLabel.lineBreakMode = .byTruncatingTail
+    birthdayNameLabel.maximumNumberOfLines = 2
+    birthdayContainer.addSubview(birthdayNameLabel)
+
+    birthdayDateLabel.translatesAutoresizingMaskIntoConstraints = false
+    birthdayDateLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    birthdayDateLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.42, blue: 0.616, alpha: 1.0)
+    birthdayDateLabel.alignment = .center
+    birthdayDateLabel.lineBreakMode = .byTruncatingTail
+    birthdayDateLabel.maximumNumberOfLines = 1
+    birthdayContainer.addSubview(birthdayDateLabel)
+
+    for lbl in [birthdayUpcoming1, birthdayUpcoming2] {
+      lbl.translatesAutoresizingMaskIntoConstraints = false
+      lbl.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+      lbl.textColor = NSColor(white: 0.82, alpha: 1.0)
+      lbl.lineBreakMode = .byTruncatingTail
+      lbl.maximumNumberOfLines = 1
+      birthdayContainer.addSubview(lbl)
+    }
+
     let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
     imageView.addGestureRecognizer(clickGesture)
+    let videoClick = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
+    videoContainer.addGestureRecognizer(videoClick)
+    let bdayClick = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
+    birthdayContainer.addGestureRecognizer(bdayClick)
 
     emptyLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyLabel.alignment = .center
@@ -377,9 +820,9 @@ private final class DesktopWidgetCardView: NSView {
     subtitleLabel.maximumNumberOfLines = 1
     scrimView.addSubview(subtitleLabel)
 
-    configureCircleButton(prevButton, symbol: "chevron.left", tooltip: "Previous photo", action: #selector(onPrev))
-    configureCircleButton(shuffleButton, symbol: "shuffle", tooltip: "Shuffle photo", action: #selector(onShuffle), tint: NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0))
-    configureCircleButton(nextButton, symbol: "chevron.right", tooltip: "Next photo", action: #selector(onNext))
+    configureCircleButton(prevButton, symbol: "chevron.left", tooltip: "Previous", action: #selector(onPrev))
+    configureCircleButton(shuffleButton, symbol: "shuffle", tooltip: "Shuffle", action: #selector(onShuffle), tint: NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0))
+    configureCircleButton(nextButton, symbol: "chevron.right", tooltip: "Next", action: #selector(onNext))
 
     controlsRow.orientation = .horizontal
     controlsRow.spacing = 5
@@ -405,6 +848,48 @@ private final class DesktopWidgetCardView: NSView {
       imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
       imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
       imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+      videoContainer.topAnchor.constraint(equalTo: topAnchor),
+      videoContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+      videoContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+      videoContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+      videoBadgeContainer.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+      videoBadgeContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      videoBadgeLabel.topAnchor.constraint(equalTo: videoBadgeContainer.topAnchor, constant: 3),
+      videoBadgeLabel.bottomAnchor.constraint(equalTo: videoBadgeContainer.bottomAnchor, constant: -3),
+      videoBadgeLabel.leadingAnchor.constraint(equalTo: videoBadgeContainer.leadingAnchor, constant: 7),
+      videoBadgeLabel.trailingAnchor.constraint(equalTo: videoBadgeContainer.trailingAnchor, constant: -7),
+
+      birthdayContainer.topAnchor.constraint(equalTo: topAnchor),
+      birthdayContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
+      birthdayContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+      birthdayContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+      birthdayBadgeLabel.topAnchor.constraint(equalTo: birthdayContainer.topAnchor, constant: 14),
+      birthdayBadgeLabel.leadingAnchor.constraint(equalTo: birthdayContainer.leadingAnchor, constant: 12),
+      birthdayBadgeLabel.trailingAnchor.constraint(lessThanOrEqualTo: birthdayContainer.trailingAnchor, constant: -70),
+
+      birthdayAvatarView.topAnchor.constraint(equalTo: birthdayBadgeLabel.bottomAnchor, constant: 10),
+      birthdayAvatarView.centerXAnchor.constraint(equalTo: birthdayContainer.centerXAnchor),
+      birthdayAvatarView.widthAnchor.constraint(equalToConstant: isPopoverMode ? 72 : 84),
+      birthdayAvatarView.heightAnchor.constraint(equalToConstant: isPopoverMode ? 72 : 84),
+
+      birthdayNameLabel.topAnchor.constraint(equalTo: birthdayAvatarView.bottomAnchor, constant: 8),
+      birthdayNameLabel.leadingAnchor.constraint(equalTo: birthdayContainer.leadingAnchor, constant: 12),
+      birthdayNameLabel.trailingAnchor.constraint(equalTo: birthdayContainer.trailingAnchor, constant: -12),
+
+      birthdayDateLabel.topAnchor.constraint(equalTo: birthdayNameLabel.bottomAnchor, constant: 2),
+      birthdayDateLabel.leadingAnchor.constraint(equalTo: birthdayContainer.leadingAnchor, constant: 12),
+      birthdayDateLabel.trailingAnchor.constraint(equalTo: birthdayContainer.trailingAnchor, constant: -12),
+
+      birthdayUpcoming1.topAnchor.constraint(equalTo: birthdayDateLabel.bottomAnchor, constant: 10),
+      birthdayUpcoming1.leadingAnchor.constraint(equalTo: birthdayContainer.leadingAnchor, constant: 12),
+      birthdayUpcoming1.trailingAnchor.constraint(equalTo: birthdayContainer.trailingAnchor, constant: -12),
+
+      birthdayUpcoming2.topAnchor.constraint(equalTo: birthdayUpcoming1.bottomAnchor, constant: 3),
+      birthdayUpcoming2.leadingAnchor.constraint(equalTo: birthdayContainer.leadingAnchor, constant: 12),
+      birthdayUpcoming2.trailingAnchor.constraint(equalTo: birthdayContainer.trailingAnchor, constant: -12),
 
       emptyLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
       emptyLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -462,25 +947,11 @@ private final class DesktopWidgetCardView: NSView {
   }
 
   func applyState(
-    photo: DesktopWidgetPhotoItem?,
-    showTitle: Bool,
-    sourceLabel: String,
-    counterText: String,
-    hasMultiple: Bool,
-    alwaysOnTop: Bool
+    slot: DesktopWidgetSlotState,
+    counterText: String
   ) {
-    if let photo = photo, let img = NSImage(contentsOfFile: photo.path) {
-      imageView.isHidden = false
-      emptyLabel.isHidden = true
-      imageView.image = img
-      imageView.layer?.contents = img
-    } else {
-      imageView.isHidden = true
-      emptyLabel.isHidden = false
-      imageView.image = nil
-      imageView.layer?.contents = nil
-    }
-
+    self.currentSlotId = slot.slotId
+    let alwaysOnTop = slot.alwaysOnTop
     if #available(macOS 11.0, *), !isPopoverMode {
       let sym = alwaysOnTop ? "pin.fill" : "pin.slash"
       let config = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
@@ -491,13 +962,122 @@ private final class DesktopWidgetCardView: NSView {
       pinButton.toolTip = alwaysOnTop ? "Pinned Always on Top (click for Desktop layer)" : "Pinned to Desktop Layer (click for Always on Top)"
     }
 
+    if slot.isBirthdayWidget {
+      stopVideo()
+      imageView.isHidden = true
+      imageView.image = nil
+      videoBadgeContainer.isHidden = true
+
+      guard let active = slot.activeBirthday() else {
+        birthdayContainer.isHidden = true
+        emptyLabel.isHidden = false
+        emptyLabel.stringValue = "\(slot.name)\nClick to sync birthdays"
+        controlsRow.isHidden = true
+        scrimView.isHidden = true
+        return
+      }
+
+      emptyLabel.isHidden = true
+      birthdayContainer.isHidden = false
+
+      let days = active.computedDaysUntil()
+      if days == 0 {
+        birthdayBadgeLabel.stringValue = "🎂 TODAY"
+        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.38, blue: 0.58, alpha: 1.0)
+      } else if days == 1 {
+        birthdayBadgeLabel.stringValue = "TOMORROW"
+        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+      } else {
+        birthdayBadgeLabel.stringValue = "IN \(days) DAYS"
+        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+      }
+
+      if !active.avatarPath.isEmpty,
+         FileManager.default.fileExists(atPath: active.avatarPath),
+         let img = NSImage(contentsOfFile: active.avatarPath) {
+        birthdayAvatarView.image = img
+        birthdayAvatarView.layer?.contents = img
+      } else {
+        birthdayAvatarView.image = NSApp.applicationIconImage
+        birthdayAvatarView.layer?.contents = NSApp.applicationIconImage
+      }
+
+      birthdayNameLabel.stringValue = active.celebrantName
+      birthdayDateLabel.stringValue = days == 0
+        ? "\(active.formattedMonthDay()) • Celebrating Today 🎉"
+        : active.formattedMonthDay()
+
+      let upcomingLabels = [birthdayUpcoming1, birthdayUpcoming2]
+      for (offset, lbl) in upcomingLabels.enumerated() {
+        let upIdx = offset + 1
+        if slot.showUpcomingList && slot.birthdays.count > upIdx {
+          let nextEntry = slot.birthdays[(slot.currentIndex + upIdx) % slot.birthdays.count]
+          let nd = nextEntry.computedDaysUntil()
+          let cd = nd == 0 ? "Today" : (nd == 1 ? "Tomorrow" : "\(nd)d")
+          lbl.stringValue = "• \(nextEntry.celebrantName) — \(nextEntry.formattedMonthDay()) (\(cd))"
+          lbl.isHidden = false
+        } else {
+          lbl.isHidden = true
+        }
+      }
+
+      let hasMultiple = slot.birthdays.count > 1
+      shuffleButton.isHidden = true
+      controlsRow.isHidden = !hasMultiple
+      scrimView.isHidden = !hasMultiple
+      if hasMultiple {
+        titleLabel.isHidden = false
+        titleLabel.stringValue = slot.name
+        subtitleLabel.isHidden = false
+        subtitleLabel.stringValue = counterText
+      } else {
+        titleLabel.isHidden = true
+        subtitleLabel.isHidden = true
+      }
+      return
+    }
+
+    birthdayContainer.isHidden = true
+    shuffleButton.isHidden = false
+    let photo = slot.activePhoto()
+    if let photo = photo, let img = NSImage(contentsOfFile: photo.path) {
+      imageView.isHidden = false
+      emptyLabel.isHidden = true
+      imageView.image = img
+      imageView.layer?.contents = img
+      videoBadgeContainer.isHidden = !photo.isVideo
+      if photo.isVideo && !photo.videoPath.isEmpty {
+        playVideoIfNeeded(path: photo.videoPath)
+      } else {
+        stopVideo()
+      }
+    } else if let photo = photo, photo.isVideo, !photo.videoPath.isEmpty,
+              FileManager.default.fileExists(atPath: photo.videoPath) {
+      imageView.isHidden = true
+      emptyLabel.isHidden = true
+      imageView.image = nil
+      imageView.layer?.contents = nil
+      videoBadgeContainer.isHidden = false
+      playVideoIfNeeded(path: photo.videoPath)
+    } else {
+      stopVideo()
+      imageView.isHidden = true
+      videoBadgeContainer.isHidden = true
+      emptyLabel.isHidden = false
+      emptyLabel.stringValue = "\(slot.name)\nClick to pin a photo, video or bookmark"
+      imageView.image = nil
+      imageView.layer?.contents = nil
+    }
+
+    let hasMultiple = slot.photos.count > 1
+    let showTitle = slot.showTitle
     controlsRow.isHidden = !hasMultiple
     let hasPhoto = photo != nil
     scrimView.isHidden = !hasPhoto || (!showTitle && !hasMultiple)
 
     if showTitle, let photo = photo {
       titleLabel.isHidden = false
-      titleLabel.stringValue = photo.title.isEmpty ? sourceLabel : photo.title
+      titleLabel.stringValue = photo.title.isEmpty ? slot.sourceLabel : photo.title
       var sub = photo.subtitle
       if !sub.isEmpty && !counterText.isEmpty {
         sub = "\(sub) • \(counterText)"
@@ -513,28 +1093,28 @@ private final class DesktopWidgetCardView: NSView {
   }
 
   @objc private func handlePhotoClicked() {
-    manager?.emitAction("open_gallery")
+    manager?.emitAction("open_gallery", slotId: currentSlotId)
   }
 
   @objc private func onPrev() {
-    manager?.emitAction("prev")
+    manager?.emitAction("prev", slotId: currentSlotId)
   }
 
   @objc private func onShuffle() {
-    manager?.emitAction("shuffle")
+    manager?.emitAction("shuffle", slotId: currentSlotId)
   }
 
   @objc private func onNext() {
-    manager?.emitAction("next")
+    manager?.emitAction("next", slotId: currentSlotId)
   }
 
   @objc private func onTogglePin() {
-    manager?.togglePinFromPopover()
+    manager?.togglePinFromPopover(slotId: currentSlotId)
   }
 
   @objc private func onClose() {
-    manager?.setDesktopOptions(visible: false, alwaysOnTop: nil)
-    manager?.emitAction("closed")
+    manager?.setDesktopOptions(slotId: currentSlotId, visible: false, alwaysOnTop: nil)
+    manager?.emitAction("closed", slotId: currentSlotId)
   }
 }
 
@@ -568,6 +1148,10 @@ private final class DesktopGradientView: NSView {
 private final class DesktopWidgetPopoverController: NSViewController {
   private weak var manager: DesktopPhotoWidgetManager?
   private var cardView: DesktopWidgetCardView!
+  private let slotBar = NSStackView()
+  private let slotPrevBtn = NSButton()
+  private let slotTitleLabel = NSTextField(labelWithString: "Widget 1")
+  private let slotNextBtn = NSButton()
   private let frameToggleBtn = NSButton()
   private let pinToggleBtn = NSButton()
   private let openGalleryBtn = NSButton()
@@ -582,15 +1166,38 @@ private final class DesktopWidgetPopoverController: NSViewController {
   }
 
   override func loadView() {
-    let container = NSView(frame: NSRect(x: 0, y: 0, width: 264, height: 348))
+    let container = NSView(frame: NSRect(x: 0, y: 0, width: 264, height: 374))
     container.wantsLayer = true
     container.layer?.backgroundColor = NSColor(calibratedRed: 0.067, green: 0.06, blue: 0.115, alpha: 1.0).cgColor
+
+    slotPrevBtn.title = "‹"
+    slotPrevBtn.bezelStyle = .rounded
+    slotPrevBtn.target = self
+    slotPrevBtn.action = #selector(onPrevSlot)
+
+    slotNextBtn.title = "›"
+    slotNextBtn.bezelStyle = .rounded
+    slotNextBtn.target = self
+    slotNextBtn.action = #selector(onNextSlot)
+
+    slotTitleLabel.alignment = .center
+    slotTitleLabel.textColor = .white
+    slotTitleLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .bold)
+
+    slotBar.orientation = .horizontal
+    slotBar.spacing = 6
+    slotBar.translatesAutoresizingMaskIntoConstraints = false
+    slotBar.addArrangedSubview(slotPrevBtn)
+    slotBar.addArrangedSubview(slotTitleLabel)
+    slotBar.addArrangedSubview(slotNextBtn)
+    container.addSubview(slotBar)
 
     cardView = DesktopWidgetCardView(
       frame: NSRect(x: 12, y: 82, width: 240, height: 254),
       manager: manager!,
       isPopoverMode: true
     )
+    cardView.translatesAutoresizingMaskIntoConstraints = false
     container.addSubview(cardView)
 
     let styleButton: (NSButton, String, Selector) -> Void = { btn, title, sel in
@@ -615,6 +1222,16 @@ private final class DesktopWidgetPopoverController: NSViewController {
     container.addSubview(openGalleryBtn)
 
     NSLayoutConstraint.activate([
+      slotBar.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+      slotBar.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+      slotBar.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+      slotBar.heightAnchor.constraint(equalToConstant: 24),
+
+      cardView.topAnchor.constraint(equalTo: slotBar.bottomAnchor, constant: 6),
+      cardView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+      cardView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+      cardView.bottomAnchor.constraint(equalTo: topBtnRow.topAnchor, constant: -10),
+
       topBtnRow.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
       topBtnRow.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
       topBtnRow.bottomAnchor.constraint(equalTo: openGalleryBtn.topAnchor, constant: -6),
@@ -628,26 +1245,30 @@ private final class DesktopWidgetPopoverController: NSViewController {
   }
 
   func applyState(
-    photo: DesktopWidgetPhotoItem?,
-    showTitle: Bool,
-    sourceLabel: String,
-    counterText: String,
-    hasMultiple: Bool,
-    isFrameVisible: Bool,
-    alwaysOnTop: Bool
+    slot: DesktopWidgetSlotState,
+    slotPositionText: String?,
+    counterText: String
   ) {
     guard isViewLoaded else { return }
+    let hasSwitcher = slotPositionText != nil
+    slotBar.isHidden = !hasSwitcher
+    slotTitleLabel.stringValue = hasSwitcher ? "\(slot.name) (\(slotPositionText!))" : slot.name
     cardView.applyState(
-      photo: photo,
-      showTitle: showTitle,
-      sourceLabel: sourceLabel,
-      counterText: counterText,
-      hasMultiple: hasMultiple,
-      alwaysOnTop: alwaysOnTop
+      slot: slot,
+      counterText: counterText
     )
-    frameToggleBtn.title = isFrameVisible ? "Hide Frame" : "Show Frame"
-    pinToggleBtn.title = alwaysOnTop ? "On Top: ON" : "Desktop Pin"
-    openGalleryBtn.isEnabled = photo != nil
+    frameToggleBtn.title = slot.isFrameVisible ? "Hide Frame" : "Show Frame"
+    pinToggleBtn.title = slot.alwaysOnTop ? "On Top: ON" : "Desktop Pin"
+    openGalleryBtn.title = slot.isBirthdayWidget ? "Open Celebration" : "Open Gallery"
+    openGalleryBtn.isEnabled = slot.itemCount > 0
+  }
+
+  @objc private func onPrevSlot() {
+    manager?.cyclePopoverSlot(delta: -1)
+  }
+
+  @objc private func onNextSlot() {
+    manager?.cyclePopoverSlot(delta: 1)
   }
 
   @objc private func onToggleFrame() {

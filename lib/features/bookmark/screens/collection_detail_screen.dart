@@ -250,6 +250,82 @@ class _CollectionDetailScreenState
     List<BookmarkModel> bookmarks,
   ) async {
     if (_syncingWidget || bookmarks.isEmpty) return;
+
+    final cfg = HomeWidgetService.instance.currentConfig;
+    final slots = cfg.effectiveSlots;
+    String? chosenSlotId = slots.first.slotId;
+    bool createNewSlot = false;
+
+    if (slots.length > 1 || slots.first.photos.isNotEmpty) {
+      final pick = await showAiModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        accentColor: tabColor,
+        badgeIcon: Icons.widgets_rounded,
+        cueHint: 'choosing a widget for this collection',
+        contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+        builder: (sheetCtx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sync Collection to Which Widget?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final slot in slots)
+              ListTile(
+                leading: const Icon(Icons.widgets_rounded, color: tabColor),
+                title: Text(
+                  slot.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  slot.photos.isEmpty
+                      ? 'Empty'
+                      : '${slot.photos.length} photo${slot.photos.length == 1 ? '' : 's'} • ${slot.sourceLabel}',
+                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(sheetCtx, slot.slotId),
+              ),
+            Divider(color: Colors.white.withValues(alpha: 0.08)),
+            ListTile(
+              leading: const Icon(
+                Icons.add_to_photos_rounded,
+                color: Color(0xFF38BDF8),
+              ),
+              title: Text(
+                'Create New Widget for "${_collection.name}"',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: const Text(
+                'Keep existing widgets unchanged',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              onTap: () => Navigator.pop(sheetCtx, '__new__'),
+            ),
+          ],
+        ),
+      );
+      if (pick == null || !mounted) return;
+      if (pick == '__new__') {
+        createNewSlot = true;
+        chosenSlotId = null;
+      } else {
+        chosenSlotId = pick;
+      }
+    }
+
     setState(() => _syncingWidget = true);
     try {
       final items = bookmarks
@@ -267,12 +343,28 @@ class _CollectionDetailScreenState
       final count = await HomeWidgetService.instance.syncPlaylist(
         items: items,
         sourceLabel: _collection.name,
+        slotId: chosenSlotId,
+        createNewSlot: createNewSlot,
       );
+      if (!mounted) return;
+      final activeSlot = HomeWidgetService.instance.currentConfig.activeSlot;
+      if (count > 0 && createNewSlot) {
+        final nativeStatus =
+            await HomeWidgetService.instance.getNativeStatus();
+        if (!mounted) return;
+        if (HomeWidgetService.instance.isDesktopPlatform ||
+            (!nativeStatus.isSlotPlacedOnAndroid(activeSlot.slotId) &&
+                nativeStatus.canPin)) {
+          await HomeWidgetService.instance.requestPinWidget(
+            slotId: activeSlot.slotId,
+          );
+        }
+      }
       if (!mounted) return;
       AppSnackBar.show(
         context,
         message: count > 0
-            ? 'Synced $count photos from "${_collection.name}" to Home Widget!'
+            ? 'Synced $count photos from "${_collection.name}" to ${activeSlot.name}!'
             : 'Could not sync collection photos to Home Widget.',
       );
     } finally {

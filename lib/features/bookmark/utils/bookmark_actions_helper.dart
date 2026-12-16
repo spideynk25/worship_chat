@@ -6,12 +6,14 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/bookmark/widgets/save_to_collection_sheet.dart';
+import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
 import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/screens/recent_gallery_photos_screen.dart'
     show resolveGroupAccentColor;
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart'
     show galleryGroupsProvider;
 import 'package:worship_chat/features/settings/providers/queendom_customization_provider.dart';
+import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
 import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group.dart';
@@ -177,13 +179,36 @@ Future<bool> openGroupGalleryById({
   return true;
 }
 
-/// Opens the [GroupGalleryScreen] linked to a tapped Home/Desktop widget photo.
+/// Opens the [GroupGalleryScreen], [EventsCalendarPage], or
+/// [HomeWidgetSettingsScreen] linked to a tapped Home/Desktop widget.
 Future<bool> openWidgetGalleryTarget({
   required BuildContext context,
   required HomeWidgetGalleryTarget target,
   WidgetRef? ref,
   NavigatorState? navigator,
 }) async {
+  if (target.openSettings) {
+    final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
+    if (nav == null) return false;
+    await nav.push(
+      MaterialPageRoute(
+        builder: (_) => HomeWidgetSettingsScreen(
+          initialSlotId: target.slotId.trim().isNotEmpty ? target.slotId.trim() : null,
+        ),
+      ),
+    );
+    return true;
+  }
+  if (target.openBirthdays) {
+    final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
+    if (nav == null) return false;
+    await nav.push(
+      MaterialPageRoute(
+        builder: (_) => const EventsCalendarPage(),
+      ),
+    );
+    return true;
+  }
   if (!target.hasGroup) {
     if (context.mounted) {
       final label = target.title.trim();
@@ -191,7 +216,7 @@ Future<bool> openWidgetGalleryTarget({
         context,
         label.isNotEmpty
             ? 'Showing "$label" — pin from a group gallery to deep-link directly'
-            : 'Pin photos from a group gallery to open them directly',
+            : 'Pin photos or videos from a group gallery to open them directly',
       );
     }
     return false;

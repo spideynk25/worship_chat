@@ -9,8 +9,11 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
+import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
+import 'package:worship_chat/features/dashboard/utils/birthday_widget_sync_helper.dart';
 import 'package:worship_chat/features/dashboard/widgets/today_birthdays_slideshow_widget.dart';
+import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/queendom_badge_widget.dart';
@@ -1107,6 +1110,26 @@ class _EventsCalendarPageState extends ConsumerState<EventsCalendarPage> {
                 ),
               ),
             ),
+          IconButton(
+            tooltip: 'Birthday Home Widget',
+            icon: const Icon(Icons.widgets_rounded, color: Colors.white70),
+            onPressed: () async {
+              final navigator = Navigator.of(context);
+              await syncBirthdaysFromWidgetRef(ref, createIfNone: true);
+              if (!mounted) return;
+              final birthdaySlot = HomeWidgetService
+                  .instance.currentConfig.effectiveSlots
+                  .where((s) => s.isBirthdayWidget)
+                  .firstOrNull;
+              navigator.push(
+                MaterialPageRoute(
+                  builder: (_) => HomeWidgetSettingsScreen(
+                    initialSlotId: birthdaySlot?.slotId,
+                  ),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Refresh events',
             icon: const Icon(Icons.refresh_rounded, color: Colors.white70),

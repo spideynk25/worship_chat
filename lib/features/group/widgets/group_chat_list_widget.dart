@@ -10,7 +10,6 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
-import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/enums/message_status_enum.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
 import 'package:worship_chat/common/providers/message_edit_provider.dart';
@@ -22,7 +21,6 @@ import 'package:worship_chat/features/chat/widgets/media_group_widget.dart';
 import 'package:worship_chat/features/chat/widgets/sender_message_card.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
 import 'package:worship_chat/features/chat/widgets/forward_message_sheet.dart';
@@ -30,40 +28,6 @@ import 'package:worship_chat/features/chat/widgets/my_message_card.dart';
 import 'package:worship_chat/features/chat/widgets/smooth_swipe_to_reply.dart';
 import 'package:worship_chat/features/group/widgets/roleplay_message_card.dart';
 import 'package:worship_chat/models/user_model.dart';
-
-final _groupUserProvider =
-    FutureProvider.family<UserModel?, String>((ref, userId) async {
-  if (userId.isEmpty) return null;
-
-  String? currentAuthId;
-  try {
-    currentAuthId = FirebaseAuth.instance.currentUser?.uid;
-  } catch (_) {}
-  if (currentAuthId != null && userId == currentAuthId) {
-    if (Hive.isBoxOpen('userBox')) {
-      final currentUser = Hive.box<UserModel>('userBox').get('currentUser');
-      if (currentUser != null) return currentUser;
-    }
-  }
-
-  if (Hive.isBoxOpen('userBox')) {
-    final cached = Hive.box<UserModel>('userBox').get(userId);
-    if (cached != null) return cached;
-  }
-
-  try {
-    final doc =
-        await FirebaseFirestore.instance.collection('users').doc(userId).get();
-    if (doc.exists && doc.data() != null) {
-      final user = UserModel.fromMap(doc.data()!);
-      unawaited(cacheUserInHiveSafely(userId, user));
-      return user;
-    }
-  } catch (e) {
-    debugPrint('Error fetching user for group avatar: $e');
-  }
-  return null;
-});
 
 class GroupChatListWidget extends ConsumerStatefulWidget {
   final String groupId;
@@ -504,12 +468,22 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
     });
   }
 
-  String? _resolveCurrentUserId() {
+  String? _resolveCurrentUserId({bool listen = false}) {
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid != null && uid.isNotEmpty) return uid;
     } catch (_) {}
-    return ref.watch(userDataAuthProvider).value?.uid;
+    final providerUid = listen
+        ? ref.watch(userDataAuthProvider).value?.uid
+        : ref.read(userDataAuthProvider).value?.uid;
+    if (providerUid != null && providerUid.isNotEmpty) return providerUid;
+    try {
+      if (Hive.isBoxOpen('userBox')) {
+        final cachedUid = Hive.box<UserModel>('userBox').get('currentUser')?.uid;
+        if (cachedUid != null && cachedUid.isNotEmpty) return cachedUid;
+      }
+    } catch (_) {}
+    return null;
   }
 
   void _markMessageAsSeen(GroupChatMessageModel message) {
@@ -771,7 +745,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
         totalCount > effectiveCount ? totalCount - effectiveCount : 0;
     final visibleMessages = allMessages.sublist(startIndex);
     final hasMore = startIndex > 0;
-    final currentUserId = _resolveCurrentUserId();
+    final currentUserId = _resolveCurrentUserId(listen: true);
 
     final List<_GroupChatRow> rows = _buildRows(
       visibleMessages,
@@ -1144,11 +1118,19 @@ class _GroupMessageItemWidget extends ConsumerWidget {
 
     final senderUserAsync = isMyMessage
         ? null
-        : ref.watch(_groupUserProvider(firstMsg.senderId));
-    final senderPic = senderUserAsync?.value?.profilePic;
-    final myPic = currentUserProfilePic.isNotEmpty
-        ? currentUserProfilePic
-        : ref.watch(_groupUserProvider(currentUserId)).value?.profilePic;
+        : ref.watch(userByIdStreamProvider(firstMsg.senderId));
+    final senderPic = isMyMessage
+        ? null
+        : resolveLiveUserProfilePic(senderUserAsync?.value, null);
+    final myUser = isMyMessage
+        ? ref.watch(userByIdStreamProvider(currentUserId)).value
+        : null;
+    final myPic = isMyMessage
+        ? resolveLiveUserProfilePic(
+            myUser,
+            currentUserProfilePic.isNotEmpty ? currentUserProfilePic : null,
+          )
+        : null;
 
     // ── Is this a grouped media row? ─────────────────────────────────────────
     final isGroup = row.messages.length > 1 &&

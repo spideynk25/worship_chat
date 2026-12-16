@@ -41,79 +41,79 @@ class ContactList extends ConsumerWidget {
               itemCount: snapshot.data!.length,
               itemBuilder: (context, index) {
                 var chatContactData = snapshot.data![index];
-                // Uint8List? profileImage;
-                // if (chatContactData.profilePic != null) {
-                //   profileImage = base64Decode(chatContactData.profilePic!);
-                // }
-                String? profileImage = chatContactData.profilePic;
                 log("contact list fcm token: ${chatContactData.fcmToken}");
-                return Column(
-                  children: [
-                    InkWell(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => OneToOneChatScreen(
-                              name: chatContactData.name,
-                              uid: chatContactData.uid,
-                              fcmToken: chatContactData.fcmToken ?? "",
-                              unseenCount: chatContactData.unseenCount,
-                              profilePic: chatContactData.profilePic,
-                              chatBackgroundUrl:
-                                  chatContactData.chatBackgroundUrl,
+                return LiveUserProfileBuilder(
+                  userId: chatContactData.uid,
+                  fallbackUrl: chatContactData.profilePic,
+                  fallbackName: chatContactData.name,
+                  builder: (context, livePic, liveName, _) => Column(
+                    children: [
+                      InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => OneToOneChatScreen(
+                                name: liveName,
+                                uid: chatContactData.uid,
+                                fcmToken: chatContactData.fcmToken ?? "",
+                                unseenCount: chatContactData.unseenCount,
+                                profilePic: livePic,
+                                chatBackgroundUrl:
+                                    chatContactData.chatBackgroundUrl,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 8.0),
-                        child: ListTile(
-                          title: Text(chatContactData.name),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              chatContactData.lastMessage ?? "",
-                              style: const TextStyle(fontSize: 15),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8.0),
+                          child: ListTile(
+                            title: Text(liveName),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                chatContactData.lastMessage ?? "",
+                                style: const TextStyle(fontSize: 15),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                          leading: UserAvatar(
-                            url: profileImage,
-                            radius: 30,
-                          ),
-                          trailing: Column(
-                            children: [
-                              chatContactData.timeSent != null
-                                  ? Text(
-                                      DateFormat.Hm().format(
-                                        chatContactData.timeSent!,
-                                      ),
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        color: greyColor,
-                                      ),
-                                    )
-                                  : Text(""),
-                              SizedBox(height: 5),
-                              if (chatContactData.unseenCount != null &&
-                                  chatContactData.unseenCount != false)
-                                Container(
-                                  padding: EdgeInsets.all(3),
-                                  decoration: BoxDecoration(
-                                    color: tabColor,
-                                    borderRadius: BorderRadius.circular(10),
+                            leading: UserAvatar(
+                              url: livePic,
+                              radius: 30,
+                            ),
+                            trailing: Column(
+                              children: [
+                                chatContactData.timeSent != null
+                                    ? Text(
+                                        DateFormat.Hm().format(
+                                          chatContactData.timeSent!,
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          color: greyColor,
+                                        ),
+                                      )
+                                    : Text(""),
+                                SizedBox(height: 5),
+                                if (chatContactData.unseenCount != null &&
+                                    chatContactData.unseenCount != false)
+                                  Container(
+                                    padding: EdgeInsets.all(3),
+                                    decoration: BoxDecoration(
+                                      color: tabColor,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text("New Message"),
                                   ),
-                                  child: Text("New Message"),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const Divider(color: dividerColor, indent: 85),
-                  ],
+                      const Divider(color: dividerColor, indent: 85),
+                    ],
+                  ),
                 );
               },
             );

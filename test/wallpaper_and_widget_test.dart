@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
+import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
@@ -22,12 +23,20 @@ void main() {
   late List<MethodCall> recordedCalls;
   late int mockNativeCurrentIndex;
   late int mockInstalledWidgetCount;
+  late int mockBirthdayInstalledCount;
+  late bool mockExtractThumbShouldSucceed;
   late bool mockCanPin;
   late bool mockDesktopVisible;
   late bool mockDesktopAlwaysOnTop;
   late Map<String, dynamic>? mockPendingWidgetLaunch;
   late bool mockWallpaperSuccess;
   String? mockWallpaperErrorCode;
+
+  late Map<int, String> mockBindings;
+  late Map<String, int> mockSlotIndexes;
+  late List<Map<String, dynamic>> mockNativeExtraSlots;
+  late Map<String, bool> mockSlotDesktopVisible;
+  late Map<String, bool> mockSlotDesktopAlwaysOnTop;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -36,12 +45,19 @@ void main() {
     recordedCalls = [];
     mockNativeCurrentIndex = 0;
     mockInstalledWidgetCount = 1;
+    mockBirthdayInstalledCount = 0;
+    mockExtractThumbShouldSucceed = true;
     mockCanPin = true;
     mockDesktopVisible = false;
     mockDesktopAlwaysOnTop = true;
     mockPendingWidgetLaunch = null;
     mockWallpaperSuccess = true;
     mockWallpaperErrorCode = null;
+    mockBindings = {};
+    mockSlotIndexes = {};
+    mockNativeExtraSlots = [];
+    mockSlotDesktopVisible = {};
+    mockSlotDesktopAlwaysOnTop = {};
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(deviceChannel, (call) async {
@@ -59,6 +75,44 @@ void main() {
             if (args['desktopAlwaysOnTop'] is bool) {
               mockDesktopAlwaysOnTop = args['desktopAlwaysOnTop'] as bool;
             }
+            final slots = args['slots'];
+            if (slots is List && slots.length > 1) {
+              for (final raw in slots) {
+                if (raw is Map) {
+                  final sid = raw['slotId']?.toString();
+                  if (sid != null && sid.isNotEmpty) {
+                    if (raw['currentIndex'] is num) {
+                      mockSlotIndexes[sid] =
+                          (raw['currentIndex'] as num).toInt();
+                    }
+                    if (raw['desktopWidgetVisible'] is bool) {
+                      mockSlotDesktopVisible[sid] =
+                          raw['desktopWidgetVisible'] as bool;
+                    }
+                    if (raw['desktopAlwaysOnTop'] is bool) {
+                      mockSlotDesktopAlwaysOnTop[sid] =
+                          raw['desktopAlwaysOnTop'] as bool;
+                    }
+                  }
+                }
+              }
+            } else if (slots is List) {
+              for (final raw in slots) {
+                if (raw is Map) {
+                  final sid = raw['slotId']?.toString();
+                  if (sid != null && sid.isNotEmpty) {
+                    if (raw['desktopWidgetVisible'] is bool) {
+                      mockSlotDesktopVisible[sid] =
+                          raw['desktopWidgetVisible'] as bool;
+                    }
+                    if (raw['desktopAlwaysOnTop'] is bool) {
+                      mockSlotDesktopAlwaysOnTop[sid] =
+                          raw['desktopAlwaysOnTop'] as bool;
+                    }
+                  }
+                }
+              }
+            }
           }
           return true;
         case 'nextPhotoWidget':
@@ -73,11 +127,18 @@ void main() {
         case 'setDesktopWidgetOptions':
           final args = call.arguments as Map?;
           if (args != null) {
+            final sid = args['slotId']?.toString();
             if (args['visible'] is bool) {
               mockDesktopVisible = args['visible'] as bool;
+              if (sid != null && sid.isNotEmpty) {
+                mockSlotDesktopVisible[sid] = args['visible'] as bool;
+              }
             }
             if (args['alwaysOnTop'] is bool) {
               mockDesktopAlwaysOnTop = args['alwaysOnTop'] as bool;
+              if (sid != null && sid.isNotEmpty) {
+                mockSlotDesktopAlwaysOnTop[sid] = args['alwaysOnTop'] as bool;
+              }
             }
           }
           return true;
@@ -86,19 +147,67 @@ void main() {
           mockPendingWidgetLaunch = null;
           return payload;
         case 'requestPinPhotoWidget':
+          final args = call.arguments as Map?;
+          final sid = args?['slotId']?.toString();
           mockDesktopVisible = true;
+          if (sid != null && sid.isNotEmpty) {
+            mockSlotDesktopVisible[sid] = true;
+          }
           return mockCanPin;
+        case 'requestPinBirthdayWidget':
+          final args = call.arguments as Map?;
+          final sid = args?['slotId']?.toString();
+          mockBirthdayInstalledCount = 1;
+          mockDesktopVisible = true;
+          if (sid != null && sid.isNotEmpty) {
+            mockSlotDesktopVisible[sid] = true;
+          }
+          return mockCanPin;
+        case 'extractVideoThumbnail':
+          if (!mockExtractThumbShouldSucceed) return null;
+          final args = call.arguments as Map?;
+          final outputPath = args?['outputPath']?.toString();
+          if (outputPath == null || outputPath.isEmpty) return null;
+          final thumbFile = File(outputPath);
+          thumbFile.parent.createSync(recursive: true);
+          thumbFile.writeAsBytesSync(const [
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+            0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+            0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+            0x42, 0x60, 0x82,
+          ]);
+          return thumbFile.path;
         case 'getPhotoWidgetInfo':
           final isDesk = AppCapabilities.current.isDesktop;
           return <String, dynamic>{
             'installedCount': isDesk
-                ? (mockDesktopVisible ? 1 : 0)
+                ? (mockSlotDesktopVisible.isNotEmpty
+                    ? mockSlotDesktopVisible.values.where((v) => v).length
+                    : (mockDesktopVisible ? 1 : 0))
                 : mockInstalledWidgetCount,
+            'birthdayInstalledCount': isDesk ? 0 : mockBirthdayInstalledCount,
+            'birthdayCanPin': mockCanPin,
             'canPin': mockCanPin,
             'currentIndex': mockNativeCurrentIndex,
             'desktopSupported': isDesk,
             'desktopVisible': mockDesktopVisible,
             'desktopAlwaysOnTop': mockDesktopAlwaysOnTop,
+            if (mockBindings.isNotEmpty)
+              'bindings': {
+                for (final e in mockBindings.entries) '${e.key}': e.value,
+              },
+            if (mockSlotIndexes.isNotEmpty) 'slotIndexes': mockSlotIndexes,
+            if (mockSlotDesktopVisible.isNotEmpty)
+              'slotDesktopVisible': mockSlotDesktopVisible,
+            if (mockSlotDesktopAlwaysOnTop.isNotEmpty)
+              'slotDesktopAlwaysOnTop': mockSlotDesktopAlwaysOnTop,
+            if (mockNativeExtraSlots.isNotEmpty)
+              'nativeExtraSlots': mockNativeExtraSlots,
           };
         case 'setWallpaper':
         case 'setDesktopWallpaper':
@@ -535,7 +644,149 @@ void main() {
       };
       final pending = await service.consumePendingLaunchTarget();
       expect(pending?.groupId, 'grp_e1');
-      expect(await service.consumePendingLaunchTarget(), isNull);
+      expect(
+        await service.consumePendingLaunchTarget(),
+        isNull,
+      );
+      await service.disposeRuntime();
+    });
+
+    test('multi-slot widgets keep separate bookmarks, preserve cached files across slots, and sync independently via cloud & events', () async {
+      final bm1 = createSampleImageFile('bookmark_1.jpg');
+      final bm2 = createSampleImageFile('bookmark_2.png');
+      final bm3 = createSampleImageFile('bookmark_3.jpg');
+      Map<String, dynamic>? cloudPayload;
+
+      final service = HomeWidgetService(
+        directoryProviderOverride: () async => tempDir,
+        eventsChannelOverride: const MethodChannel('worship_chat/multi_widget_ev'),
+        isAndroidOverride: true,
+        cloudWriterOverride: (payload) async {
+          cloudPayload = payload;
+        },
+      );
+
+      // Pin first bookmark to default Widget 1
+      await service.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'bm_1',
+          localPath: bm1.path,
+          imageUrl: 'https://cdn.example.com/bm1.jpg',
+          title: 'Queen Aura',
+          groupId: 'g1',
+        ),
+        slotId: HomeWidgetConfig.defaultSlotId,
+        exclusive: true,
+      );
+
+      // Pin second bookmark into a brand new independent Widget 2
+      await service.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'bm_2',
+          localPath: bm2.path,
+          imageUrl: 'https://cdn.example.com/bm2.png',
+          title: 'Sacred Lotus',
+          groupId: 'g2',
+        ),
+        createNewSlot: true,
+        newSlotName: 'Bookmark Two',
+        exclusive: true,
+      );
+
+      var cfg = await service.loadConfig();
+      expect(cfg.effectiveSlots.length, 2);
+      final slot1 = cfg.effectiveSlots[0];
+      final slot2 = cfg.effectiveSlots[1];
+      expect(slot1.photos.map((p) => p.id), ['bm_1']);
+      expect(slot2.name, 'Bookmark Two');
+      expect(slot2.photos.map((p) => p.id), ['bm_2']);
+      expect(File(slot1.photos.first.localPath).existsSync(), isTrue);
+      expect(File(slot2.photos.first.localPath).existsSync(), isTrue);
+
+      // Adding/syncing bm_3 into Widget 2 must NOT disturb Widget 1 or delete bm_1's file!
+      await service.syncPlaylist(
+        slotId: slot2.slotId,
+        sourceLabel: 'Second Collection',
+        items: [
+          HomeWidgetPhotoInput(
+            id: 'bm_2',
+            localPath: bm2.path,
+            imageUrl: 'https://cdn.example.com/bm2.png',
+            title: 'Sacred Lotus',
+          ),
+          HomeWidgetPhotoInput(
+            id: 'bm_3',
+            localPath: bm3.path,
+            imageUrl: 'https://cdn.example.com/bm3.jpg',
+            title: 'Golden Crown',
+          ),
+        ],
+      );
+
+      await service.nextPhoto(slotId: slot2.slotId);
+      cfg = service.currentConfig;
+      expect(cfg.slotById(slot1.slotId).currentIndex, 0);
+      expect(cfg.slotById(slot1.slotId).photos.first.id, 'bm_1');
+      expect(cfg.slotById(slot2.slotId).currentIndex, 1);
+      expect(cfg.slotById(slot2.slotId).photos[1].id, 'bm_3');
+      expect(File(slot1.photos.first.localPath).existsSync(), isTrue);
+
+      // Cloud payload contains both independent slots.
+      expect((cloudPayload?['slots'] as List).length, 2);
+
+      // Native event for slot 2 only advances slot 2.
+      HomeWidgetGalleryTarget? openTarget;
+      await service.initialize(onOpenGallery: (t) => openTarget = t);
+      const codec = StandardMethodCodec();
+      final prevCall = codec.encodeMethodCall(
+        MethodCall('onPhotoWidgetTapped', {
+          'action': 'prev',
+          'slotId': slot2.slotId,
+        }),
+      );
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        'worship_chat/multi_widget_ev',
+        prevCall,
+        (_) {},
+      );
+      expect(service.currentConfig.slotById(slot2.slotId).currentIndex, 0);
+      expect(service.currentConfig.slotById(slot1.slotId).photos.first.id, 'bm_1');
+
+      // Native extra launcher slot adoption
+      mockBindings = {101: slot1.slotId, 102: 'slot_102'};
+      mockNativeExtraSlots = [
+        {'slotId': 'slot_102', 'name': 'Widget 3'},
+      ];
+      cfg = await service.loadConfig();
+      expect(cfg.effectiveSlots.any((s) => s.slotId == 'slot_102'), isTrue);
+      expect(cfg.appWidgetIdsForSlot('slot_102'), [102]);
+
+      // Tapping empty widget opens settings targeted to that slot
+      final settingsCall = codec.encodeMethodCall(
+        const MethodCall('onPhotoWidgetTapped', {
+          'action': 'open_settings',
+          'slotId': 'slot_102',
+          'openSettings': true,
+        }),
+      );
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        'worship_chat/multi_widget_ev',
+        settingsCall,
+        (_) {},
+      );
+      expect(openTarget?.openSettings, isTrue);
+      expect(openTarget?.slotId, 'slot_102');
+
+      // Deleting Widget 2 keeps Widget 1 intact
+      await service.deleteWidgetSlot(slot2.slotId);
+      expect(
+        service.currentConfig.effectiveSlots.any((s) => s.slotId == slot2.slotId),
+        isFalse,
+      );
+      expect(File(slot1.photos.first.localPath).existsSync(), isTrue);
+
       await service.disposeRuntime();
     });
   });
@@ -827,12 +1078,385 @@ void main() {
       expect(find.text('SET AS DESKTOP WALLPAPER'), findsOneWidget);
       expect(find.text('DESKTOP PHOTO WIDGET'), findsOneWidget);
       expect(find.text('Pin Photo to Desktop Widget'), findsOneWidget);
+      expect(find.text('Pin as New Separate Widget'), findsOneWidget);
       expect(find.text('Desktop Widget Settings & Sync'), findsOneWidget);
       expect(find.text('Fill Screen (Recommended)'), findsOneWidget);
       expect(find.text('Fit to Screen'), findsOneWidget);
       expect(find.text('Reveal in Finder'), findsOneWidget);
       expect(find.text('Pin Photo to Home Widget'), findsNothing);
       expect(find.text('Crop to Screen Before Applying'), findsNothing);
+    });
+
+    testWidgets('HomeWidgetSettingsScreen can add a 2nd independent widget and switch between bookmarks', (tester) async {
+      final f1 = createSampleImageFile('ui_bm_1.jpg');
+      final f2 = createSampleImageFile('ui_bm_2.jpg');
+
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'b1',
+          localPath: f1.path,
+          title: 'First Bookmark',
+        ),
+        exclusive: true,
+      );
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: HomeWidgetSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('YOUR WIDGETS (1)'), findsOneWidget);
+      expect(find.text('Widget 1'), findsOneWidget);
+      expect(find.text('First Bookmark'), findsOneWidget);
+
+      await tester.tap(find.text('Add Widget'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('YOUR WIDGETS (2)'), findsOneWidget);
+      expect(find.text('Widget 2'), findsOneWidget);
+      expect(find.text('No Photos Pinned'), findsOneWidget);
+
+      final slot2Id = HomeWidgetService.instance.currentConfig.activeSlot.slotId;
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'b2',
+          localPath: f2.path,
+          title: 'Second Bookmark',
+        ),
+        slotId: slot2Id,
+        exclusive: true,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Second Bookmark'), findsOneWidget);
+      expect(find.text('First Bookmark'), findsNothing);
+
+      // Switching back to Widget 1 shows First Bookmark again
+      await tester.tap(find.text('Widget 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('First Bookmark'), findsOneWidget);
+      expect(find.text('Second Bookmark'), findsNothing);
+
+      await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    testWidgets('WallpaperAndWidgetSheet lets user pin a second bookmark as a new separate widget', (tester) async {
+      final f1 = createSampleImageFile('sheet_bm_1.jpg');
+      final f2 = createSampleImageFile('sheet_bm_2.jpg');
+
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'sb1',
+          localPath: f1.path,
+          title: 'Bookmark Alpha',
+        ),
+        exclusive: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WallpaperAndWidgetSheet(
+              photoId: 'sb2',
+              localPath: f2.path,
+              title: 'Bookmark Beta',
+              subtitle: 'Bookmarks',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pin as New Separate Widget'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Pin as New Separate Widget'));
+      await tester.tap(find.text('Pin as New Separate Widget'));
+      await tester.pumpAndSettle();
+
+      final cfg = HomeWidgetService.instance.currentConfig;
+      expect(cfg.effectiveSlots.length, 2);
+      expect(cfg.effectiveSlots[0].photos.single.id, 'sb1');
+      expect(cfg.effectiveSlots[1].photos.single.id, 'sb2');
+    });
+
+    test('Video widget helpers identify videos, generate Cloudinary posters, and append individual media without wiping existing items', () async {
+      expect(looksLikeVideoPathOrUrl('/tmp/clip.mp4'), isTrue);
+      expect(looksLikeVideoPathOrUrl('https://res.cloudinary.com/demo/video/upload/v1/sample.mov'), isTrue);
+      expect(looksLikeVideoPathOrUrl('/tmp/photo.jpg'), isFalse);
+
+      expect(
+        getCloudinaryVideoThumbnailUrl(
+          'https://res.cloudinary.com/demo/video/upload/v1/worship_chat/clip.mp4',
+          width: 640,
+        ),
+        'https://res.cloudinary.com/demo/video/upload/so_0,f_jpg,q_auto,w_640,c_limit/v1/worship_chat/clip.jpg',
+      );
+
+      final img = createSampleImageFile('mix_photo.jpg');
+      final video = File('${tempDir.path}/mix_video.mp4')
+        ..writeAsBytesSync(const [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70]);
+
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'm_photo',
+          localPath: img.path,
+          title: 'Initial Photo',
+        ),
+        exclusive: true,
+      );
+
+      final added = await HomeWidgetService.instance.addItemsToSlot(
+        items: [
+          HomeWidgetPhotoInput(
+            id: 'm_photo',
+            localPath: img.path,
+            title: 'Duplicate Ignored',
+          ),
+          HomeWidgetPhotoInput(
+            id: 'm_video',
+            localPath: video.path,
+            mediaType: 'video',
+            title: 'Gallery Video',
+            subtitle: 'Pooja Gallery',
+          ),
+        ],
+      );
+
+      expect(added, 1);
+      final slot = HomeWidgetService.instance.currentConfig.activeSlot;
+      expect(slot.photos.length, 2);
+      expect(slot.photos.first.id, 'm_photo');
+      expect(slot.photos.last.id, 'm_video');
+      expect(slot.photos.last.isVideo, isTrue);
+      expect(File(slot.photos.last.videoLocalPath).existsSync(), isTrue);
+      expect(File(slot.photos.last.localPath).existsSync(), isTrue);
+
+      // Even if native video thumbnail extraction returns null, a valid PNG poster fallback is generated.
+      mockExtractThumbShouldSucceed = false;
+      final videoNoThumb = File('${tempDir.path}/fallback_video.mp4')
+        ..writeAsBytesSync(const [0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+      final addedFallback = await HomeWidgetService.instance.addItemsToSlot(
+        items: [
+          HomeWidgetPhotoInput(
+            id: 'm_video_fallback',
+            localPath: videoNoThumb.path,
+            mediaType: 'video',
+            title: 'Fallback Video',
+          ),
+        ],
+      );
+      expect(addedFallback, 1);
+      final fbItem = HomeWidgetService.instance.currentConfig.activeSlot.photos.last;
+      expect(fbItem.isVideo, isTrue);
+      expect(File(fbItem.localPath).existsSync(), isTrue);
+      expect(File(fbItem.localPath).readAsBytesSync().take(4).toList(), [0x89, 0x50, 0x4E, 0x47]);
+
+      await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    test('Birthday Home Widget calculates countdowns dynamically, syncs, filters, and roundtrips through cloud JSON', () async {
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+      final inTenDays = DateTime(now.year, now.month, now.day).add(const Duration(days: 10));
+      final avatar = createSampleImageFile('celebrant_pooja.jpg');
+
+      const fixedEntry = HomeWidgetBirthdayEntry(
+        id: 'b_fixed',
+        celebrantName: 'Pooja Hedge',
+        title: "Pooja's Birthday",
+        month: 10,
+        day: 13,
+        year: 1990,
+        isRecurring: true,
+        groupName: 'Main Pooja',
+      );
+      expect(fixedEntry.computeDaysUntil(reference: DateTime(2026, 10, 13)), 0);
+      expect(fixedEntry.countdownLabel(reference: DateTime(2026, 10, 13)), 'Today');
+      expect(fixedEntry.computeDaysUntil(reference: DateTime(2026, 10, 12)), 1);
+      expect(fixedEntry.countdownLabel(reference: DateTime(2026, 10, 12)), 'Tomorrow');
+      expect(fixedEntry.computeDaysUntil(reference: DateTime(2026, 10, 14)), 364);
+
+      final created = await HomeWidgetService.instance.createBirthdayWidgetSlot(
+        name: 'Birthdays',
+        birthdayFilter: 'all',
+        birthdays: [
+          HomeWidgetBirthdayInput(
+            id: 'bd_rash',
+            celebrantName: 'Rashmika Mandanna',
+            title: "Rashmika's Special Day",
+            month: inTenDays.month,
+            day: inTenDays.day,
+            year: 1996,
+            groupId: 'grp_rash',
+            groupName: 'Main Rashmika',
+            queendom: 'Aura',
+          ),
+          HomeWidgetBirthdayInput(
+            id: 'bd_pooja',
+            celebrantName: 'Pooja Hegde',
+            title: "Pooja's Birthday",
+            month: tomorrow.month,
+            day: tomorrow.day,
+            year: 1990,
+            groupId: 'grp_pooja',
+            groupName: 'Main Pooja',
+            queendom: 'Main',
+            localAvatarPath: avatar.path,
+          ),
+        ],
+      );
+
+      expect(created.isBirthdayWidget, isTrue);
+      expect(created.birthdays.length, 2);
+      // Nearest birthday sorts first.
+      expect(created.birthdays.first.id, 'bd_pooja');
+      expect(File(created.birthdays.first.localAvatarPath).existsSync(), isTrue);
+
+      await HomeWidgetService.instance.nextPhoto(slotId: created.slotId);
+      expect(HomeWidgetService.instance.currentConfig.slotById(created.slotId).currentIndex, 1);
+
+      await HomeWidgetService.instance.updateBirthdayPreferences(
+        slotId: created.slotId,
+        birthdayFilter: 'rashmika',
+        showUpcomingList: false,
+      );
+      final updated = HomeWidgetService.instance.currentConfig.slotById(created.slotId);
+      expect(updated.birthdayFilter, 'rashmika');
+      expect(updated.showUpcomingList, isFalse);
+
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+      final pinned = await HomeWidgetService.instance.requestPinBirthdayWidget(
+        slotId: created.slotId,
+      );
+      expect(pinned, isTrue);
+      expect(
+        recordedCalls.any((c) => c.method == 'requestPinBirthdayWidget'),
+        isTrue,
+      );
+
+      final cloudPayload = HomeWidgetService.instance.currentConfig.toCloudMap();
+      HomeWidgetService.instance.configNotifier.value = const HomeWidgetConfig();
+      final applied = await HomeWidgetService.instance.applyCloudPayload(
+        cloudPayload,
+        force: true,
+      );
+      expect(applied, isTrue);
+      final restored = HomeWidgetService.instance.currentConfig.slotById(created.slotId);
+      expect(restored.kind, HomeWidgetKind.birthday);
+      expect(restored.birthdays.length, 2);
+
+      await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    testWidgets('WallpaperAndWidgetSheet hides wallpaper section for videos and pins as video widget', (tester) async {
+      final poster = createSampleImageFile('video_thumb.png');
+      final video = File('${tempDir.path}/sheet_video.mp4')
+        ..writeAsBytesSync(const [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70]);
+
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WallpaperAndWidgetSheet(
+              photoId: 'vid_1',
+              localPath: video.path,
+              thumbnailUrl: poster.path,
+              isVideo: true,
+              title: 'Stage Highlight',
+              subtitle: 'Main Pooja',
+              groupId: 'grp_1',
+              groupName: 'Main Pooja',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('HOME SCREEN VIDEO WIDGET'), findsOneWidget);
+      expect(find.text('Pin Video to Home Widget'), findsOneWidget);
+      expect(find.text('Set as Phone Wallpaper'), findsNothing);
+
+      await tester.ensureVisible(find.text('Pin Video to Home Widget'));
+      await tester.tap(find.text('Pin Video to Home Widget'));
+      await tester.pumpAndSettle();
+
+      final slot = HomeWidgetService.instance.currentConfig.activeSlot;
+      expect(slot.photos.length, 1);
+      expect(slot.photos.single.id, 'vid_1');
+      expect(slot.photos.single.isVideo, isTrue);
+
+      await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    testWidgets('HomeWidgetSettingsScreen renders Birthday widget controls and pins Birthday widget', (tester) async {
+      final now = DateTime.now();
+      final avatar = createSampleImageFile('ui_bday.jpg');
+
+      final slot = await HomeWidgetService.instance.createBirthdayWidgetSlot(
+        name: 'Royal Birthdays',
+        birthdays: [
+          HomeWidgetBirthdayInput(
+            id: 'ui_bd_1',
+            celebrantName: 'Pooja Hegde',
+            title: "Pooja's Birthday",
+            month: now.month,
+            day: now.day,
+            year: 1990,
+            groupName: 'Main Pooja',
+            localAvatarPath: avatar.path,
+          ),
+          HomeWidgetBirthdayInput(
+            id: 'ui_bd_2',
+            celebrantName: 'Rashmika Mandanna',
+            title: "Rashmika's Birthday",
+            month: now.add(const Duration(days: 5)).month,
+            day: now.add(const Duration(days: 5)).day,
+            year: 1996,
+            groupName: 'Main Rashmika',
+          ),
+        ],
+      );
+
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: HomeWidgetSettingsScreen(initialSlotId: slot.slotId),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add Birthdays'), findsOneWidget);
+      expect(find.text('Show Upcoming Birthdays List'), findsOneWidget);
+      expect(find.text('Add Birthday Widget to Home Screen'), findsOneWidget);
+      expect(find.text('Pooja Hegde'), findsWidgets);
+
+      await tester.ensureVisible(find.text('Add Birthday Widget to Home Screen'));
+      await tester.tap(find.text('Add Birthday Widget to Home Screen'));
+      await tester.pumpAndSettle();
+
+      expect(
+        recordedCalls.any((c) => c.method == 'requestPinBirthdayWidget'),
+        isTrue,
+      );
+
+      await HomeWidgetService.instance.disposeRuntime();
     });
   });
 }

@@ -199,35 +199,43 @@ class _HeroHeader extends StatelessWidget {
     required this.userId,
   });
 
+  Widget _fallbackGradient() {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            appBarColor,
+            tabColor.withValues(alpha: 0.4),
+            backgroundColor,
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isOnline = user?.isOnline ?? false;
+    final resolvedPic = resolveLiveUserProfilePic(user, profilePic) ?? '';
+    final resolvedName = resolveLiveUserDisplayName(user, name);
 
     return Stack(
       fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
-        if (profilePic.isNotEmpty)
+        if (resolvedPic.isNotEmpty)
           CachedNetworkImage(
-            imageUrl: profilePic,
+            imageUrl: resolvedPic,
             fit: BoxFit.cover,
             color: Colors.black.withValues(alpha: 0.55),
             colorBlendMode: BlendMode.darken,
+            placeholder: (_, _) => _fallbackGradient(),
+            errorWidget: (_, _, _) => _fallbackGradient(),
           )
         else
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  appBarColor,
-                  tabColor.withValues(alpha: 0.4),
-                  backgroundColor,
-                ],
-              ),
-            ),
-          ),
+          _fallbackGradient(),
         Positioned(
           bottom: 0,
           left: 0,
@@ -251,14 +259,14 @@ class _HeroHeader extends StatelessWidget {
             children: [
               GestureDetector(
                 onTap: () {
-                  if (profilePic.isNotEmpty) {
+                  if (resolvedPic.isNotEmpty) {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => _FullScreenImage(
-                          imageUrl: profilePic,
+                          imageUrl: resolvedPic,
                           heroTag: 'profile_$userId',
-                          label: name,
+                          label: resolvedName,
                         ),
                       ),
                     );
@@ -293,7 +301,7 @@ class _HeroHeader extends StatelessWidget {
                     Hero(
                       tag: 'profile_$userId',
                       child: UserAvatar(
-                        url: profilePic.isNotEmpty ? profilePic : null,
+                        url: resolvedPic.isNotEmpty ? resolvedPic : null,
                         radius: 50,
                       ),
                     ),

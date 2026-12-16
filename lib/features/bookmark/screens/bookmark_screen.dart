@@ -1598,11 +1598,11 @@ class BookmarkFullscreenViewerState
                                     : const Stream.empty(),
                                 builder: (context, snapshot) {
                                   final data = snapshot.data?.data();
-                                  final pic =
-                                      (data?['profilePic'] as String?)
-                                              ?.isNotEmpty ==
-                                          true
-                                      ? data!['profilePic'] as String
+                                  final hasLivePicField =
+                                      data != null &&
+                                      data.containsKey('profilePic');
+                                  final pic = hasLivePicField
+                                      ? (data['profilePic'] as String?) ?? ''
                                       : bm.userProfilePic;
                                   final rawName =
                                       (data?['name'] as String?)?.isNotEmpty ==

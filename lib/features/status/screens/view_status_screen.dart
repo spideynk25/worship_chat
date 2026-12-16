@@ -803,49 +803,62 @@ class _ViewStatusesScreenState extends ConsumerState<ViewStatusesScreen>
                           onPressed: () => Navigator.pop(context),
                         ),
                         const SizedBox(width: 6),
-                        UserAvatar(
-                          url: currentStatus['profilePic'] as String?,
-                          radius: 18,
-                        ),
-                        const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                currentStatus['userName'] as String,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  shadows: [
-                                    Shadow(
-                                      blurRadius: 8,
-                                      color: Colors.black54,
-                                    ),
-                                  ],
+                          child: LiveUserProfileBuilder(
+                            userId: currentStatus['uid']?.toString() ?? '',
+                            fallbackUrl: currentStatus['profilePic'] as String?,
+                            fallbackName:
+                                currentStatus['userName']?.toString() ?? 'User',
+                            builder: (context, livePic, liveName, _) => Row(
+                              children: [
+                                UserAvatar(
+                                  url: livePic,
+                                  radius: 18,
                                 ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                _formatTimeAgo(
-                                  parseFirestoreTimestamp(
-                                    currentStatus['timeCreated'],
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        liveName,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                          shadows: [
+                                            Shadow(
+                                              blurRadius: 8,
+                                              color: Colors.black54,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        _formatTimeAgo(
+                                          parseFirestoreTimestamp(
+                                            currentStatus['timeCreated'],
+                                          ),
+                                        ),
+                                        style: const TextStyle(
+                                          color: Colors.white60,
+                                          fontSize: 11,
+                                          shadows: [
+                                            Shadow(
+                                              blurRadius: 6,
+                                              color: Colors.black45,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                style: const TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 11,
-                                  shadows: [
-                                    Shadow(
-                                      blurRadius: 6,
-                                      color: Colors.black45,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                         if (currentIsVideo)
@@ -1603,58 +1616,64 @@ class _ViewersSheet extends ConsumerWidget {
                           itemBuilder: (_, i) {
                             final v = viewers[i];
                             final seenAt = v['seenAt'] as DateTime?;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                children: [
-                                  Stack(
-                                    children: [
-                                      UserAvatar(
-                                        url: v['profilePic'] as String?,
-                                        radius: 22,
-                                      ),
-                                      Positioned(
-                                        bottom: 0,
-                                        right: 0,
-                                        child: Container(
-                                          width: 14,
-                                          height: 14,
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFF34C759),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.check,
-                                            color: Colors.white,
-                                            size: 9,
+                            return LiveUserProfileBuilder(
+                              userId: v['uid']?.toString() ?? '',
+                              fallbackUrl: v['profilePic'] as String?,
+                              fallbackName:
+                                  v['userName'] as String? ?? 'Unknown',
+                              builder: (context, livePic, liveName, _) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Stack(
+                                      children: [
+                                        UserAvatar(
+                                          url: livePic,
+                                          radius: 22,
+                                        ),
+                                        Positioned(
+                                          bottom: 0,
+                                          right: 0,
+                                          child: Container(
+                                            width: 14,
+                                            height: 14,
+                                            decoration: const BoxDecoration(
+                                              color: Color(0xFF34C759),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.check,
+                                              color: Colors.white,
+                                              size: 9,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      v['userName'] as String? ?? 'Unknown',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 14,
+                                      ],
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        liveName,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: 14,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (seenAt != null)
-                                    Text(
-                                      DateFormat('h:mm a').format(seenAt),
-                                      style: const TextStyle(
-                                        color: Colors.white38,
-                                        fontSize: 11,
+                                    if (seenAt != null)
+                                      Text(
+                                        DateFormat('h:mm a').format(seenAt),
+                                        style: const TextStyle(
+                                          color: Colors.white38,
+                                          fontSize: 11,
+                                        ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             );
                           },

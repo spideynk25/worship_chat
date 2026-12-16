@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 
@@ -109,33 +110,57 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         }
       case "updatePhotoWidget":
         let args = call.arguments as? [String: Any] ?? [:]
-        let photos = args["photos"] as? [[String: Any]] ?? []
-        let currentIndex = (args["currentIndex"] as? NSNumber)?.intValue ?? 0
-        let showTitle = (args["showTitle"] as? Bool) ?? true
-        let sourceLabel = (args["sourceLabel"] as? String) ?? "Worship Chat"
-        let visible = (args["desktopWidgetVisible"] as? Bool) ?? DesktopPhotoWidgetManager.shared.isFrameVisible
-        let alwaysOnTop = (args["desktopAlwaysOnTop"] as? Bool) ?? DesktopPhotoWidgetManager.shared.alwaysOnTop
-        DesktopPhotoWidgetManager.shared.updateConfig(
-          rawPhotos: photos,
-          currentIndex: currentIndex,
-          showTitle: showTitle,
-          sourceLabel: sourceLabel,
-          desktopVisible: visible,
-          alwaysOnTop: alwaysOnTop
-        )
+        if let rawSlots = args["slots"] as? [[String: Any]], !rawSlots.isEmpty {
+          let selectedSlotId = args["selectedSlotId"] as? String
+          DesktopPhotoWidgetManager.shared.updateMultiConfig(
+            rawSlots: rawSlots,
+            selectedSlotId: selectedSlotId
+          )
+        } else {
+          let photos = args["photos"] as? [[String: Any]] ?? []
+          let currentIndex = (args["currentIndex"] as? NSNumber)?.intValue ?? 0
+          let showTitle = (args["showTitle"] as? Bool) ?? true
+          let sourceLabel = (args["sourceLabel"] as? String) ?? "Worship Chat"
+          let visible = (args["desktopWidgetVisible"] as? Bool) ?? DesktopPhotoWidgetManager.shared.isFrameVisible
+          let alwaysOnTop = (args["desktopAlwaysOnTop"] as? Bool) ?? DesktopPhotoWidgetManager.shared.alwaysOnTop
+          DesktopPhotoWidgetManager.shared.updateConfig(
+            rawPhotos: photos,
+            currentIndex: currentIndex,
+            showTitle: showTitle,
+            sourceLabel: sourceLabel,
+            desktopVisible: visible,
+            alwaysOnTop: alwaysOnTop
+          )
+        }
         result(true)
       case "setDesktopWidgetOptions":
         let args = call.arguments as? [String: Any] ?? [:]
         DesktopPhotoWidgetManager.shared.setDesktopOptions(
+          slotId: args["slotId"] as? String,
           visible: args["visible"] as? Bool,
           alwaysOnTop: args["alwaysOnTop"] as? Bool
         )
         result(true)
       case "getPhotoWidgetInfo":
         result(DesktopPhotoWidgetManager.shared.statusSnapshot())
-      case "requestPinPhotoWidget":
-        DesktopPhotoWidgetManager.shared.setDesktopOptions(visible: true, alwaysOnTop: nil)
+      case "requestPinPhotoWidget", "requestPinBirthdayWidget":
+        let args = call.arguments as? [String: Any] ?? [:]
+        DesktopPhotoWidgetManager.shared.setDesktopOptions(
+          slotId: args["slotId"] as? String,
+          visible: true,
+          alwaysOnTop: nil
+        )
         result(true)
+      case "extractVideoThumbnail":
+        guard let args = call.arguments as? [String: Any],
+              let videoPath = args["videoPath"] as? String,
+              let outputPath = args["outputPath"] as? String,
+              !videoPath.isEmpty,
+              !outputPath.isEmpty else {
+          result(nil)
+          return
+        }
+        self.extractVideoThumbnail(videoPath: videoPath, outputPath: outputPath, result: result)
       case "consumePendingWidgetLaunch":
         result(nil)
       default:
@@ -143,6 +168,53 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       }
     }
     self.deviceChannel = channel
+  }
+
+  private func extractVideoThumbnail(
+    videoPath: String,
+    outputPath: String,
+    result: @escaping FlutterResult
+  ) {
+    let cleanVideoPath = videoPath.replacingOccurrences(of: "file://", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanOutPath = outputPath.replacingOccurrences(of: "file://", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard FileManager.default.fileExists(atPath: cleanVideoPath) else {
+      result(nil)
+      return
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let asset = AVURLAsset(url: URL(fileURLWithPath: cleanVideoPath))
+      let generator = AVAssetImageGenerator(asset: asset)
+      generator.appliesPreferredTrackTransform = true
+      generator.maximumSize = CGSize(width: 820, height: 820)
+      let times: [CMTime] = [
+        CMTime(seconds: 1.0, preferredTimescale: 600),
+        .zero,
+      ]
+      var cgImg: CGImage?
+      for time in times {
+        if let extracted = try? generator.copyCGImage(at: time, actualTime: nil) {
+          cgImg = extracted
+          break
+        }
+      }
+      guard let imageRef = cgImg else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let rep = NSBitmapImageRep(cgImage: imageRef)
+      guard let jpegData = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let outURL = URL(fileURLWithPath: cleanOutPath)
+      do {
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: nil)
+        try jpegData.write(to: outURL, options: .atomic)
+        DispatchQueue.main.async { result(outURL.path) }
+      } catch {
+        DispatchQueue.main.async { result(nil) }
+      }
+    }
   }
 
   private func applyDesktopWallpaper(path: String, style: String, result: @escaping FlutterResult) {

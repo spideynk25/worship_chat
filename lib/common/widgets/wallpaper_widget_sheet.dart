@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -9,12 +10,14 @@ import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 
-/// Shared bottom sheet for applying any photo as Wallpaper or pinning it to the
-/// Android Home Screen Widget / Desktop Floating Photo Frame.
+/// Shared bottom sheet for applying any photo as Wallpaper or pinning photos
+/// and videos to the Android Home Screen Widget / Desktop Floating Widget.
 class WallpaperAndWidgetSheet extends StatefulWidget {
   final String photoId;
   final String? imageUrl;
   final String? localPath;
+  final String? thumbnailUrl;
+  final bool isVideo;
   final String title;
   final String subtitle;
   final String groupId;
@@ -25,6 +28,8 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
     required this.photoId,
     this.imageUrl,
     this.localPath,
+    this.thumbnailUrl,
+    this.isVideo = false,
     this.title = '',
     this.subtitle = '',
     this.groupId = '',
@@ -36,6 +41,8 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
     required String photoId,
     String? imageUrl,
     String? localPath,
+    String? thumbnailUrl,
+    bool isVideo = false,
     String title = '',
     String subtitle = '',
     String groupId = '',
@@ -45,12 +52,16 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       accentColor: const Color(0xFFFFD700),
-      badgeIcon: Icons.wallpaper_rounded,
-      cueHint: 'customizing wallpaper and home widget',
+      badgeIcon: isVideo ? Icons.videocam_rounded : Icons.wallpaper_rounded,
+      cueHint: isVideo
+          ? 'pinning video to home widget'
+          : 'customizing wallpaper and home widget',
       builder: (_) => WallpaperAndWidgetSheet(
         photoId: photoId,
         imageUrl: imageUrl,
         localPath: localPath,
+        thumbnailUrl: thumbnailUrl,
+        isVideo: isVideo,
         title: title,
         subtitle: subtitle,
         groupId: groupId,
@@ -68,6 +79,46 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
   bool _cropBeforeSetting = false;
   bool _isBusy = false;
   String? _busyMessage;
+  String? _targetSlotId;
+
+  bool get _effectiveIsVideo =>
+      widget.isVideo ||
+      looksLikeVideoPathOrUrl(widget.imageUrl) ||
+      looksLikeVideoPathOrUrl(widget.localPath);
+
+  List<HomeWidgetSlot> _mediaSlots(HomeWidgetConfig cfg) {
+    final mediaOnly =
+        cfg.effectiveSlots.where((s) => !s.isBirthdayWidget).toList();
+    return mediaOnly;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = HomeWidgetService.instance.currentConfig;
+    final mediaSlots = _mediaSlots(cfg);
+    _targetSlotId = mediaSlots.any((s) => s.slotId == cfg.selectedSlotId)
+        ? cfg.selectedSlotId
+        : (mediaSlots.isNotEmpty ? mediaSlots.first.slotId : null);
+    unawaited(
+      HomeWidgetService.instance.loadConfig().then((loaded) {
+        if (!mounted) return;
+        final loadedMedia = _mediaSlots(loaded);
+        if (loadedMedia.isEmpty) {
+          if (_targetSlotId != null) setState(() => _targetSlotId = null);
+          return;
+        }
+        if (_targetSlotId == null ||
+            !loadedMedia.any((s) => s.slotId == _targetSlotId)) {
+          final fallbackId =
+              loadedMedia.any((s) => s.slotId == loaded.selectedSlotId)
+                  ? loaded.selectedSlotId
+                  : loadedMedia.first.slotId;
+          setState(() => _targetSlotId = fallbackId);
+        }
+      }),
+    );
+  }
 
   Future<void> _applyWallpaper(WallpaperTarget target) async {
     if (_isBusy) return;
@@ -138,23 +189,43 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
     }
   }
 
-  Future<void> _pinToHomeWidget() async {
+  Future<void> _pinToHomeWidget({bool createNewSlot = false}) async {
     if (_isBusy) return;
+    final isVideo = _effectiveIsVideo;
+    final currentCfg = HomeWidgetService.instance.currentConfig;
+    final mediaSlots = _mediaSlots(currentCfg);
+    final shouldCreateNew = createNewSlot || mediaSlots.isEmpty;
+
     setState(() {
       _isBusy = true;
-      _busyMessage = 'Preparing photo for Home Widget...';
+      _busyMessage = shouldCreateNew
+          ? 'Creating new Home Widget...'
+          : (isVideo
+              ? 'Preparing video for Home Widget...'
+              : 'Preparing photo for Home Widget...');
     });
+
+    final chosenSlotId = shouldCreateNew
+        ? null
+        : (mediaSlots.any((s) => s.slotId == _targetSlotId)
+            ? _targetSlotId
+            : mediaSlots.first.slotId);
 
     final ok = await HomeWidgetService.instance.pinSinglePhoto(
       HomeWidgetPhotoInput(
         id: widget.photoId,
         imageUrl: widget.imageUrl,
         localPath: widget.localPath,
+        thumbnailUrl: widget.thumbnailUrl,
+        mediaType: isVideo ? 'video' : 'image',
         title: widget.title,
         subtitle: widget.subtitle,
         groupId: widget.groupId,
         groupName: widget.groupName,
       ),
+      slotId: chosenSlotId,
+      createNewSlot: shouldCreateNew,
+      exclusive: shouldCreateNew,
     );
 
     if (!mounted) return;
@@ -164,10 +235,16 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
         _isBusy = false;
         _busyMessage = null;
       });
-      AppSnackBar.error(context, 'Could not cache photo for Home Widget.');
+      AppSnackBar.error(
+        context,
+        isVideo
+            ? 'Could not cache video for Home Widget.'
+            : 'Could not cache photo for Home Widget.',
+      );
       return;
     }
 
+    final targetSlot = HomeWidgetService.instance.currentConfig.activeSlot;
     final nativeStatus = await HomeWidgetService.instance.getNativeStatus();
     if (!mounted) return;
 
@@ -178,39 +255,46 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
 
     Navigator.pop(context);
     if (HomeWidgetService.instance.isDesktopPlatform) {
-      if (!nativeStatus.desktopVisible) {
-        await HomeWidgetService.instance.requestPinWidget();
+      final isVis = nativeStatus.slotDesktopVisible[targetSlot.slotId] ??
+          targetSlot.desktopWidgetVisible;
+      if (!isVis) {
+        await HomeWidgetService.instance.requestPinWidget(
+          slotId: targetSlot.slotId,
+        );
       }
       if (mounted) {
         final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
         AppSnackBar.success(
           context,
           isMac
-              ? 'Photo pinned to your Floating Desktop Widget & macOS Menu Bar!'
-              : 'Photo pinned to your Floating Desktop Widget & Windows Tray!',
+              ? 'Pinned to "${targetSlot.name}" Floating Desktop Frame & macOS Menu Bar!'
+              : 'Pinned to "${targetSlot.name}" Floating Desktop Frame & Windows Tray!',
           title: 'Desktop Widget Updated',
         );
       }
       return;
     }
 
-    if (nativeStatus.installedCount == 0 && nativeStatus.canPin) {
-      final pinned = await HomeWidgetService.instance.requestPinWidget();
+    final isPlaced = nativeStatus.isSlotPlacedOnAndroid(targetSlot.slotId);
+    if (!isPlaced && nativeStatus.canPin) {
+      final pinned = await HomeWidgetService.instance.requestPinWidget(
+        slotId: targetSlot.slotId,
+      );
       if (mounted) {
         AppSnackBar.success(
           context,
           pinned
-              ? 'Photo pinned! Confirm adding the widget to your home screen.'
-              : 'Photo set on Home Widget. Long-press your home screen to add the widget.',
+              ? '${isVideo ? 'Video' : 'Photo'} pinned to "${targetSlot.name}"! Confirm adding the widget to your home screen.'
+              : 'Saved to "${targetSlot.name}". Long-press Home Screen → Widgets → Worship Chat to place it.',
           title: 'Home Widget Ready',
         );
       }
     } else {
       AppSnackBar.success(
         context,
-        nativeStatus.installedCount > 0
-            ? 'Home Screen Widget updated!'
-            : 'Saved to Home Widget. Long-press Home Screen → Widgets → Worship Chat to place it.',
+        isPlaced
+            ? '"${targetSlot.name}" updated!'
+            : 'Saved to "${targetSlot.name}". Long-press Home Screen → Widgets → Worship Chat to place it.',
         title: 'Home Widget Ready',
       );
     }
@@ -220,10 +304,18 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
   Widget build(BuildContext context) {
     final isDesktop = AppCapabilities.current.isDesktop;
     final isMacOS = AppCapabilities.current.platform == TargetPlatform.macOS;
+    final isVideo = _effectiveIsVideo;
     final cleanLocal = widget.localPath?.trim().replaceFirst('file://', '');
     final hasLocalFile =
         cleanLocal != null && cleanLocal.isNotEmpty && File(cleanLocal).existsSync();
+    final hasLocalImageFile =
+        hasLocalFile && !looksLikeVideoPathOrUrl(cleanLocal);
     final cleanUrl = widget.imageUrl?.trim() ?? '';
+    final previewThumbUrl = isVideo
+        ? (widget.thumbnailUrl?.trim().isNotEmpty == true
+            ? widget.thumbnailUrl!.trim()
+            : (getCloudinaryVideoThumbnailUrl(cleanUrl, width: 320) ?? ''))
+        : cleanUrl;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
@@ -238,16 +330,49 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                   child: SizedBox(
                     width: 48,
                     height: 48,
-                    child: hasLocalFile
-                        ? Image.file(File(cleanLocal), fit: BoxFit.cover)
-                        : (cleanUrl.isNotEmpty
-                              ? CachedNetworkImage(
-                                  imageUrl: cleanUrl,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, _, _) =>
-                                      Container(color: const Color(0xFF242038)),
-                                )
-                              : Container(color: const Color(0xFF242038))),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (hasLocalImageFile)
+                          Image.file(File(cleanLocal), fit: BoxFit.cover)
+                        else if (previewThumbUrl.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: previewThumbUrl,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, _, _) => Container(
+                              color: const Color(0xFF242038),
+                              child: Icon(
+                                isVideo
+                                    ? Icons.videocam_rounded
+                                    : Icons.image_outlined,
+                                color: Colors.white54,
+                                size: 22,
+                              ),
+                            ),
+                          )
+                        else
+                          Container(
+                            color: const Color(0xFF242038),
+                            child: Icon(
+                              isVideo
+                                  ? Icons.videocam_rounded
+                                  : Icons.image_outlined,
+                              color: Colors.white54,
+                              size: 22,
+                            ),
+                          ),
+                        if (isVideo)
+                          Container(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.play_circle_filled_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -256,9 +381,13 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isDesktop
-                            ? 'Wallpaper & Desktop Widget'
-                            : 'Wallpaper & Home Widget',
+                        isVideo
+                            ? (isDesktop
+                                ? 'Desktop Video Widget'
+                                : 'Home Screen Video Widget')
+                            : (isDesktop
+                                ? 'Wallpaper & Desktop Widget'
+                                : 'Wallpaper & Home Widget'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
@@ -321,77 +450,119 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                 ),
               ),
             ] else if (isDesktop) ...[
+              if (!isVideo) ...[
+                const SizedBox(height: 16),
+                _buildGroupLabel('SET AS DESKTOP WALLPAPER'),
+                const SizedBox(height: 8),
+                _buildCard([
+                  _buildActionRow(
+                    icon: Icons.wallpaper_rounded,
+                    color: tabColor,
+                    title: 'Fill Screen (Recommended)',
+                    subtitle: 'Covers your desktop without black bars',
+                    onTap: () =>
+                        _applyDesktopWallpaper(DesktopWallpaperStyle.fill),
+                  ),
+                  _divider(),
+                  _buildActionRow(
+                    icon: Icons.fit_screen_rounded,
+                    color: const Color(0xFF38BDF8),
+                    title: 'Fit to Screen',
+                    subtitle: 'Shows the entire photo inside your display',
+                    onTap: () =>
+                        _applyDesktopWallpaper(DesktopWallpaperStyle.fit),
+                  ),
+                  _divider(),
+                  _buildActionRow(
+                    icon: Icons.aspect_ratio_rounded,
+                    color: const Color(0xFFA78BFA),
+                    title: 'Stretch to Fill',
+                    subtitle: 'Scales axes independently to fill display',
+                    onTap: () =>
+                        _applyDesktopWallpaper(DesktopWallpaperStyle.stretch),
+                  ),
+                  _divider(),
+                  _buildActionRow(
+                    icon: Icons.center_focus_strong_rounded,
+                    color: const Color(0xFFFFD700),
+                    title: 'Center (Actual Size)',
+                    subtitle: 'Keeps native pixel dimensions centered',
+                    onTap: () =>
+                        _applyDesktopWallpaper(DesktopWallpaperStyle.center),
+                  ),
+                ]),
+              ],
               const SizedBox(height: 16),
-              _buildGroupLabel('SET AS DESKTOP WALLPAPER'),
+              _buildGroupLabel(
+                isVideo ? 'DESKTOP VIDEO WIDGET' : 'DESKTOP PHOTO WIDGET',
+              ),
               const SizedBox(height: 8),
-              _buildCard([
-                _buildActionRow(
-                  icon: Icons.wallpaper_rounded,
-                  color: tabColor,
-                  title: 'Fill Screen (Recommended)',
-                  subtitle: 'Covers your desktop without black bars',
-                  onTap: () =>
-                      _applyDesktopWallpaper(DesktopWallpaperStyle.fill),
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.fit_screen_rounded,
-                  color: const Color(0xFF38BDF8),
-                  title: 'Fit to Screen',
-                  subtitle: 'Shows the entire photo inside your display',
-                  onTap: () =>
-                      _applyDesktopWallpaper(DesktopWallpaperStyle.fit),
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.aspect_ratio_rounded,
-                  color: const Color(0xFFA78BFA),
-                  title: 'Stretch to Fill',
-                  subtitle: 'Scales axes independently to fill display',
-                  onTap: () =>
-                      _applyDesktopWallpaper(DesktopWallpaperStyle.stretch),
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.center_focus_strong_rounded,
-                  color: const Color(0xFFFFD700),
-                  title: 'Center (Actual Size)',
-                  subtitle: 'Keeps native pixel dimensions centered',
-                  onTap: () =>
-                      _applyDesktopWallpaper(DesktopWallpaperStyle.center),
-                ),
-              ]),
-              const SizedBox(height: 16),
-              _buildGroupLabel('DESKTOP PHOTO WIDGET'),
-              const SizedBox(height: 8),
-              _buildCard([
-                _buildActionRow(
-                  icon: Icons.widgets_rounded,
-                  color: const Color(0xFFFF2D78),
-                  title: 'Pin Photo to Desktop Widget',
-                  subtitle: isMacOS
-                      ? 'Shows on your floating frame, menu bar & synced devices'
-                      : 'Shows on your floating frame, system tray & synced devices',
-                  onTap: _pinToHomeWidget,
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.tune_rounded,
-                  color: const Color(0xFF00E676),
-                  title: 'Desktop Widget Settings & Sync',
-                  subtitle:
-                      'Manage floating frame, rotation interval & cloud sync',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const HomeWidgetSettingsScreen(),
+              ValueListenableBuilder<HomeWidgetConfig>(
+                valueListenable: HomeWidgetService.instance.configNotifier,
+                builder: (_, cfg, _) {
+                  final mediaSlots = _mediaSlots(cfg);
+                  final targetSlot = mediaSlots.isNotEmpty
+                      ? (mediaSlots
+                              .where((s) => s.slotId == _targetSlotId)
+                              .firstOrNull ??
+                          mediaSlots.first)
+                      : cfg.activeSlot;
+                  return _buildCard([
+                    if (mediaSlots.length > 1) ...[
+                      _buildSlotTargetBar(mediaSlots, targetSlot),
+                      _divider(),
+                    ],
+                    if (mediaSlots.isNotEmpty) ...[
+                      _buildActionRow(
+                        icon: isVideo
+                            ? Icons.video_library_rounded
+                            : Icons.widgets_rounded,
+                        color: const Color(0xFFFF2D78),
+                        title: isVideo
+                            ? 'Pin Video to Desktop Widget'
+                            : 'Pin Photo to Desktop Widget',
+                        subtitle: mediaSlots.length > 1
+                            ? 'Add to "${targetSlot.name}" on your desktop'
+                            : (isMacOS
+                                  ? (isVideo
+                                        ? 'Plays muted in floating frame & shows in menu bar'
+                                        : 'Shows on your floating frame, menu bar & synced devices')
+                                  : 'Shows on your floating frame, system tray & synced devices'),
+                        onTap: _pinToHomeWidget,
                       ),
-                    );
-                  },
-                ),
-              ]),
+                      _divider(),
+                    ],
+                    _buildActionRow(
+                      icon: Icons.add_to_photos_rounded,
+                      color: const Color(0xFF38BDF8),
+                      title: 'Pin as New Separate Widget',
+                      subtitle: isVideo
+                          ? 'Create an independent floating frame just for this video'
+                          : 'Create a 2nd independent floating frame just for this photo',
+                      onTap: () => _pinToHomeWidget(createNewSlot: true),
+                    ),
+                    _divider(),
+                    _buildActionRow(
+                      icon: Icons.tune_rounded,
+                      color: const Color(0xFF00E676),
+                      title: 'Desktop Widget Settings & Sync',
+                      subtitle:
+                          'Manage floating frames, rotation interval & cloud sync',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => HomeWidgetSettingsScreen(
+                              initialSlotId: targetSlot.slotId,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ]);
+                },
+              ),
               if (hasLocalFile) ...[
                 const SizedBox(height: 16),
                 _buildGroupLabel('DESKTOP FILE'),
@@ -407,111 +578,213 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                 ]),
               ],
             ] else ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
+              if (!isVideo) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.crop_rounded,
+                        color: Color(0xFFFFD700),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Crop to Screen Before Applying',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              'Adjust framing to match your display ratio',
+                              style: TextStyle(
+                                color: Colors.grey[500],
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: _cropBeforeSetting,
+                        activeTrackColor: tabColor.withValues(alpha: 0.55),
+                        activeThumbColor: tabColor,
+                        onChanged: (v) =>
+                            setState(() => _cropBeforeSetting = v),
+                      ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.crop_rounded,
-                      color: Color(0xFFFFD700),
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Crop to Screen Before Applying',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            'Adjust framing to match your display ratio',
-                            style: TextStyle(
-                              color: Colors.grey[500],
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _cropBeforeSetting,
-                      activeTrackColor: tabColor.withValues(alpha: 0.55),
-                      activeThumbColor: tabColor,
-                      onChanged: (v) => setState(() => _cropBeforeSetting = v),
-                    ),
-                  ],
-                ),
+                const SizedBox(height: 16),
+                _buildGroupLabel('SET AS PHONE WALLPAPER'),
+                const SizedBox(height: 8),
+                _buildCard([
+                  _buildActionRow(
+                    icon: Icons.home_rounded,
+                    color: const Color(0xFF38BDF8),
+                    title: 'Home Screen Wallpaper',
+                    onTap: () => _applyWallpaper(WallpaperTarget.home),
+                  ),
+                  _divider(),
+                  _buildActionRow(
+                    icon: Icons.lock_rounded,
+                    color: const Color(0xFFA78BFA),
+                    title: 'Lock Screen Wallpaper',
+                    onTap: () => _applyWallpaper(WallpaperTarget.lock),
+                  ),
+                  _divider(),
+                  _buildActionRow(
+                    icon: Icons.wallpaper_rounded,
+                    color: tabColor,
+                    title: 'Both Home & Lock Screens',
+                    onTap: () => _applyWallpaper(WallpaperTarget.both),
+                  ),
+                ]),
+              ],
+              const SizedBox(height: 16),
+              _buildGroupLabel(
+                isVideo ? 'HOME SCREEN VIDEO WIDGET' : 'HOME SCREEN PHOTO WIDGET',
               ),
-              const SizedBox(height: 16),
-              _buildGroupLabel('SET AS PHONE WALLPAPER'),
               const SizedBox(height: 8),
-              _buildCard([
-                _buildActionRow(
-                  icon: Icons.home_rounded,
-                  color: const Color(0xFF38BDF8),
-                  title: 'Home Screen Wallpaper',
-                  onTap: () => _applyWallpaper(WallpaperTarget.home),
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.lock_rounded,
-                  color: const Color(0xFFA78BFA),
-                  title: 'Lock Screen Wallpaper',
-                  onTap: () => _applyWallpaper(WallpaperTarget.lock),
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.wallpaper_rounded,
-                  color: tabColor,
-                  title: 'Both Home & Lock Screens',
-                  onTap: () => _applyWallpaper(WallpaperTarget.both),
-                ),
-              ]),
-              const SizedBox(height: 16),
-              _buildGroupLabel('HOME SCREEN PHOTO WIDGET'),
-              const SizedBox(height: 8),
-              _buildCard([
-                _buildActionRow(
-                  icon: Icons.widgets_rounded,
-                  color: const Color(0xFFFFD700),
-                  title: 'Pin Photo to Home Widget',
-                  subtitle: 'Show this photo on your Android home screen',
-                  onTap: _pinToHomeWidget,
-                ),
-                _divider(),
-                _buildActionRow(
-                  icon: Icons.tune_rounded,
-                  color: const Color(0xFF00E676),
-                  title: 'Widget Settings & Collection Sync',
-                  subtitle: 'Rotation timer, captions & playlist manager',
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const HomeWidgetSettingsScreen(),
+              ValueListenableBuilder<HomeWidgetConfig>(
+                valueListenable: HomeWidgetService.instance.configNotifier,
+                builder: (_, cfg, _) {
+                  final mediaSlots = _mediaSlots(cfg);
+                  final targetSlot = mediaSlots.isNotEmpty
+                      ? (mediaSlots
+                              .where((s) => s.slotId == _targetSlotId)
+                              .firstOrNull ??
+                          mediaSlots.first)
+                      : cfg.activeSlot;
+                  return _buildCard([
+                    if (mediaSlots.length > 1) ...[
+                      _buildSlotTargetBar(mediaSlots, targetSlot),
+                      _divider(),
+                    ],
+                    if (mediaSlots.isNotEmpty) ...[
+                      _buildActionRow(
+                        icon: isVideo
+                            ? Icons.video_library_rounded
+                            : Icons.widgets_rounded,
+                        color: const Color(0xFFFFD700),
+                        title: isVideo
+                            ? 'Pin Video to Home Widget'
+                            : 'Pin Photo to Home Widget',
+                        subtitle: mediaSlots.length > 1
+                            ? 'Show on "${targetSlot.name}" (${targetSlot.sourceLabel})'
+                            : (isVideo
+                                  ? 'Pin video frame to widget and tap to watch in-app'
+                                  : 'Show this photo on your Android home screen'),
+                        onTap: _pinToHomeWidget,
                       ),
-                    );
-                  },
-                ),
-              ]),
+                      _divider(),
+                    ],
+                    _buildActionRow(
+                      icon: Icons.add_to_photos_rounded,
+                      color: const Color(0xFF38BDF8),
+                      title: 'Pin as New Separate Widget',
+                      subtitle: isVideo
+                          ? 'Show this video on another home screen widget'
+                          : 'Show a different photo on another home screen widget',
+                      onTap: () => _pinToHomeWidget(createNewSlot: true),
+                    ),
+                    _divider(),
+                    _buildActionRow(
+                      icon: Icons.tune_rounded,
+                      color: const Color(0xFF00E676),
+                      title: 'Widget Settings & Collection Sync',
+                      subtitle:
+                          'Manage multiple widgets, rotation timer & playlists',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => HomeWidgetSettingsScreen(
+                              initialSlotId: targetSlot.slotId,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ]);
+                },
+              ),
             ],
           ],
         ),
+    );
+  }
+
+  Widget _buildSlotTargetBar(
+    List<HomeWidgetSlot> mediaSlots,
+    HomeWidgetSlot selectedSlot,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Target Widget',
+            style: TextStyle(
+              color: Colors.grey[400],
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final slot in mediaSlots)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(slot.name),
+                      selected: slot.slotId == selectedSlot.slotId,
+                      showCheckmark: false,
+                      selectedColor: tabColor.withValues(alpha: 0.25),
+                      backgroundColor: const Color(0xFF161426),
+                      side: BorderSide(
+                        color: slot.slotId == selectedSlot.slotId
+                            ? tabColor
+                            : Colors.white.withValues(alpha: 0.12),
+                      ),
+                      labelStyle: TextStyle(
+                        color: slot.slotId == selectedSlot.slotId
+                            ? Colors.white
+                            : Colors.grey[400],
+                        fontSize: 11.5,
+                        fontWeight: slot.slotId == selectedSlot.slotId
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _targetSlotId = slot.slotId),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
