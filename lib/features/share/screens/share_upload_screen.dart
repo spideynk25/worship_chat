@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
+import 'package:worship_chat/common/widgets/social_link_import_sheet.dart';
+import 'package:worship_chat/common/widgets/social_webview_extractor_sheet.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -49,6 +52,12 @@ class ShareUploadScreen extends ConsumerStatefulWidget {
   final Widget Function(GroupModel group, Color accentColor)?
       groupGalleryScreenBuilder;
 
+  @visibleForTesting
+  final SocialLinkExtractorFn? linkExtractorOverride;
+
+  @visibleForTesting
+  final SocialMediaLinkExtractor? linkExtractor;
+
   const ShareUploadScreen({
     super.key,
     this.files,
@@ -57,6 +66,8 @@ class ShareUploadScreen extends ConsumerStatefulWidget {
     this.directChatScreenBuilder,
     this.groupChatScreenBuilder,
     this.groupGalleryScreenBuilder,
+    this.linkExtractorOverride,
+    this.linkExtractor,
   });
 
   @override
@@ -79,7 +90,13 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
   bool _isUploading = false;
   int _uploaded = 0;
   int _currentUploadingGroupIndex = 0;
+  String _uploadPhaseLabel = '';
   late TabController _tabController;
+
+  late final SocialMediaLinkExtractor _socialExtractor;
+  SocialLinkExtractionResult? _extractedLinkResult;
+  final Set<String> _selectedExtractedIds = {};
+  bool _isExtractingLink = false;
 
   // Cached streams to prevent stream recreation and UI rebuilding on progress updates
   late final Stream<List<GroupModel>> _poojaGroupsStream;
@@ -121,13 +138,23 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
           }
         } else {
           if (_target == _ShareTarget.directChat) {
-            _target = _payload.canUploadToGallery
+            _target = _canUploadGalleryNow
                 ? _ShareTarget.gallery
                 : _ShareTarget.groupChat;
           }
         }
       });
     });
+
+    _socialExtractor = widget.linkExtractor ?? SocialMediaLinkExtractor();
+    if (_payload.hasExtractableMediaLink &&
+        (widget.linkExtractorOverride != null || Firebase.apps.isNotEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _extractMediaFromSharedLink();
+        }
+      });
+    }
   }
 
   @override
@@ -274,10 +301,82 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
         _selectedGroups[group.groupId] = group;
       }
       if (_target == _ShareTarget.directChat) {
-        _target = _payload.canUploadToGallery
+        _target = _canUploadGalleryNow
             ? _ShareTarget.gallery
             : _ShareTarget.groupChat;
       }
+    });
+  }
+
+  bool get _canUploadGalleryNow =>
+      _payload.canUploadToGallery || _selectedExtractedItems.isNotEmpty;
+
+  List<ExtractedMediaItem> get _selectedExtractedItems {
+    final res = _extractedLinkResult;
+    if (res == null || res.items.isEmpty) return const [];
+    return res.items.where((i) => _selectedExtractedIds.contains(i.id)).toList();
+  }
+
+  Future<void> _extractMediaFromSharedLink() async {
+    final url = _payload.extractedUrl;
+    if (url == null || _isExtractingLink) return;
+    setState(() {
+      _isExtractingLink = true;
+      _extractedLinkResult = null;
+      _selectedExtractedIds.clear();
+    });
+
+    final res = await (widget.linkExtractorOverride != null
+        ? widget.linkExtractorOverride!(url)
+        : _socialExtractor.extractFromUrl(url));
+    if (!mounted) return;
+    setState(() {
+      _isExtractingLink = false;
+      _extractedLinkResult = res;
+      _selectedExtractedIds
+        ..clear()
+        ..addAll(res.items.map((e) => e.id));
+      if (res.hasMedia) {
+        if (_payload.isInstagram &&
+            _selectedContact == null &&
+            _tabController.index == _kDirectTabIndex) {
+          _tabController.animateTo(1);
+          _target = _ShareTarget.gallery;
+        } else if (!_isDirectTab) {
+          _target = _ShareTarget.gallery;
+        }
+      }
+    });
+  }
+
+  Future<void> _openWebViewCapture() async {
+    final url = _payload.extractedUrl;
+    if (url == null || !SocialWebExtractorScreen.isSupportedPlatform) return;
+
+    final captured = await Navigator.of(context).push<List<ExtractedMediaItem>>(
+      MaterialPageRoute(
+        builder: (_) => SocialWebExtractorScreen(
+          initialUrl: url,
+          source: SocialMediaLinkExtractor.classifyUrl(url),
+        ),
+      ),
+    );
+    if (!mounted || captured == null || captured.isEmpty) return;
+
+    setState(() {
+      _extractedLinkResult = SocialLinkExtractionResult(
+        sourceUrl: url,
+        source: SocialMediaLinkExtractor.classifyUrl(url),
+        items: captured,
+        caption: _extractedLinkResult?.caption ?? _payload.text,
+      );
+      _selectedExtractedIds
+        ..clear()
+        ..addAll(captured.map((e) => e.id));
+      if (_selectedContact == null && _tabController.index == _kDirectTabIndex) {
+        _tabController.animateTo(1);
+      }
+      _target = _ShareTarget.gallery;
     });
   }
 
@@ -335,7 +434,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
   // ── Upload to gallery ─────────────────────────────────────────────────────
 
   Future<void> _uploadToGallery() async {
-    if (_selectedGroups.isEmpty || !_payload.canUploadToGallery) return;
+    if (_selectedGroups.isEmpty || !_canUploadGalleryNow) return;
 
     final userData = await _getUserDataFast();
     if (userData == null) {
@@ -343,62 +442,104 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
       return;
     }
 
+    final extractedItems = _selectedExtractedItems;
+    final usingExtractedItems =
+        !_payload.canUploadToGallery && extractedItems.isNotEmpty;
+
     setState(() {
       _isUploading = true;
       _uploaded = 0;
       _currentUploadingGroupIndex = 0;
+      _uploadPhaseLabel = usingExtractedItems ? 'Downloading media...' : '';
     });
 
     final groupsList = _selectedGroups.values.toList();
     int totalSuccessCount = 0;
     int groupsUploaded = 0;
-    final isVideo = _payload.type == SharedPayloadType.video;
+    final isVideo = usingExtractedItems
+        ? extractedItems.every((e) => e.isVideo)
+        : _payload.type == SharedPayloadType.video;
 
-    for (int g = 0; g < groupsList.length; g++) {
-      final group = groupsList[g];
-      if (mounted) {
-        setState(() {
-          _currentUploadingGroupIndex = g + 1;
-          _uploaded = 0;
-        });
+    if (usingExtractedItems) {
+      final galleryController = ref.read(groupGalleryControllerProvider);
+      final caption = _extractedLinkResult?.caption;
+      for (int g = 0; g < groupsList.length; g++) {
+        final group = groupsList[g];
+        if (mounted) {
+          setState(() {
+            _currentUploadingGroupIndex = g + 1;
+            _uploaded = 0;
+          });
+        }
+        AiLiveTaskController.instance.setNextTaskTarget(group.nameWithPosition);
+        final res = await galleryController.uploadExtractedMedia(
+          groupId: group.groupId,
+          items: extractedItems,
+          uploaderName: userData.name ?? 'Unknown',
+          caption: caption,
+          extractor: _socialExtractor,
+          onPhase: (phase) {
+            if (mounted) setState(() => _uploadPhaseLabel = phase);
+          },
+          onProgress: (uploaded, _) {
+            if (mounted) setState(() => _uploaded = uploaded);
+          },
+        );
+        final count = res.photosUploaded + res.videosUploaded;
+        if (count > 0) {
+          totalSuccessCount += count;
+          groupsUploaded++;
+        }
       }
+    } else {
+      for (int g = 0; g < groupsList.length; g++) {
+        final group = groupsList[g];
+        if (mounted) {
+          setState(() {
+            _currentUploadingGroupIndex = g + 1;
+            _uploaded = 0;
+          });
+        }
 
-      AiLiveTaskController.instance.setNextTaskTarget(group.nameWithPosition);
-      final count = isVideo
-          ? await ref
-              .read(groupGalleryControllerProvider)
-              .uploadVideos(
-                groupId: group.groupId,
-                videoFiles: _payload.files,
-                uploaderName: userData.name ?? 'Unknown',
-                caption: _payload.text,
-                onProgress: (uploaded, _) {
-                  if (mounted) setState(() => _uploaded = uploaded);
-                },
-              )
-          : await ref
-              .read(groupGalleryControllerProvider)
-              .uploadImages(
-                groupId: group.groupId,
-                imageFiles: _payload.files,
-                uploaderName: userData.name ?? 'Unknown',
-                caption: _payload.text,
-                onProgress: (uploaded, _) {
-                  if (mounted) setState(() => _uploaded = uploaded);
-                },
-              );
+        AiLiveTaskController.instance.setNextTaskTarget(group.nameWithPosition);
+        final count = isVideo
+            ? await ref
+                .read(groupGalleryControllerProvider)
+                .uploadVideos(
+                  groupId: group.groupId,
+                  videoFiles: _payload.files,
+                  uploaderName: userData.name ?? 'Unknown',
+                  caption: _payload.text,
+                  onProgress: (uploaded, _) {
+                    if (mounted) setState(() => _uploaded = uploaded);
+                  },
+                )
+            : await ref
+                .read(groupGalleryControllerProvider)
+                .uploadImages(
+                  groupId: group.groupId,
+                  imageFiles: _payload.files,
+                  uploaderName: userData.name ?? 'Unknown',
+                  caption: _payload.text,
+                  onProgress: (uploaded, _) {
+                    if (mounted) setState(() => _uploaded = uploaded);
+                  },
+                );
 
-      if (count > 0) {
-        totalSuccessCount += count;
-        groupsUploaded++;
+        if (count > 0) {
+          totalSuccessCount += count;
+          groupsUploaded++;
+        }
       }
     }
 
+    final expectedPerGroup =
+        usingExtractedItems ? extractedItems.length : _payload.files.length;
     if (groupsList.length == 1) {
       final targetGroup = groupsList.first;
       _finishAndExit(
         totalSuccessCount > 0
-            ? '✅ $totalSuccessCount ${isVideo ? "video" : "photo"}${totalSuccessCount == 1 ? '' : 's'} added to ${targetGroup.nameWithPosition} gallery'
+            ? '✅ $totalSuccessCount ${isVideo ? "video" : "item"}${totalSuccessCount == 1 ? '' : 's'} added via Cloudinary to ${targetGroup.nameWithPosition} gallery'
             : '⚠️ Upload failed',
         success: totalSuccessCount > 0,
         destinationScreen: totalSuccessCount > 0
@@ -408,7 +549,7 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
     } else {
       _finishAndExit(
         groupsUploaded > 0
-            ? '✅ Added ${_payload.files.length} ${isVideo ? "video" : "photo"}${_payload.files.length == 1 ? '' : 's'} to $groupsUploaded of ${groupsList.length} galleries'
+            ? '✅ Added $expectedPerGroup ${isVideo ? "video" : "item"}${expectedPerGroup == 1 ? '' : 's'} to $groupsUploaded of ${groupsList.length} galleries'
             : '⚠️ Upload failed',
         success: groupsUploaded > 0,
       );
@@ -671,22 +812,34 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
       _selectedContact != null || _selectedGroups.isNotEmpty;
 
   String get _submitLabel {
-    final count = _payload.isTextOnly ? 1 : _payload.files.length;
+    final extractedCount = _selectedExtractedItems.length;
+    final usingExtractedForGallery =
+        _target == _ShareTarget.gallery &&
+        !_payload.canUploadToGallery &&
+        extractedCount > 0;
+    final count = usingExtractedForGallery
+        ? extractedCount
+        : (_payload.isTextOnly ? 1 : _payload.files.length);
     final plural = count == 1 ? '' : 's';
-    final typeName = _payload.isTextOnly
-        ? (_payload.isYouTube
-            ? 'YouTube link'
-            : _payload.isXTwitter
-                ? 'post'
-                : 'message')
-        : (_payload.type == SharedPayloadType.video ? 'video' : 'photo');
+    final typeName = usingExtractedForGallery
+        ? 'extracted item'
+        : (_payload.isTextOnly
+            ? (_payload.isYouTube
+                ? 'YouTube link'
+                : _payload.isXTwitter
+                    ? 'post'
+                    : 'message')
+            : (_payload.type == SharedPayloadType.video ? 'video' : 'photo'));
 
     if (_isUploading) {
       final verb = _target == _ShareTarget.gallery ? 'Uploading' : 'Sending';
+      if (usingExtractedForGallery && _uploadPhaseLabel.isNotEmpty) {
+        return _uploadPhaseLabel;
+      }
       if (_selectedGroups.length > 1) {
         return '$verb to Group $_currentUploadingGroupIndex/${_selectedGroups.length}...';
       }
-      if (_payload.isTextOnly) return '$verb...';
+      if (_payload.isTextOnly && !usingExtractedForGallery) return '$verb...';
       return '$verb $_uploaded / $count...';
     }
 
@@ -866,11 +1019,11 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
               _buildContentPreview(),
 
               // ── Share target toggle (only when gallery is available) ──────
-              if (!_isDirectTab && _payload.canUploadToGallery)
+              if (!_isDirectTab && _canUploadGalleryNow)
                 _buildTargetToggleBar(),
 
               // ── Text / Direct header info banner ──────────────────────────
-              if (_isDirectTab || !_payload.canUploadToGallery)
+              if (_isDirectTab || !_canUploadGalleryNow)
                 _buildModeInfoBanner(),
 
               // ── Selected destination banner ───────────────────────────────
@@ -1012,9 +1165,11 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
           border: Border.all(
             color: _payload.isYouTube
                 ? const Color(0xFFFF334B).withValues(alpha: 0.3)
-                : _payload.isXTwitter
-                    ? const Color(0xFF1DA1F2).withValues(alpha: 0.3)
-                    : const Color(0xFFFFD700).withValues(alpha: 0.2),
+                : _payload.isInstagram
+                    ? const Color(0xFFE1306C).withValues(alpha: 0.35)
+                    : _payload.isXTwitter
+                        ? const Color(0xFF1DA1F2).withValues(alpha: 0.3)
+                        : const Color(0xFFFFD700).withValues(alpha: 0.2),
           ),
         ),
         child: Column(
@@ -1062,6 +1217,8 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 height: 1.35,
               ),
             ),
+            if (_payload.hasExtractableMediaLink)
+              _buildLinkExtractionPanel(),
           ],
         ),
       );
@@ -1239,6 +1396,35 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
       );
     }
 
+    if (_payload.isInstagram) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE1306C).withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: const Color(0xFFE1306C).withValues(alpha: 0.45),
+          ),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.camera_alt_rounded, color: Color(0xFFF77737), size: 14),
+            SizedBox(width: 5),
+            Text(
+              'INSTAGRAM',
+              style: TextStyle(
+                color: Color(0xFFFF85A2),
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (_payload.isXTwitter) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1345,9 +1531,276 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
     );
   }
 
+  Widget _buildLinkExtractionPanel() {
+    if (_isExtractingLink) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFFFFD700),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Extracting photos & videos from ${_payload.displayTitle}...',
+                style: TextStyle(color: Colors.grey[300], fontSize: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final res = _extractedLinkResult;
+    if (res == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: OutlinedButton.icon(
+          onPressed: _extractMediaFromSharedLink,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFFFFD700),
+            side: BorderSide(
+              color: const Color(0xFFFFD700).withValues(alpha: 0.4),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          icon: const Icon(Icons.photo_library_rounded, size: 15),
+          label: const Text(
+            'Extract Media for Gallery',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+    }
+
+    if (!res.hasMedia) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              res.errorMessage ?? 'Could not extract media automatically.',
+              style: TextStyle(color: Colors.orangeAccent[100], fontSize: 11.5),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _extractMediaFromSharedLink,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 14),
+                  label: const Text('Retry', style: TextStyle(fontSize: 11.5)),
+                ),
+                if (SocialWebExtractorScreen.isSupportedPlatform)
+                  ElevatedButton.icon(
+                    onPressed: _openWebViewCapture,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFE1306C),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_browser_rounded, size: 14),
+                    label: const Text(
+                      'Open Built-in Viewer',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    final items = res.items;
+    final selectedCount = _selectedExtractedItems.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$selectedCount of ${items.length} slide${items.length == 1 ? '' : 's'} ready for Cloudinary Gallery',
+                  style: const TextStyle(
+                    color: Color(0xFFFFD700),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (SocialWebExtractorScreen.isSupportedPlatform &&
+                  res.source == SocialMediaSource.instagram)
+                TextButton(
+                  onPressed: _openWebViewCapture,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'More via Viewer',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 70,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              itemBuilder: (_, i) {
+                final item = items[i];
+                final isSelected = _selectedExtractedIds.contains(item.id);
+                final previewUrl = item.thumbnailUrl ?? item.url;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedExtractedIds.remove(item.id);
+                      } else {
+                        _selectedExtractedIds.add(item.id);
+                      }
+                    });
+                  },
+                  child: Container(
+                    width: 68,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFFFFD700)
+                            : Colors.white24,
+                        width: isSelected ? 2 : 1,
+                      ),
+                      color: const Color(0xFF0A0912),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (previewUrl.isNotEmpty)
+                            Image.network(
+                              previewUrl,
+                              fit: BoxFit.cover,
+                              headers: item.headers,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Icon(
+                                  item.isVideo
+                                      ? Icons.videocam_rounded
+                                      : Icons.photo_rounded,
+                                  color: Colors.white38,
+                                  size: 22,
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFFFFD700)
+                                    : Colors.black54,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white70),
+                              ),
+                              child: isSelected
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 12,
+                                      color: Colors.black,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          if (item.isVideo)
+                            Positioned(
+                              bottom: 4,
+                              left: 4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black87,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: const Text(
+                                  'VIDEO',
+                                  style: TextStyle(
+                                    color: Color(0xFFFF9100),
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTargetToggleBar() {
-    final photoCount = _payload.files.length;
-    final countLabel = '$photoCount photo${photoCount == 1 ? '' : 's'}';
+    final extractedCount = _selectedExtractedItems.length;
+    final itemCount = (!_payload.canUploadToGallery && extractedCount > 0)
+        ? extractedCount
+        : _payload.files.length;
+    final countLabel = (!_payload.canUploadToGallery && extractedCount > 0)
+        ? '$itemCount extracted'
+        : '$itemCount photo${itemCount == 1 ? '' : 's'}';
     final galleryChip = _TargetChip(
       label: 'Gallery',
       icon: Icons.photo_library_rounded,

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_handler/share_handler.dart';
+import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 
 /// Tracks the latest chat/group send error without altering controller signatures.
@@ -53,6 +54,16 @@ class SharedPayload {
     return lower.contains('youtube.com') || lower.contains('youtu.be');
   }
 
+  String? get extractedUrl =>
+      SocialMediaLinkExtractor.extractFirstUrlFromText(text);
+
+  bool get isInstagram {
+    final target = extractedUrl ?? text;
+    if (target == null) return false;
+    final lower = target.toLowerCase();
+    return lower.contains('instagram.com') || lower.contains('instagr.am');
+  }
+
   bool get isXTwitter {
     if (text == null) return false;
     final lower = text!.toLowerCase();
@@ -65,8 +76,11 @@ class SharedPayload {
     return lower.startsWith('http://') || lower.startsWith('https://');
   }
 
+  bool get hasExtractableMediaLink => extractedUrl != null && !isYouTube;
+
   String get displayTitle {
     if (isYouTube) return 'YouTube Link';
+    if (isInstagram) return 'Instagram Post';
     if (isXTwitter) return 'X / Twitter Post';
     if (isWebLink) return 'Web Link';
     if (isTextOnly) return 'Shared Text';

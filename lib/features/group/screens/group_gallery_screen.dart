@@ -18,6 +18,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
+import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
@@ -25,6 +26,7 @@ import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart'
 import 'package:worship_chat/common/widgets/loader.dart';
 import 'package:worship_chat/common/widgets/photo_text_remover_sheet.dart';
 import 'package:worship_chat/common/widgets/set_as_profile_pic_sheet.dart';
+import 'package:worship_chat/common/widgets/social_link_import_sheet.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
@@ -390,8 +392,19 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
           await DesktopMediaIntakeService.instance.readClipboardMediaPaths();
       if (!mounted) return;
       if (paths.isEmpty) {
+        String? clipboardUrl;
+        try {
+          final textData = await Clipboard.getData(Clipboard.kTextPlain);
+          clipboardUrl =
+              SocialMediaLinkExtractor.extractFirstUrlFromText(textData?.text);
+        } catch (_) {}
         _intakeStatusNotifier.value = null;
-        _snack('Clipboard does not contain an image or video.');
+        if (!mounted) return;
+        if (clipboardUrl != null) {
+          _openImportFromLinkSheet(initialUrl: clipboardUrl);
+          return;
+        }
+        _snack('Clipboard does not contain an image, video, or media link.');
         return;
       }
       await _processDesktopMediaPaths(paths, fromDrop: false);
@@ -586,6 +599,84 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
       _snack('✅ $uploadedVideos video${uploadedVideos == 1 ? '' : 's'} uploaded!');
     } else {
       _snack('✅ $uploadedImages images uploaded!');
+    }
+  }
+
+  void _openImportFromLinkSheet({String? initialUrl}) {
+    if (_isUploadingNotifier.value) {
+      _snack('An upload is already in progress.');
+      return;
+    }
+    SocialLinkImportSheet.show(
+      context,
+      accentColor: _accent,
+      groupName: _displayGroupName,
+      initialUrl: initialUrl,
+      onImportConfirmed: _startExtractedLinkUpload,
+    );
+  }
+
+  Future<void> _startExtractedLinkUpload(
+    List<ExtractedMediaItem> selectedItems,
+    String? caption,
+  ) async {
+    if (selectedItems.isEmpty || !mounted) return;
+    final galleryController = ref.read(groupGalleryControllerProvider);
+    final userData = await ref.read(userDataAuthProvider.future);
+    if (!mounted || userData == null) return;
+
+    _isUploadingNotifier.value = true;
+    _uploadedCountNotifier.value = 0;
+    _totalToUploadNotifier.value = selectedItems.length;
+    if (AppCapabilities.current.isDesktop) {
+      _intakeStatusNotifier.value = 'Uploading extracted media...';
+    }
+    AiLiveTaskController.instance.setNextTaskTarget(_displayGroupName);
+
+    ({int photosUploaded, int videosUploaded}) result =
+        (photosUploaded: 0, videosUploaded: 0);
+    try {
+      result = await galleryController.uploadExtractedMedia(
+        groupId: widget.groupId,
+        items: selectedItems,
+        uploaderName: userData.name ?? 'Unknown',
+        caption: caption,
+        onPhase: (phase) {
+          if (mounted && AppCapabilities.current.isDesktop) {
+            _intakeStatusNotifier.value = phase;
+          }
+        },
+        onProgress: (done, total) {
+          _uploadedCountNotifier.value = done;
+          _totalToUploadNotifier.value = total;
+        },
+      );
+    } finally {
+      if (mounted) {
+        _isUploadingNotifier.value = false;
+        _intakeStatusNotifier.value = null;
+      }
+    }
+
+    if (!mounted) return;
+    final totalUploaded = result.photosUploaded + result.videosUploaded;
+    if (totalUploaded <= 0) {
+      _snack('⚠️ Could not upload extracted media to Cloudinary.');
+      return;
+    }
+    if (result.photosUploaded > 0 && result.videosUploaded > 0) {
+      _snack(
+        '✅ Imported ${result.photosUploaded} photo(s) & ${result.videosUploaded} video(s) via Cloudinary!',
+      );
+    } else if (result.videosUploaded > 0) {
+      if (_tabController.index != 1) _tabController.animateTo(1);
+      _snack(
+        '✅ Imported ${result.videosUploaded} video${result.videosUploaded == 1 ? '' : 's'} via Cloudinary!',
+      );
+    } else {
+      _snack(
+        '✅ Imported ${result.photosUploaded} photo${result.photosUploaded == 1 ? '' : 's'} via Cloudinary!',
+      );
     }
   }
 
@@ -1252,12 +1343,32 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             ],
           ),
         ),
+        PopupMenuItem<String>(
+          value: 'import_link',
+          height: 40,
+          child: Row(
+            children: [
+              Icon(Icons.add_link_rounded, size: 18, color: _accent),
+              const SizedBox(width: 10),
+              const Flexible(
+                child: Text(
+                  'Import from Link...',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: 13.5),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
 
     if (!mounted || action == null) return;
     if (action == 'paste') {
       await _handleDesktopPaste();
+    } else if (action == 'import_link') {
+      _openImportFromLinkSheet();
     } else if (action == 'upload') {
       if (isVideoTab) {
         await _pickVideos();
@@ -1375,6 +1486,17 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             ),
             onPressed: _handleDesktopPaste,
           ),
+        IconButton(
+          key: const ValueKey('gallery_import_link_button'),
+          tooltip: 'Import photos/videos from link',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(
+            Icons.add_link_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
+          onPressed: _openImportFromLinkSheet,
+        ),
         if (_group != null)
           Builder(
             builder: (context) {
@@ -1639,6 +1761,16 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
                 label: _isWidgetSelectMode ? 'Done Picking' : 'Add to Widget',
                 isActive: _isWidgetSelectMode,
                 onPressed: _toggleWidgetSelectMode,
+              ),
+              const SizedBox(width: 8),
+              _buildDesktopToolbarPill(
+                icon: const Icon(
+                  Icons.add_link_rounded,
+                  color: Colors.white70,
+                  size: 17,
+                ),
+                label: 'Import Link',
+                onPressed: _openImportFromLinkSheet,
               ),
               const SizedBox(width: 8),
               _buildDesktopToolbarPill(

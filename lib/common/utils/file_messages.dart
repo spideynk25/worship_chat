@@ -127,6 +127,52 @@ Future<String?> uploadVideoToCloudinary(
   return null;
 }
 
+/// Instructs Cloudinary to ingest a remote HTTP/HTTPS image or video URL and
+/// returns the permanent hosted HTTPS Cloudinary URL (`https://res.cloudinary.com/...`).
+Future<String?> uploadRemoteUrlToCloudinary(
+  String remoteUrl, {
+  String resourceType = 'auto',
+}) async {
+  final clean = remoteUrl.trim();
+  if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+    return null;
+  }
+  int attempts = 0;
+  while (attempts < 2) {
+    attempts++;
+    try {
+      final endpoint =
+          'https://api.cloudinary.com/v1_1/debeuo9x0/$resourceType/upload';
+      final formData = FormData.fromMap({
+        'file': clean,
+        'upload_preset': 'ml_default',
+      });
+      final response = await _uploadDio.post(
+        endpoint,
+        data: formData,
+        options: Options(
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 90),
+        ),
+      );
+      if (response.statusCode == 200) {
+        final raw = response.data['secure_url'] as String? ??
+            response.data['url'] as String? ??
+            '';
+        if (raw.isEmpty) return null;
+        return sanitizeMediaUrl(raw) ??
+            (raw.startsWith('http://') ? raw.replaceFirst('http://', 'https://') : raw);
+      }
+    } catch (e) {
+      debugPrint('Error uploading remote URL to Cloudinary (attempt $attempts): $e');
+      if (attempts < 2) {
+        await Future.delayed(const Duration(milliseconds: 800));
+      }
+    }
+  }
+  return null;
+}
+
 Future<String?> uploadDocumentToCloudinary(
   File file,
   String type, {

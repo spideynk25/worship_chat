@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
+import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/models/group.dart';
@@ -24,6 +25,11 @@ typedef GalleryMediaUploader = Future<String?> Function(
   File file,
   String type, {
   void Function(int sent, int total)? onProgress,
+});
+
+typedef GalleryRemoteUrlUploader = Future<String?> Function(
+  String remoteUrl, {
+  String resourceType,
 });
 
 bool _imageHasTransparentPixels(img.Image image) {
@@ -108,12 +114,14 @@ class GroupGalleryRepository {
   final FirebaseAuth auth;
   final GalleryMediaUploader? imageUploader;
   final GalleryMediaUploader? videoUploader;
+  final GalleryRemoteUrlUploader? remoteUrlUploader;
 
   GroupGalleryRepository({
     required this.firestore,
     required this.auth,
     this.imageUploader,
     this.videoUploader,
+    this.remoteUrlUploader,
   });
 
   // ── Stream all gallery images for a group ─────────────────────────────────
@@ -475,6 +483,115 @@ class GroupGalleryRepository {
       log('❌ Error adding gallery image from url: $e');
       return false;
     }
+  }
+
+  /// Downloads extracted social-media photos & videos, uploads them to
+  /// Cloudinary (with remote-URL Cloudinary ingestion fallback when public),
+  /// and saves the resulting Cloudinary links to the target group's gallery.
+  Future<({int photosUploaded, int videosUploaded})> uploadExtractedMedia({
+    required String groupId,
+    required List<ExtractedMediaItem> items,
+    required String uploaderName,
+    String? caption,
+    SocialMediaLinkExtractor? extractor,
+    void Function(int completed, int total)? onProgress,
+    void Function(String phase)? onPhase,
+  }) async {
+    if (items.isEmpty) {
+      return (photosUploaded: 0, videosUploaded: 0);
+    }
+
+    final currentUserId = auth.currentUser?.uid;
+    if (currentUserId == null) {
+      return (photosUploaded: 0, videosUploaded: 0);
+    }
+
+    final activeExtractor = extractor ?? SocialMediaLinkExtractor();
+    final total = items.length;
+    onPhase?.call('Downloading ${total == 1 ? 'media' : '$total items'}...');
+
+    final batch = await activeExtractor.downloadExtractedMedia(
+      items,
+      onProgress: (done, itemTotal) => onProgress?.call(done ~/ 2, itemTotal),
+    );
+
+    int photosUploaded = 0;
+    int videosUploaded = 0;
+    final remoteUploadFn = remoteUrlUploader ?? uploadRemoteUrlToCloudinary;
+
+    try {
+      if (batch.imageFiles.isNotEmpty) {
+        onPhase?.call('Uploading photos to Cloudinary...');
+        photosUploaded = await uploadImages(
+          groupId: groupId,
+          imageFiles: batch.imageFiles,
+          uploaderName: uploaderName,
+          caption: caption,
+          onProgress: (done, _) {
+            onProgress?.call(
+              (total ~/ 2 + done).clamp(0, total),
+              total,
+            );
+          },
+        );
+      }
+
+      if (batch.videoFiles.isNotEmpty) {
+        onPhase?.call('Uploading videos to Cloudinary...');
+        videosUploaded = await uploadVideos(
+          groupId: groupId,
+          videoFiles: batch.videoFiles,
+          uploaderName: uploaderName,
+          caption: caption,
+          onProgress: (done, _) {
+            onProgress?.call(
+              (total ~/ 2 + photosUploaded + done).clamp(0, total),
+              total,
+            );
+          },
+        );
+      }
+
+      // Remote-URL Cloudinary fallback for unauthenticated public HTTPS links if
+      // local mobile download was blocked by TLS/hotlink constraints.
+      for (final failed in batch.failedItems) {
+        if (failed.headers.containsKey('Cookie')) continue;
+        onPhase?.call('Uploading to Cloudinary...');
+        final cloudinaryUrl = await remoteUploadFn(
+          failed.url,
+          resourceType: failed.isVideo ? 'video' : 'image',
+        );
+        if (cloudinaryUrl != null && cloudinaryUrl.isNotEmpty) {
+          final added = await addGalleryImageFromUrl(
+            groupId: groupId,
+            imageUrl: cloudinaryUrl,
+            uploaderName: uploaderName,
+            caption: caption,
+          );
+          if (added) {
+            if (failed.isVideo) {
+              videosUploaded++;
+            } else {
+              photosUploaded++;
+            }
+          }
+        }
+      }
+      onProgress?.call(photosUploaded + videosUploaded, total);
+    } finally {
+      for (final f in [...batch.imageFiles, ...batch.videoFiles]) {
+        try {
+          if (await f.exists()) {
+            await f.delete();
+          }
+        } catch (_) {}
+      }
+    }
+
+    return (
+      photosUploaded: photosUploaded,
+      videosUploaded: videosUploaded,
+    );
   }
 
   // ── Delete an image ───────────────────────────────────────────────────────

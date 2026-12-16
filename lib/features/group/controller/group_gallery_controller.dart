@@ -1,6 +1,7 @@
 import 'dart:developer';
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/features/group/repository/group_gallery_repository.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
@@ -99,6 +100,31 @@ class GroupGalleryController {
     } catch (e) {
       log('❌ GroupGalleryController.addGalleryImageFromUrl error: $e');
       return false;
+    }
+  }
+
+  Future<({int photosUploaded, int videosUploaded})> uploadExtractedMedia({
+    required String groupId,
+    required List<ExtractedMediaItem> items,
+    required String uploaderName,
+    String? caption,
+    SocialMediaLinkExtractor? extractor,
+    void Function(int completed, int total)? onProgress,
+    void Function(String phase)? onPhase,
+  }) async {
+    try {
+      return await repository.uploadExtractedMedia(
+        groupId: groupId,
+        items: items,
+        uploaderName: uploaderName,
+        caption: caption,
+        extractor: extractor,
+        onProgress: onProgress,
+        onPhase: onPhase,
+      );
+    } catch (e) {
+      log('❌ GroupGalleryController.uploadExtractedMedia error: $e');
+      return (photosUploaded: 0, videosUploaded: 0);
     }
   }
 
