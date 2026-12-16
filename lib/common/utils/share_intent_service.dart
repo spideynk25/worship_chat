@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_handler/share_handler.dart';
+import 'package:worship_chat/common/utils/instagram_profile_downloader_service.dart';
 import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 
@@ -76,10 +77,15 @@ class SharedPayload {
     return lower.startsWith('http://') || lower.startsWith('https://');
   }
 
-  bool get hasExtractableMediaLink => extractedUrl != null && !isYouTube;
+  bool get isInstagramProfile =>
+      InstagramProfileDownloaderService.isInstagramProfileUrl(text);
+
+  bool get hasExtractableMediaLink =>
+      extractedUrl != null && !isYouTube && !isInstagramProfile;
 
   String get displayTitle {
     if (isYouTube) return 'YouTube Link';
+    if (isInstagramProfile) return 'Instagram Profile';
     if (isInstagram) return 'Instagram Post';
     if (isXTwitter) return 'X / Twitter Post';
     if (isWebLink) return 'Web Link';

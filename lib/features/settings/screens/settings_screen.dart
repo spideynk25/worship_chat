@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
+import 'package:worship_chat/common/utils/device_media_download_manager.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -10,6 +11,7 @@ import 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
 import 'package:worship_chat/features/assistant/providers/ai_assistant_providers.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
+import 'package:worship_chat/features/group/screens/instagram_profile_downloader_screen.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -110,6 +112,59 @@ class SettingsScreen extends StatelessWidget {
                         MaterialPageRoute(
                           builder: (_) => const HomeWidgetSettingsScreen(),
                         ),
+                      );
+                    },
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 68,
+                    endIndent: 16,
+                    color: Colors.white.withValues(alpha: 0.07),
+                  ),
+                  ValueListenableBuilder<DeviceDownloadJobSnapshot>(
+                    valueListenable:
+                        DeviceMediaDownloadManager.instance.stateNotifier,
+                    builder: (context, job, _) {
+                      final activeText = job.isActive
+                          ? '${job.completedItems}/${job.totalItems}'
+                          : null;
+                      return _buildSettingsRow(
+                        icon: Icons.download_for_offline_rounded,
+                        iconColor: const Color(0xFFE1306C),
+                        title: 'Instagram Profile Downloader',
+                        subtitle:
+                            'Save full-quality photos & videos directly to device',
+                        trailing: activeText != null
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE1306C)
+                                      .withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  activeText,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFF85A2),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              )
+                            : null,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const InstagramProfileDownloaderScreen(),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),

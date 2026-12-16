@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:worship_chat/common/utils/instagram_profile_downloader_service.dart';
 import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/widgets/social_webview_extractor_sheet.dart';
+import 'package:worship_chat/features/group/screens/instagram_profile_downloader_screen.dart';
 
 typedef SocialLinkExtractorFn = Future<SocialLinkExtractionResult> Function(
   String url,
@@ -104,6 +106,21 @@ class _SocialLinkImportSheetState extends State<SocialLinkImportSheet> {
     final input = _urlController.text.trim();
     if (input.isEmpty || _isExtracting) return;
     FocusScope.of(context).unfocus();
+    if (InstagramProfileDownloaderService.isInstagramProfileUrl(input)) {
+      final username =
+          InstagramProfileDownloaderService.normalizeUsername(input);
+      setState(() {
+        _isExtracting = false;
+        _selectedIds.clear();
+        _result = SocialLinkExtractionResult(
+          sourceUrl: input,
+          source: SocialMediaSource.instagram,
+          errorMessage:
+              'This looks like @$username profile page. Open Instagram Profile Downloader to browse and save full-quality photos & videos directly to your device.',
+        );
+      });
+      return;
+    }
     setState(() {
       _isExtracting = true;
       _result = null;
@@ -347,7 +364,36 @@ class _SocialLinkImportSheetState extends State<SocialLinkImportSheet> {
                           'Could not extract media automatically.',
                       style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                     ),
-                    if (res.requiresLoginOrWebView &&
+                    if (InstagramProfileDownloaderService.isInstagramProfileUrl(
+                      _urlController.text,
+                    )) ...[
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          final url = _urlController.text.trim();
+                          Navigator.of(context).pop();
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => InstagramProfileDownloaderScreen(
+                                initialUsernameOrUrl: url,
+                              ),
+                            ),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFE1306C),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.download_for_offline_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('Open Instagram Profile Downloader'),
+                      ),
+                    ] else if (res.requiresLoginOrWebView &&
                         SocialWebExtractorScreen.isSupportedPlatform) ...[
                       const SizedBox(height: 10),
                       ElevatedButton.icon(

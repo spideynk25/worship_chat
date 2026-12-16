@@ -39,6 +39,7 @@ import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/create_group_screen.dart';
 import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/screens/folder_gallery_screen.dart';
+import 'package:worship_chat/features/group/screens/instagram_profile_downloader_screen.dart';
 import 'package:worship_chat/features/group/screens/queen_pooja_queendom_screen.dart';
 import 'package:worship_chat/features/group/screens/queen_rashmika_queendom_screen.dart';
 import 'package:worship_chat/features/group/widgets/multi_gallery_shuffle_sheet.dart';
@@ -1188,6 +1189,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               }),
             ),
             _buildMenuActionItem(
+              icon: Icons.download_for_offline_rounded,
+              color: const Color(0xFFE1306C),
+              title: 'IG Saver',
+              onTap: () => Future.microtask(() {
+                if (mounted) {
+                  Navigator.push(
+                    this.context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const InstagramProfileDownloaderScreen(),
+                    ),
+                  );
+                }
+              }),
+            ),
+            _buildMenuActionItem(
               icon: Icons.collections_rounded,
               color: const Color(0xFFFFD700),
               title: 'Photo Counts',
@@ -2160,6 +2177,18 @@ class _HomeScreenDesktopSidebar extends ConsumerWidget {
                     title: 'Local Files & ZIP',
                     accentColor: const Color(0xFF64B5F6),
                     onTap: () => FolderGalleryScreen.showPickerOptions(context),
+                  ),
+                  _DesktopSidebarToolTile(
+                    icon: Icons.download_for_offline_rounded,
+                    title: 'IG Profile Saver',
+                    accentColor: const Color(0xFFE1306C),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const InstagramProfileDownloaderScreen(),
+                      ),
+                    ),
                   ),
                   _DesktopSidebarToolTile(
                     icon: Icons.shuffle_rounded,

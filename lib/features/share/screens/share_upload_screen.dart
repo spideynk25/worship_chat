@@ -12,6 +12,7 @@ import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/utils/share_intent_service.dart';
 import 'package:worship_chat/common/widgets/social_link_import_sheet.dart';
 import 'package:worship_chat/common/widgets/social_webview_extractor_sheet.dart';
+import 'package:worship_chat/features/group/screens/instagram_profile_downloader_screen.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -1217,7 +1218,41 @@ class _ShareUploadScreenState extends ConsumerState<ShareUploadScreen>
                 height: 1.35,
               ),
             ),
-            if (_payload.hasExtractableMediaLink)
+            if (_payload.isInstagramProfile)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => InstagramProfileDownloaderScreen(
+                          initialUsernameOrUrl: _payload.extractedUrl,
+                        ),
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE1306C),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.download_for_offline_rounded,
+                    size: 16,
+                  ),
+                  label: const Text(
+                    'Open Instagram Profile Downloader',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              )
+            else if (_payload.hasExtractableMediaLink)
               _buildLinkExtractionPanel(),
           ],
         ),
