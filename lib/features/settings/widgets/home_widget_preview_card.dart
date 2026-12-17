@@ -158,10 +158,8 @@ class HomeWidgetPreviewCard extends StatelessWidget {
   }
 
   Widget _buildBirthdayContent(Color accent) {
-    final active = slot.birthdays.isEmpty
-        ? null
-        : slot.birthdays[slot.currentIndex.clamp(0, slot.birthdays.length - 1)];
-    if (active == null) {
+    final todayEntries = slot.todayBirthdays();
+    if (todayEntries.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -171,7 +169,7 @@ class HomeWidgetPreviewCard extends StatelessWidget {
               Icon(Icons.cake_rounded, color: accent, size: 34),
               const SizedBox(height: 8),
               const Text(
-                'No Birthdays Synced',
+                'No Birthday Today',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white,
@@ -179,50 +177,68 @@ class HomeWidgetPreviewCard extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Use Content tab to filter or refresh ${slot.name}.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey[400], fontSize: 11),
-              ),
             ],
           ),
         ),
       );
     }
 
+    final safeIdx = slot.currentIndex % todayEntries.length;
+    final active = todayEntries[safeIdx];
     final hasAvatar =
         active.localAvatarPath.isNotEmpty &&
         File(active.localAvatarPath).existsSync();
-    final days = active.computeDaysUntil();
-    final badgeText = days == 0
-        ? 'TODAY 🎂'
-        : (days == 1 ? 'TOMORROW' : (days > 1 ? 'IN $days DAYS' : 'BIRTHDAYS'));
+    final fit =
+        slot.fitMode == HomeWidgetFitMode.contain ? BoxFit.contain : BoxFit.cover;
+    final hasMultiple = todayEntries.length > 1;
+    final showControls = slot.showControls && hasMultiple;
+    final showFooter = slot.showTitle || (slot.showCounter && hasMultiple);
 
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (hasAvatar)
+          Image.file(
+            File(active.localAvatarPath),
+            fit: fit,
+          )
+        else
+          Container(
+            color: const Color(0xFF282040),
+            alignment: Alignment.center,
+            child: Icon(Icons.cake_rounded, color: accent, size: 42),
+          ),
+        Positioned(
+          top: 8,
+          left: 8,
+          right: 8,
+          child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: (days == 0 ? const Color(0xFFFF2D78) : accent)
-                      .withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    color: days == 0 ? const Color(0xFFFF6B9D) : accent,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
+              if (slot.showTitle)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC0F0E17),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFFFF2D78).withValues(alpha: 0.6),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: const Text(
+                    '🎂 Birthday Today',
+                    style: TextStyle(
+                      color: Color(0xFFFF6B9D),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-              ),
               const Spacer(),
-              if (slot.showControls && slot.birthdays.length > 1) ...[
+              if (showControls) ...[
                 _CircleControlButton(
                   icon: Icons.chevron_left_rounded,
                   tooltip: 'Previous birthday',
@@ -241,83 +257,53 @@ class HomeWidgetPreviewCard extends StatelessWidget {
               ],
             ],
           ),
-          const Spacer(),
-          Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: accent, width: 2),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: hasAvatar
-                ? Image.file(
-                    File(active.localAvatarPath),
-                    fit: BoxFit.cover,
-                  )
-                : Container(
-                    color: const Color(0xFF282040),
-                    child: Icon(Icons.cake_rounded, color: accent, size: 26),
-                  ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            active.celebrantName,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 13.5,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            days == 0
-                ? '${active.dateLabel()} • Celebrating Today 🎉'
-                : active.dateLabel(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: accent,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (slot.showCounter && slot.birthdays.length > 1) ...[
-            const SizedBox(height: 2),
-            Text(
-              '${slot.currentIndex + 1} / ${slot.birthdays.length}',
-              style: TextStyle(color: Colors.grey[400], fontSize: 10),
-            ),
-          ],
-          if (slot.showUpcomingList && slot.birthdays.length > 1) ...[
-            const SizedBox(height: 8),
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.1)),
-            const SizedBox(height: 6),
-            for (int off = 1; off <= 2; off++)
-              if (slot.birthdays.length > off)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      () {
-                        final u = slot.birthdays[(slot.currentIndex + off) %
-                            slot.birthdays.length];
-                        return '• ${u.celebrantName} — ${u.dateLabel()} (${u.countdownLabel()})';
-                      }(),
+        ),
+        if (showFooter)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 22, 10, 8),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.82),
+                  ],
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (slot.showTitle)
+                    Text(
+                      active.celebrantName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.grey[300], fontSize: 10.5),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                ),
-          ],
-          const Spacer(),
-        ],
-      ),
+                  if (slot.showCounter && hasMultiple)
+                    Text(
+                      '${safeIdx + 1} / ${todayEntries.length} today',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -361,15 +347,19 @@ class HomeWidgetPreviewCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.widgets_rounded,
+                    slot.isVideoWidget
+                        ? Icons.video_library_rounded
+                        : Icons.add_photo_alternate_rounded,
                     color: accent.withValues(alpha: 0.85),
                     size: 34,
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'No Photos Pinned',
+                  Text(
+                    slot.isVideoWidget
+                        ? 'No Video Selected'
+                        : 'No Photos Selected',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13.5,
                       fontWeight: FontWeight.bold,
@@ -377,7 +367,9 @@ class HomeWidgetPreviewCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Add photos, videos, or a collection in the Content tab for ${slot.name}',
+                    slot.isVideoWidget
+                        ? 'Tap widget to add a single video'
+                        : 'Tap widget to add photos, bookmark, or galleries',
                     textAlign: TextAlign.center,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,

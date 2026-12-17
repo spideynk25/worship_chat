@@ -811,11 +811,21 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
         .toList();
     if (selected.isEmpty) return;
 
+    final hasVideoOnly = selected.length == 1 && selected.first.isVideo;
+    final filteredSelected = hasVideoOnly
+        ? selected
+        : selected.where((img) => !img.isVideo).toList();
+    if (filteredSelected.isEmpty) {
+      _snack('Videos belong in a Single-Video Widget (select 1 video at a time).');
+      return;
+    }
+
     await HomeWidgetService.instance.loadConfig();
     if (!mounted) return;
     final cfg = HomeWidgetService.instance.currentConfig;
-    final mediaSlots =
-        cfg.effectiveSlots.where((s) => !s.isBirthdayWidget).toList();
+    final mediaSlots = cfg.effectiveSlots
+        .where((s) => hasVideoOnly ? s.isVideoWidget : s.isPhotoWidget)
+        .toList();
 
     String? chosenSlotId;
     bool createNewSlot = false;
@@ -829,14 +839,18 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
         isScrollControlled: true,
         accentColor: _accent,
         badgeIcon: Icons.widgets_rounded,
-        cueHint: 'picking a widget for selected gallery photos and videos',
+        cueHint: hasVideoOnly
+            ? 'picking a video widget for the selected video'
+            : 'picking a photo widget for selected gallery photos',
         contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         builder: (sheetCtx) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Add ${selected.length} Item${selected.length == 1 ? '' : 's'} to Which Widget?',
+              hasVideoOnly
+                  ? 'Add Video to Which Video Widget?'
+                  : 'Add ${filteredSelected.length} Photo${filteredSelected.length == 1 ? '' : 's'} to Which Photo Widget?',
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 16,
@@ -845,7 +859,9 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              'Individual photos and videos are added to your widget playlist.',
+              hasVideoOnly
+                  ? 'Video widgets show a single selected video.'
+                  : 'Selected photos will be added to your Photo Widget.',
               style: TextStyle(color: Colors.grey[400], fontSize: 12),
             ),
             const SizedBox(height: 12),
@@ -900,7 +916,7 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
 
     setState(() => _isAddingSelectionToWidget = true);
     try {
-      final inputs = selected.map((img) {
+      final inputs = filteredSelected.map((img) {
         final isVideo = img.isVideo;
         final caption = (img.caption ?? '').trim();
         return HomeWidgetPhotoInput(
@@ -916,13 +932,23 @@ class _GroupGalleryScreenState extends ConsumerState<GroupGalleryScreen>
         );
       }).toList();
 
-      final added = await HomeWidgetService.instance.addItemsToSlot(
-        items: inputs,
-        slotId: chosenSlotId,
-        createNewSlot: createNewSlot,
-        newSlotName: createNewSlot ? _displayGroupName : null,
-        sourceLabel: _displayGroupName,
-      );
+      final added = hasVideoOnly
+          ? (await HomeWidgetService.instance.pinSinglePhoto(
+                inputs.first,
+                slotId: chosenSlotId,
+                createNewSlot: createNewSlot,
+                newSlotName: createNewSlot ? _displayGroupName : null,
+                exclusive: true,
+              )
+              ? 1
+              : 0)
+          : await HomeWidgetService.instance.addItemsToSlot(
+              items: inputs,
+              slotId: chosenSlotId,
+              createNewSlot: createNewSlot,
+              newSlotName: createNewSlot ? _displayGroupName : null,
+              sourceLabel: _displayGroupName,
+            );
       if (!mounted) return;
       final activeSlot = HomeWidgetService.instance.currentConfig.activeSlot;
       if (added > 0) {

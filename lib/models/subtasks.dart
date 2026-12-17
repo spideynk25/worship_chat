@@ -8,6 +8,7 @@ class SubtaskModel {
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String parentTaskId;
+  final List<String> photoUrls;
 
   SubtaskModel({
     this.id,
@@ -17,10 +18,29 @@ class SubtaskModel {
     this.createdAt,
     this.updatedAt,
     required this.parentTaskId,
+    this.photoUrls = const [],
   });
 
+  static List<String> _parsePhotoUrls(Map<String, dynamic> data) {
+    final urls = <String>[];
+    final rawList = data['photoUrls'];
+    if (rawList is List) {
+      for (final item in rawList) {
+        final clean = item?.toString().trim() ?? '';
+        if (clean.isNotEmpty && !urls.contains(clean)) {
+          urls.add(clean);
+        }
+      }
+    }
+    final legacySingle = data['photoUrl']?.toString().trim() ?? '';
+    if (legacySingle.isNotEmpty && !urls.contains(legacySingle)) {
+      urls.add(legacySingle);
+    }
+    return urls;
+  }
+
   factory SubtaskModel.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+    final data = (doc.data() as Map<String, dynamic>?) ?? const {};
     return SubtaskModel(
       id: doc.id,
       title: data['title'] ?? '',
@@ -29,6 +49,7 @@ class SubtaskModel {
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
       parentTaskId: data['parentTaskId'] ?? '',
+      photoUrls: _parsePhotoUrls(data),
     );
   }
 
@@ -40,6 +61,7 @@ class SubtaskModel {
       'createdAt': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
       'parentTaskId': parentTaskId,
+      'photoUrls': photoUrls,
     };
   }
 
@@ -51,6 +73,7 @@ class SubtaskModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     String? parentTaskId,
+    List<String>? photoUrls,
   }) {
     return SubtaskModel(
       id: id ?? this.id,
@@ -60,6 +83,7 @@ class SubtaskModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       parentTaskId: parentTaskId ?? this.parentTaskId,
+      photoUrls: photoUrls ?? this.photoUrls,
     );
   }
 }

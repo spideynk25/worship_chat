@@ -87,9 +87,9 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
       looksLikeVideoPathOrUrl(widget.localPath);
 
   List<HomeWidgetSlot> _mediaSlots(HomeWidgetConfig cfg) {
-    final mediaOnly =
-        cfg.effectiveSlots.where((s) => !s.isBirthdayWidget).toList();
-    return mediaOnly;
+    return cfg.effectiveSlots
+        .where((s) => _effectiveIsVideo ? s.isVideoWidget : s.isPhotoWidget)
+        .toList();
   }
 
   @override
@@ -225,7 +225,7 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
       ),
       slotId: chosenSlotId,
       createNewSlot: shouldCreateNew,
-      exclusive: shouldCreateNew,
+      exclusive: shouldCreateNew || isVideo,
     );
 
     if (!mounted) return;
@@ -512,35 +512,35 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                       _buildSlotTargetBar(mediaSlots, targetSlot),
                       _divider(),
                     ],
-                    if (mediaSlots.isNotEmpty) ...[
-                      _buildActionRow(
-                        icon: isVideo
-                            ? Icons.video_library_rounded
-                            : Icons.widgets_rounded,
-                        color: const Color(0xFFFF2D78),
-                        title: isVideo
-                            ? 'Pin Video to Desktop Widget'
-                            : 'Pin Photo to Desktop Widget',
-                        subtitle: mediaSlots.length > 1
-                            ? 'Add to "${targetSlot.name}" on your desktop'
-                            : (isMacOS
-                                  ? (isVideo
-                                        ? 'Plays muted in floating frame & shows in menu bar'
-                                        : 'Shows on your floating frame, menu bar & synced devices')
-                                  : 'Shows on your floating frame, system tray & synced devices'),
-                        onTap: _pinToHomeWidget,
-                      ),
-                      _divider(),
-                    ],
                     _buildActionRow(
-                      icon: Icons.add_to_photos_rounded,
-                      color: const Color(0xFF38BDF8),
-                      title: 'Pin as New Separate Widget',
-                      subtitle: isVideo
-                          ? 'Create an independent floating frame just for this video'
-                          : 'Create a 2nd independent floating frame just for this photo',
-                      onTap: () => _pinToHomeWidget(createNewSlot: true),
+                      icon: isVideo
+                          ? Icons.video_library_rounded
+                          : Icons.widgets_rounded,
+                      color: const Color(0xFFFF2D78),
+                      title: isVideo
+                          ? 'Pin Video to Desktop Widget'
+                          : 'Pin Photo to Desktop Widget',
+                      subtitle: mediaSlots.length > 1
+                          ? 'Add to "${targetSlot.name}" on your desktop'
+                          : (isMacOS
+                                ? (isVideo
+                                      ? 'Plays muted in floating frame & shows in menu bar'
+                                      : 'Shows on your floating frame, menu bar & synced devices')
+                                : 'Shows on your floating frame, system tray & synced devices'),
+                      onTap: _pinToHomeWidget,
                     ),
+                    if (mediaSlots.isNotEmpty) ...[
+                      _divider(),
+                      _buildActionRow(
+                        icon: Icons.add_to_photos_rounded,
+                        color: const Color(0xFF38BDF8),
+                        title: 'Pin as New Separate Widget',
+                        subtitle: isVideo
+                            ? 'Create an independent floating frame just for this video'
+                            : 'Create a 2nd independent floating frame just for this photo',
+                        onTap: () => _pinToHomeWidget(createNewSlot: true),
+                      ),
+                    ],
                     _divider(),
                     _buildActionRow(
                       icon: Icons.tune_rounded,
@@ -676,33 +676,33 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                       _buildSlotTargetBar(mediaSlots, targetSlot),
                       _divider(),
                     ],
-                    if (mediaSlots.isNotEmpty) ...[
-                      _buildActionRow(
-                        icon: isVideo
-                            ? Icons.video_library_rounded
-                            : Icons.widgets_rounded,
-                        color: const Color(0xFFFFD700),
-                        title: isVideo
-                            ? 'Pin Video to Home Widget'
-                            : 'Pin Photo to Home Widget',
-                        subtitle: mediaSlots.length > 1
-                            ? 'Show on "${targetSlot.name}" (${targetSlot.sourceLabel})'
-                            : (isVideo
-                                  ? 'Pin video frame to widget and tap to watch in-app'
-                                  : 'Show this photo on your Android home screen'),
-                        onTap: _pinToHomeWidget,
-                      ),
-                      _divider(),
-                    ],
                     _buildActionRow(
-                      icon: Icons.add_to_photos_rounded,
-                      color: const Color(0xFF38BDF8),
-                      title: 'Pin as New Separate Widget',
-                      subtitle: isVideo
-                          ? 'Show this video on another home screen widget'
-                          : 'Show a different photo on another home screen widget',
-                      onTap: () => _pinToHomeWidget(createNewSlot: true),
+                      icon: isVideo
+                          ? Icons.video_library_rounded
+                          : Icons.widgets_rounded,
+                      color: const Color(0xFFFFD700),
+                      title: isVideo
+                          ? 'Pin Video to Home Widget'
+                          : 'Pin Photo to Home Widget',
+                      subtitle: mediaSlots.length > 1
+                          ? 'Show on "${targetSlot.name}" (${targetSlot.sourceLabel})'
+                          : (isVideo
+                                ? 'Pin single video to Video Widget and tap to watch in-app'
+                                : 'Show this photo on your Android home screen'),
+                      onTap: _pinToHomeWidget,
                     ),
+                    if (mediaSlots.isNotEmpty) ...[
+                      _divider(),
+                      _buildActionRow(
+                        icon: Icons.add_to_photos_rounded,
+                        color: const Color(0xFF38BDF8),
+                        title: 'Pin as New Separate Widget',
+                        subtitle: isVideo
+                            ? 'Show this video on another Video Widget'
+                            : 'Show a different photo on another Photo Widget',
+                        onTap: () => _pinToHomeWidget(createNewSlot: true),
+                      ),
+                    ],
                     _divider(),
                     _buildActionRow(
                       icon: Icons.tune_rounded,

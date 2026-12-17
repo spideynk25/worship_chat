@@ -179,6 +179,35 @@ Future<bool> openGroupGalleryById({
   return true;
 }
 
+Future<bool> _openWidgetSettingsScreen({
+  required BuildContext context,
+  required HomeWidgetGalleryTarget target,
+  NavigatorState? navigator,
+}) async {
+  final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
+  if (nav == null) return false;
+  final slotId = target.slotId.trim();
+  final route = MaterialPageRoute<void>(
+    settings: const RouteSettings(name: HomeWidgetSettingsScreen.routeName),
+    builder: (_) => HomeWidgetSettingsScreen(
+      initialSlotId: slotId.isNotEmpty ? slotId : null,
+      openConfigureOnOpen: true,
+    ),
+  );
+  final existing = HomeWidgetSettingsScreen.latestActiveRoute;
+  if (existing != null && existing.isActive && existing.navigator == nav) {
+    nav.popUntil((r) => r.isFirst || r == existing);
+    if (existing.isCurrent) {
+      await nav.pushReplacement(route);
+    } else {
+      await nav.push(route);
+    }
+  } else {
+    await nav.push(route);
+  }
+  return true;
+}
+
 /// Opens the [GroupGalleryScreen], [EventsCalendarPage], or
 /// [HomeWidgetSettingsScreen] linked to a tapped Home/Desktop widget.
 Future<bool> openWidgetGalleryTarget({
@@ -188,16 +217,11 @@ Future<bool> openWidgetGalleryTarget({
   NavigatorState? navigator,
 }) async {
   if (target.openSettings) {
-    final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
-    if (nav == null) return false;
-    await nav.push(
-      MaterialPageRoute(
-        builder: (_) => HomeWidgetSettingsScreen(
-          initialSlotId: target.slotId.trim().isNotEmpty ? target.slotId.trim() : null,
-        ),
-      ),
+    return _openWidgetSettingsScreen(
+      context: context,
+      target: target,
+      navigator: navigator,
     );
-    return true;
   }
   if (target.openBirthdays) {
     final nav = navigator ?? (context.mounted ? Navigator.maybeOf(context) : null);
@@ -210,16 +234,11 @@ Future<bool> openWidgetGalleryTarget({
     return true;
   }
   if (!target.hasGroup) {
-    if (context.mounted) {
-      final label = target.title.trim();
-      AppSnackBar.info(
-        context,
-        label.isNotEmpty
-            ? 'Showing "$label" — pin from a group gallery to deep-link directly'
-            : 'Pin photos or videos from a group gallery to open them directly',
-      );
-    }
-    return false;
+    return _openWidgetSettingsScreen(
+      context: context,
+      target: target,
+      navigator: navigator,
+    );
   }
   return openGroupGalleryById(
     context: context,

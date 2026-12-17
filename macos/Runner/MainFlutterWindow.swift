@@ -143,7 +143,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         result(true)
       case "getPhotoWidgetInfo":
         result(DesktopPhotoWidgetManager.shared.statusSnapshot())
-      case "requestPinPhotoWidget", "requestPinBirthdayWidget":
+      case "requestPinPhotoWidget", "requestPinVideoWidget", "requestPinBirthdayWidget":
         let args = call.arguments as? [String: Any] ?? [:]
         DesktopPhotoWidgetManager.shared.setDesktopOptions(
           slotId: args["slotId"] as? String,

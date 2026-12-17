@@ -51,7 +51,10 @@ class MainActivity : FlutterActivity() {
         }
         val widgetPayload = captureWidgetIntent(intent)
         if (widgetPayload != null) {
-            pendingWidgetLaunch = null
+            // Keep pendingWidgetLaunch buffered until Dart acknowledges via
+            // consumePendingWidgetLaunch (deduplicated by launchNonce) so taps
+            // during splash/cold resume are never lost if the channel isn't ready.
+            pendingWidgetLaunch = widgetPayload
             widgetEventsChannel?.invokeMethod("onPhotoWidgetTapped", widgetPayload)
         }
     }
@@ -67,15 +70,46 @@ class MainActivity : FlutterActivity() {
 
     private fun captureWidgetIntent(incoming: Intent?): Map<String, Any?>? {
         if (incoming == null) return null
-        val groupId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)?.trim().orEmpty()
-        val groupName = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)?.trim().orEmpty()
-        val photoId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)?.trim().orEmpty()
-        val title = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)?.trim().orEmpty()
-        val slotId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID)?.trim().orEmpty()
-        val mediaType = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_MEDIA_TYPE)?.trim().orEmpty()
-        val openSettings = incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS, false)
-        val openBirthdays = incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS, false)
-        if (groupId.isEmpty() && photoId.isEmpty() && !openSettings && !openBirthdays) return null
+        val uri = incoming.data
+        val widgetUri = if (uri != null && uri.scheme == "worshipchat" && uri.host == "widget") uri else null
+        val uriSlotId = widgetUri?.pathSegments?.getOrNull(1)?.trim().orEmpty()
+
+        val groupId = (incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)
+            ?.trim()?.ifEmpty { null }
+            ?: widgetUri?.getQueryParameter("groupId")?.trim()).orEmpty()
+        val groupName = (incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)
+            ?.trim()?.ifEmpty { null }
+            ?: widgetUri?.getQueryParameter("groupName")?.trim()).orEmpty()
+        val photoId = (incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)
+            ?.trim()?.ifEmpty { null }
+            ?: widgetUri?.getQueryParameter("photoId")?.trim()).orEmpty()
+        val title = (incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE)
+            ?.trim()?.ifEmpty { null }
+            ?: widgetUri?.getQueryParameter("title")?.trim()).orEmpty()
+        val slotId = incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID)
+            ?.trim()?.ifEmpty { uriSlotId } ?: uriSlotId
+        val mediaType = (incoming.getStringExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_MEDIA_TYPE)
+            ?.trim()?.ifEmpty { null }
+            ?: widgetUri?.getQueryParameter("mediaType")?.trim()).orEmpty()
+        val openSettingsExtra = incoming.hasExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS)
+        val openSettings = if (openSettingsExtra) {
+            incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS, false)
+        } else {
+            widgetUri?.getQueryParameter("settings") == "1"
+        }
+        val openBirthdaysExtra = incoming.hasExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS)
+        val openBirthdays = if (openBirthdaysExtra) {
+            incoming.getBooleanExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS, false)
+        } else {
+            widgetUri?.getQueryParameter("birthdays") == "1"
+        }
+
+        if (groupId.isEmpty() && photoId.isEmpty() && slotId.isEmpty() && !openSettings && !openBirthdays && widgetUri == null) {
+            return null
+        }
+
+        val resolvedOpenSettings = openSettings || (groupId.isEmpty() && photoId.isEmpty() && !openBirthdays)
+
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_PHOTO_ID)
@@ -84,9 +118,14 @@ class MainActivity : FlutterActivity() {
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_MEDIA_TYPE)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS)
         incoming.removeExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS)
+        if (widgetUri != null) {
+            incoming.data = null
+        }
+
         val payload = mapOf<String, Any?>(
+            "launchNonce" to System.nanoTime().toString(),
             "action" to when {
-                openSettings -> "open_settings"
+                resolvedOpenSettings -> "open_settings"
                 openBirthdays -> "open_birthdays"
                 else -> "open_gallery"
             },
@@ -96,7 +135,7 @@ class MainActivity : FlutterActivity() {
             "title" to title,
             "slotId" to slotId,
             "mediaType" to mediaType.ifEmpty { "image" },
-            "openSettings" to openSettings,
+            "openSettings" to resolvedOpenSettings,
             "openBirthdays" to openBirthdays
         )
         pendingWidgetLaunch = payload
@@ -220,6 +259,7 @@ class MainActivity : FlutterActivity() {
                         val snapshot = WorshipPhotoWidgetProvider.getStatusSnapshot(applicationContext).toMutableMap()
                         val bdaySnapshot = WorshipBirthdayWidgetProvider.getStatusSnapshot(applicationContext)
                         snapshot["canPin"] = canPin
+                        snapshot["videoCanPin"] = canPin
                         snapshot["birthdayInstalledCount"] = WorshipBirthdayWidgetProvider.getInstalledCount(applicationContext)
                         snapshot["birthdayBindings"] = bdaySnapshot["birthdayBindings"] ?: emptyMap<String, String>()
                         snapshot["birthdayCanPin"] = canPin
@@ -232,13 +272,14 @@ class MainActivity : FlutterActivity() {
                         val appWidgetId = call.argument<Int>("appWidgetId") ?: AppWidgetManager.INVALID_APPWIDGET_ID
                         val slotId = call.argument<String>("slotId")?.trim().orEmpty()
                         val isBirthday = call.argument<Boolean>("isBirthday") ?: false
+                        val isVideo = call.argument<Boolean>("isVideo") ?: false
                         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID || slotId.isEmpty()) {
                             result.success(false)
                         } else {
-                            if (isBirthday) {
-                                WorshipBirthdayWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
-                            } else {
-                                WorshipPhotoWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
+                            when {
+                                isBirthday -> WorshipBirthdayWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
+                                isVideo -> WorshipVideoWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
+                                else -> WorshipPhotoWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
                             }
                             result.success(true)
                         }
@@ -256,6 +297,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "setDesktopWidgetOptions" -> result.success(false)
+                    "hasPendingWidgetLaunch" -> result.success(pendingWidgetLaunch != null)
                     "consumePendingWidgetLaunch" -> {
                         val payload = pendingWidgetLaunch
                         pendingWidgetLaunch = null
@@ -279,6 +321,36 @@ class MainActivity : FlutterActivity() {
                                 val successCallback = PendingIntent.getBroadcast(
                                     applicationContext,
                                     91_000 + (slotId.hashCode() and 0x7FFF),
+                                    callbackIntent,
+                                    flags
+                                )
+                                val ok = mgr.requestPinAppWidget(provider, null, successCallback)
+                                result.success(ok)
+                            } else {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    }
+                    "requestPinVideoWidget" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val mgr = AppWidgetManager.getInstance(applicationContext)
+                            if (mgr.isRequestPinAppWidgetSupported) {
+                                val slotId = call.argument<String>("slotId")?.trim().orEmpty()
+                                val provider = ComponentName(applicationContext, WorshipVideoWidgetProvider::class.java)
+                                val callbackIntent = Intent(applicationContext, WorshipVideoWidgetProvider::class.java).apply {
+                                    action = WorshipPhotoWidgetProvider.ACTION_VIDEO_PINNED
+                                    putExtra(WorshipPhotoWidgetProvider.EXTRA_PIN_SLOT_ID, slotId)
+                                }
+                                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                                } else {
+                                    PendingIntent.FLAG_UPDATE_CURRENT
+                                }
+                                val successCallback = PendingIntent.getBroadcast(
+                                    applicationContext,
+                                    92_000 + (slotId.hashCode() and 0x7FFF),
                                     callbackIntent,
                                     flags
                                 )

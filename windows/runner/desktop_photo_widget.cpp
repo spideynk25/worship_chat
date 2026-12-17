@@ -691,13 +691,27 @@ const DesktopWidgetPhoto* DesktopPhotoWidget::ActivePhoto(
   return &slot->data.photos[static_cast<size_t>(safe_idx)];
 }
 
+std::vector<const DesktopWidgetBirthdayItem*>
+DesktopPhotoWidget::TodayBirthdays(const SlotWindow* slot) const {
+  std::vector<const DesktopWidgetBirthdayItem*> today_list;
+  if (slot == nullptr) return today_list;
+  for (const auto& item : slot->data.birthdays) {
+    if (ComputeBirthdayDaysUntil(item.month, item.day, item.year,
+                                 item.is_recurring) == 0) {
+      today_list.push_back(&item);
+    }
+  }
+  return today_list;
+}
+
 const DesktopWidgetBirthdayItem* DesktopPhotoWidget::ActiveBirthday(
     const SlotWindow* slot) const {
-  if (slot == nullptr || slot->data.birthdays.empty()) return nullptr;
-  const int safe_idx = (std::max)(
-      0, (std::min)(slot->data.current_index,
-                    static_cast<int>(slot->data.birthdays.size()) - 1));
-  return &slot->data.birthdays[static_cast<size_t>(safe_idx)];
+  const auto today_list = TodayBirthdays(slot);
+  if (today_list.empty()) return nullptr;
+  const size_t safe_idx =
+      static_cast<size_t>((std::max)(0, slot->data.current_index)) %
+      today_list.size();
+  return today_list[safe_idx];
 }
 
 void DesktopPhotoWidget::DispatchSlotAction(const SlotWindow* slot,
@@ -707,7 +721,9 @@ void DesktopPhotoWidget::DispatchSlotAction(const SlotWindow* slot,
     const DesktopWidgetBirthdayItem* active = ActiveBirthday(slot);
     if (active == nullptr) {
       const std::string resolved =
-          (action == "open_gallery") ? "open_settings" : action;
+          slot->data.birthdays.empty() && action == "open_gallery"
+              ? "open_settings"
+              : (action == "open_gallery" ? "open_birthdays" : action);
       on_action_(resolved, slot->data.slot_id, slot->data.desktop_visible,
                  slot->data.always_on_top, nullptr);
       return;
@@ -746,8 +762,9 @@ void DesktopPhotoWidget::RebuildSlotSurface(SlotWindow* slot) {
   if (slot->data.IsBirthday()) {
     const DesktopWidgetBirthdayItem* active = ActiveBirthday(slot);
     if (active != nullptr && !active->avatar_path.empty()) {
-      slot->cached_surface =
-          DecodeAspectFillBitmapWic(ToWide(active->avatar_path), 84, 84, false, bg_col);
+      slot->cached_surface = DecodeAspectFillBitmapWic(
+          ToWide(active->avatar_path), w, h, slot->data.fit_mode == "contain",
+          bg_col);
     }
   } else {
     const DesktopWidgetPhoto* active = ActivePhoto(slot);
@@ -835,7 +852,10 @@ int DesktopPhotoWidget::HitTestButton(const SlotWindow* slot, POINT pt) const {
   if (slot == nullptr) return kBtnNone;
   if (PtInRect(&slot->close_rect, pt)) return kBtnClose;
   if (PtInRect(&slot->pin_rect, pt)) return kBtnPin;
-  if (slot->data.show_controls && slot->data.ItemCount() > 1) {
+  const int visible_count = slot->data.IsBirthday()
+                                ? static_cast<int>(TodayBirthdays(slot).size())
+                                : static_cast<int>(slot->data.photos.size());
+  if (slot->data.show_controls && visible_count > 1) {
     if (PtInRect(&slot->prev_rect, pt)) return kBtnPrev;
     if (!slot->data.IsBirthday() && PtInRect(&slot->shuffle_rect, pt)) {
       return kBtnShuffle;
@@ -863,102 +883,58 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
   DeleteObject(bg);
 
   if (slot->data.IsBirthday()) {
-    const DesktopWidgetBirthdayItem* bday = ActiveBirthday(slot);
-    if (bday == nullptr) {
-      const std::wstring wname = ToWide(slot->data.name);
-      RECT title_rect{16, height / 2 - 22, width - 16, height / 2};
-      RECT hint_rect{16, height / 2 + 2, width - 16, height / 2 + 22};
-      DrawGlyphText(mem_dc, title_rect,
-                    wname.empty() ? L"Birthdays" : wname.c_str(),
+    const auto today_list = TodayBirthdays(slot);
+    if (today_list.empty()) {
+      RECT title_rect{16, height / 2 - 14, width - 16, height / 2 + 14};
+      DrawGlyphText(mem_dc, title_rect, L"No Birthday Today",
                     RGB(255, 255, 255), 14, true);
-      DrawGlyphText(mem_dc, hint_rect, L"Click to sync birthdays",
-                    RGB(190, 186, 210), 11, false);
     } else {
-      const int days = ComputeBirthdayDaysUntil(bday->month, bday->day,
-                                                bday->year, bday->is_recurring);
-      std::string badge_str = "IN " + std::to_string(days) + " DAYS";
-      COLORREF badge_col = accent_color;
-      if (days == 0) {
-        badge_str = "TODAY BIRTHDAY";
-        badge_col = RGB(255, 77, 141);
-      } else if (days == 1) {
-        badge_str = "TOMORROW";
-      }
-      RECT badge_rect{12, 12, width - 72, 32};
-      HFONT badge_font = CreateFontW(
-          -11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-          DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-      HGDIOBJ old_bfont = SelectObject(mem_dc, badge_font);
-      SetBkMode(mem_dc, TRANSPARENT);
-      SetTextColor(mem_dc, badge_col);
-      DrawTextW(mem_dc, ToWide(badge_str).c_str(), -1, &badge_rect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-      SelectObject(mem_dc, old_bfont);
-      DeleteObject(badge_font);
-
-      const int avatar_x = (width - 84) / 2;
-      const int avatar_y = 42;
+      const size_t safe_idx =
+          static_cast<size_t>((std::max)(0, slot->data.current_index)) %
+          today_list.size();
+      const DesktopWidgetBirthdayItem* bday = today_list[safe_idx];
       if (slot->cached_surface != nullptr) {
         HDC src_dc = CreateCompatibleDC(hdc);
         HGDIOBJ old_src = SelectObject(src_dc, slot->cached_surface);
-        BitBlt(mem_dc, avatar_x, avatar_y, 84, 84, src_dc, 0, 0, SRCCOPY);
+        BitBlt(mem_dc, 0, 0, width, height, src_dc, 0, 0, SRCCOPY);
         SelectObject(src_dc, old_src);
         DeleteDC(src_dc);
       }
-      RECT avatar_border{avatar_x - 1, avatar_y - 1, avatar_x + 85,
-                         avatar_y + 85};
-      HBRUSH accent_brush = CreateSolidBrush(accent_color);
-      FrameRect(mem_dc, &avatar_border, accent_brush);
-      DeleteObject(accent_brush);
 
-      RECT bname_rect{14, 134, width - 14, 174};
-      DrawGlyphText(mem_dc, bname_rect, ToWide(bday->celebrant_name).c_str(),
-                    RGB(255, 255, 255), 14, true);
+      if (slot->data.show_title) {
+        RECT badge_rect{12, 12, width - 72, 32};
+        HFONT badge_font = CreateFontW(
+            -11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+            DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ old_bfont = SelectObject(mem_dc, badge_font);
+        SetBkMode(mem_dc, TRANSPARENT);
+        SetTextColor(mem_dc, RGB(255, 215, 0));
+        DrawTextW(mem_dc, L"Birthday Today", -1, &badge_rect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(mem_dc, old_bfont);
+        DeleteObject(badge_font);
 
-      const std::string date_text =
-          days == 0 ? (FormatMonthDay(bday->month, bday->day) + " \u2022 Today")
-                    : FormatMonthDay(bday->month, bday->day);
-      RECT bdate_rect{14, 174, width - 14, 194};
-      DrawGlyphText(mem_dc, bdate_rect, ToWide(date_text).c_str(),
-                    RGB(255, 107, 157), 12, true);
-
-      if (slot->data.show_upcoming_list) {
-        for (int off = 1; off <= 2; ++off) {
-          if (slot->data.birthdays.size() <= static_cast<size_t>(off)) break;
-          const auto& up = slot->data.birthdays[
-              (slot->data.current_index + off) % slot->data.birthdays.size()];
-          const int udays = ComputeBirthdayDaysUntil(up.month, up.day, up.year,
-                                                     up.is_recurring);
-          const std::string cd =
-              udays == 0 ? "Today"
-                         : (udays == 1 ? "Tomorrow"
-                                       : (std::to_string(udays) + "d"));
-          const std::string line = "\u2022 " + up.celebrant_name + " - " +
-                                   FormatMonthDay(up.month, up.day) + " (" +
-                                   cd + ")";
-          const int top_y = 204 + (off - 1) * 18;
-          RECT up_rect{14, top_y, width - 14, top_y + 18};
-          HFONT up_font = CreateFontW(
-              -10, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-              DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-          HGDIOBJ old_ufont = SelectObject(mem_dc, up_font);
-          SetBkMode(mem_dc, TRANSPARENT);
-          SetTextColor(mem_dc, RGB(212, 208, 230));
-          DrawTextW(mem_dc, ToWide(line).c_str(), -1, &up_rect,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
-                        DT_NOPREFIX);
-          SelectObject(mem_dc, old_ufont);
-          DeleteObject(up_font);
-        }
+        RECT bname_rect{12, height - 46, width - 12, height - 24};
+        HFONT name_font = CreateFontW(
+            -14, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+            DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ old_nfont = SelectObject(mem_dc, name_font);
+        SetBkMode(mem_dc, TRANSPARENT);
+        SetTextColor(mem_dc, RGB(255, 255, 255));
+        DrawTextW(mem_dc, ToWide(bday->celebrant_name).c_str(), -1, &bname_rect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
+                      DT_NOPREFIX);
+        SelectObject(mem_dc, old_nfont);
+        DeleteObject(name_font);
       }
 
-      if (slot->data.show_counter && slot->data.birthdays.size() > 1) {
+      if (slot->data.show_counter && today_list.size() > 1) {
         const std::string counter =
-            std::to_string(slot->data.current_index + 1) + " / " +
-            std::to_string(slot->data.birthdays.size());
-        RECT cnt_rect{12, height - 34, slot->prev_rect.left - 8, height - 14};
+            std::to_string(safe_idx + 1) + " / " +
+            std::to_string(today_list.size()) + " today";
+        RECT cnt_rect{12, height - 26, slot->prev_rect.left - 8, height - 8};
         HFONT cnt_font = CreateFontW(
             -11, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -971,7 +947,7 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
         SelectObject(mem_dc, old_cfont);
         DeleteObject(cnt_font);
       }
-      if (slot->data.show_controls && slot->data.birthdays.size() > 1) {
+      if (slot->data.show_controls && today_list.size() > 1) {
         DrawCircleButton(mem_dc, slot->prev_rect, accent_color);
         DrawGlyphText(mem_dc, slot->prev_rect, L"\x2039", RGB(255, 255, 255),
                       16, true);
@@ -1019,8 +995,11 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
     DrawGlyphText(mem_dc, title_rect,
                   wname.empty() ? L"Worship Chat" : wname.c_str(),
                   RGB(255, 255, 255), 14, true);
-    DrawGlyphText(mem_dc, hint_rect, L"Click to pin photo or video",
-                  RGB(190, 186, 210), 11, false);
+    DrawGlyphText(
+        mem_dc, hint_rect,
+        slot->data.kind == "video" ? L"Click to add a single video"
+                                   : L"Click to add photos or gallery",
+        RGB(190, 186, 210), 11, false);
   }
 
   const DesktopWidgetPhoto* active = ActivePhoto(slot);
@@ -1385,23 +1364,34 @@ LRESULT DesktopPhotoWidget::HandleSlotMessage(SlotWindow* slot, HWND hwnd,
       } else if (was_drag) {
         SaveSlotPosition(slot);
       } else {
-        const std::string& tap = slot->data.tap_action;
-        if (tap == "none") {
-          // Intentionally no action on body tap.
-        } else if (tap == "next_item") {
-          DispatchSlotAction(slot, "next");
-        } else if (tap == "open_settings" || tap == "open_birthdays") {
+        const bool is_empty_slot = slot->data.IsBirthday()
+                                       ? slot->data.birthdays.empty()
+                                       : slot->data.photos.empty();
+        if (is_empty_slot) {
           if (host_window_ != nullptr) {
             ShowWindow(host_window_, SW_RESTORE);
             SetForegroundWindow(host_window_);
           }
-          DispatchSlotAction(slot, tap);
+          DispatchSlotAction(slot, "open_settings");
         } else {
-          if (host_window_ != nullptr) {
-            ShowWindow(host_window_, SW_RESTORE);
-            SetForegroundWindow(host_window_);
+          const std::string& tap = slot->data.tap_action;
+          if (tap == "none") {
+            // Intentionally no action on body tap.
+          } else if (tap == "next_item") {
+            DispatchSlotAction(slot, "next");
+          } else if (tap == "open_settings" || tap == "open_birthdays") {
+            if (host_window_ != nullptr) {
+              ShowWindow(host_window_, SW_RESTORE);
+              SetForegroundWindow(host_window_);
+            }
+            DispatchSlotAction(slot, tap);
+          } else {
+            if (host_window_ != nullptr) {
+              ShowWindow(host_window_, SW_RESTORE);
+              SetForegroundWindow(host_window_);
+            }
+            DispatchSlotAction(slot, "open_gallery");
           }
-          DispatchSlotAction(slot, "open_gallery");
         }
       }
       slot->down_button_id = kBtnNone;

@@ -365,8 +365,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 
   Future<void> _handleWidgetOpenGallery(HomeWidgetGalleryTarget target) async {
-    final uid = safeCurrentUserId() ?? '';
-    if (!HomeScreen.isMountedInTree || uid.isEmpty) {
+    if (!HomeScreen.isMountedInTree) {
       HomeScreen.queueWidgetLaunchTarget(target);
       return;
     }
@@ -693,9 +692,20 @@ class _RootGateState extends State<RootGate> {
     }
 
     // Ensure minimum splash duration ONLY for normal launcher launch
-    await minSplashFuture;
+    final isWidgetLaunch =
+        HomeScreen.hasPendingWidgetLaunchTarget ||
+        await HomeWidgetService.instance.hasPendingWidgetLaunch();
+    if (!isWidgetLaunch) {
+      await minSplashFuture;
+    }
+    if (!mounted || _hasNavigated) return;
 
-    _navigateToDestination(destination);
+    _navigateToDestination(
+      destination,
+      duration: isWidgetLaunch
+          ? const Duration(milliseconds: 120)
+          : const Duration(milliseconds: 350),
+    );
   }
 
   Future<void> _prewarmUserCache(String uid) async {

@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
-import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
 import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/utils/birthday_widget_sync_helper.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
@@ -19,18 +19,30 @@ import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 import 'package:worship_chat/features/settings/widgets/home_widget_pickers.dart';
 import 'package:worship_chat/features/settings/widgets/home_widget_preview_card.dart';
 import 'package:worship_chat/features/settings/widgets/queendom_color_picker.dart';
-import 'package:worship_chat/models/bookmark_collection_model.dart';
 import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group.dart';
 
-/// Clean 3-tab Home & Desktop Widget Studio with per-widget independent
-/// Content, Look & Feel, Timing, Tap Behavior, and Local-vs-Cloud Sync.
+/// Clean 3-tab Home & Desktop Widget Studio with separate Photo, Video, and
+/// Birthday Home Widgets, empty-on-creation Configure flows, and per-widget
+/// independent look, timing, tap behavior, and sync.
 class HomeWidgetSettingsScreen extends ConsumerStatefulWidget {
   static const String routeName = '/home-widget-settings';
+  static final List<Route<dynamic>> _activeRoutes = <Route<dynamic>>[];
+
+  /// Returns the most recently pushed live route hosting this screen, if any.
+  static Route<dynamic>? get latestActiveRoute {
+    _activeRoutes.removeWhere((r) => !r.isActive);
+    return _activeRoutes.isEmpty ? null : _activeRoutes.last;
+  }
 
   final String? initialSlotId;
+  final bool openConfigureOnOpen;
 
-  const HomeWidgetSettingsScreen({super.key, this.initialSlotId});
+  const HomeWidgetSettingsScreen({
+    super.key,
+    this.initialSlotId,
+    this.openConfigureOnOpen = false,
+  });
 
   @override
   ConsumerState<HomeWidgetSettingsScreen> createState() =>
@@ -45,8 +57,10 @@ class _HomeWidgetSettingsScreenState
   _WidgetStudioTab _activeTab = _WidgetStudioTab.content;
   bool _isSyncing = false;
   bool _isCloudSyncing = false;
+  bool _didAutoOpenConfigure = false;
   String? _syncStatusText;
   List<HomeWidgetBirthdayInput> _cachedCalendarBirthdays = const [];
+  Route<dynamic>? _trackedRoute;
 
   static const _sizePresets = <({String label, double w, double h})>[
     (label: 'Compact', w: 200, h: 240),
@@ -84,6 +98,30 @@ class _HomeWidgetSettingsScreenState
     _refreshState();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _trackedRoute) {
+      if (_trackedRoute != null) {
+        HomeWidgetSettingsScreen._activeRoutes.remove(_trackedRoute);
+      }
+      _trackedRoute = route;
+      if (!HomeWidgetSettingsScreen._activeRoutes.contains(route)) {
+        HomeWidgetSettingsScreen._activeRoutes.add(route);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_trackedRoute != null) {
+      HomeWidgetSettingsScreen._activeRoutes.remove(_trackedRoute);
+      _trackedRoute = null;
+    }
+    super.dispose();
+  }
+
   Future<void> _refreshState() async {
     await HomeWidgetService.instance.loadConfig();
     final initialId = widget.initialSlotId?.trim();
@@ -96,6 +134,18 @@ class _HomeWidgetSettingsScreenState
     final status = await HomeWidgetService.instance.getNativeStatus();
     if (!mounted) return;
     setState(() => _nativeStatus = status);
+
+    if (widget.openConfigureOnOpen && !_didAutoOpenConfigure) {
+      _didAutoOpenConfigure = true;
+      final active = HomeWidgetService.instance.currentConfig.activeSlot;
+      if (!active.isBirthdayWidget && active.photos.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(_openConfigureSheet(active));
+          }
+        });
+      }
+    }
   }
 
   Future<void> _syncCloudNow() async {
@@ -169,7 +219,7 @@ class _HomeWidgetSettingsScreenState
 
     final created = await HomeWidgetService.instance.createWidgetSlot(
       name: spec.name.isNotEmpty ? spec.name : null,
-      kind: HomeWidgetKind.media,
+      kind: spec.kind,
       syncToCloud: spec.syncToCloud,
     );
     if (!mounted) return;
@@ -181,9 +231,48 @@ class _HomeWidgetSettingsScreenState
     });
     AppSnackBar.success(
       context,
-      'Created "${created.name}". Add photos, videos, or pick a style for it.',
-      title: 'New Widget Ready',
+      spec.kind == HomeWidgetKind.video
+          ? 'Created empty "${created.name}". Tap the widget to add a single video.'
+          : 'Created empty "${created.name}". Tap the widget to add photos, a bookmark, or galleries.',
+      title: 'Empty Widget Created',
     );
+  }
+
+  Future<void> _openConfigureSheet(HomeWidgetSlot slot) async {
+    if (slot.isBirthdayWidget || _isSyncing) return;
+    if (slot.isVideoWidget) {
+      final chosen = await showVideoWidgetConfigureSheet(context, slot: slot);
+      if (!mounted || chosen == null) return;
+      switch (chosen) {
+        case VideoWidgetConfigureOption.deviceSingleVideo:
+          await _pickSingleVideoFromDevice(slot);
+          break;
+        case VideoWidgetConfigureOption.gallerySingleVideo:
+          await _pickSingleVideoFromGallery(slot);
+          break;
+      }
+      return;
+    }
+
+    final chosen = await showPhotoWidgetConfigureSheet(context, slot: slot);
+    if (!mounted || chosen == null) return;
+    switch (chosen) {
+      case PhotoWidgetConfigureOption.devicePhotos:
+        await _pickLocalPhotos(slot);
+        break;
+      case PhotoWidgetConfigureOption.galleryPhotos:
+        await _addPhotosFromGallery(slot);
+        break;
+      case PhotoWidgetConfigureOption.bookmark:
+        await _addSingleBookmark(slot);
+        break;
+      case PhotoWidgetConfigureOption.wholeSingleGallery:
+        await _pickGroupGallery(slot);
+        break;
+      case PhotoWidgetConfigureOption.wholeMultipleGalleries:
+        await _pickMultipleGroupGalleries(slot);
+        break;
+    }
   }
 
   Future<void> _updateDesktopOptions({
@@ -292,7 +381,7 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _addFromGallery(HomeWidgetSlot slot) async {
+  Future<void> _addPhotosFromGallery(HomeWidgetSlot slot) async {
     if (Firebase.apps.isEmpty) {
       AppSnackBar.warning(context, 'Connect to browse Queendom galleries.');
       return;
@@ -301,13 +390,14 @@ class _HomeWidgetSettingsScreenState
       context,
       ref,
       targetSlot: slot,
+      photosOnly: true,
     );
     if (!mounted || picked == null || picked.items.isEmpty) return;
 
     setState(() {
       _isSyncing = true;
       _syncStatusText =
-          'Adding ${picked.items.length} item${picked.items.length == 1 ? '' : 's'} to ${slot.name}...';
+          'Adding ${picked.items.length} photo${picked.items.length == 1 ? '' : 's'} to ${slot.name}...';
     });
     try {
       final added = await HomeWidgetService.instance.addItemsToSlot(
@@ -319,16 +409,16 @@ class _HomeWidgetSettingsScreenState
       if (added > 0) {
         AppSnackBar.success(
           context,
-          'Added $added item${added == 1 ? '' : 's'} to "${slot.name}".',
+          'Added $added photo${added == 1 ? '' : 's'} to "${slot.name}".',
         );
       } else {
         AppSnackBar.warning(
           context,
-          'Could not cache selected items for "${slot.name}".',
+          'Could not cache selected photos for "${slot.name}".',
         );
       }
     } catch (e) {
-      if (mounted) AppSnackBar.error(context, 'Failed adding media: $e');
+      if (mounted) AppSnackBar.error(context, 'Failed adding photos: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -339,59 +429,45 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _pickBookmarkCollection(HomeWidgetSlot slot) async {
+  Future<void> _addSingleBookmark(HomeWidgetSlot slot) async {
     final uid = safeCurrentUserId() ?? '';
     if (uid.isEmpty || Firebase.apps.isEmpty) {
-      AppSnackBar.warning(context, 'Sign in to sync a bookmark collection.');
+      AppSnackBar.warning(context, 'Sign in to add a saved bookmark.');
       return;
     }
-    final BookmarkCollectionModel? col =
-        await showBookmarkCollectionPicker(context, ref);
-    if (!mounted || col == null) return;
+    final BookmarkModel? bm = await showSingleBookmarkPicker(context, ref);
+    if (!mounted || bm == null) return;
 
     setState(() {
       _isSyncing = true;
-      _syncStatusText = 'Caching "${col.name}" for ${slot.name}...';
+      _syncStatusText = 'Adding bookmark photo to ${slot.name}...';
     });
     try {
-      final allBookmarks = await ref
-          .read(bookmarkControllerProvider)
-          .allBookmarks()
-          .first;
-      final items = deduplicateBookmarksByImageUrl(
-        allBookmarks.where((bm) => col.containsBookmark(bm.bookmarkId)).toList(),
-      )
-          .map(
-            (bm) => HomeWidgetPhotoInput(
-              id: bm.bookmarkId,
-              imageUrl: bm.imageUrl,
-              title: bm.groupName.isNotEmpty ? bm.groupName : col.name,
-              subtitle: col.name,
-              groupId: bm.groupId,
-              groupName: bm.groupName,
-            ),
-          )
-          .toList();
-
-      final count = await HomeWidgetService.instance.syncPlaylist(
-        items: items,
-        sourceLabel: col.name,
+      final ok = await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: bm.bookmarkId,
+          imageUrl: bm.imageUrl,
+          title: bm.groupName.isNotEmpty ? bm.groupName : 'Bookmark',
+          subtitle: 'Bookmark',
+          groupId: bm.groupId,
+          groupName: bm.groupName,
+        ),
         slotId: slot.slotId,
       );
       if (!mounted) return;
-      if (count > 0) {
+      if (ok) {
         AppSnackBar.success(
           context,
-          'Synced $count photo${count == 1 ? '' : 's'} from "${col.name}" to ${slot.name}.',
+          'Added bookmark photo to "${slot.name}".',
         );
       } else {
         AppSnackBar.warning(
           context,
-          'Could not cache photos from "${col.name}".',
+          'Could not cache bookmark photo for "${slot.name}".',
         );
       }
     } catch (e) {
-      if (mounted) AppSnackBar.error(context, 'Sync failed: $e');
+      if (mounted) AppSnackBar.error(context, 'Add bookmark failed: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -466,28 +542,112 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _pickLocalDeviceMedia(HomeWidgetSlot slot) async {
+  Future<void> _pickMultipleGroupGalleries(HomeWidgetSlot slot) async {
+    if (Firebase.apps.isEmpty) {
+      AppSnackBar.warning(context, 'Connect to load group galleries.');
+      return;
+    }
+    final List<GroupModel>? pickedGroups =
+        await showMultiGroupGalleryPicker(context, ref);
+    if (!mounted || pickedGroups == null || pickedGroups.isEmpty) return;
+
+    final groupNamesById = <String, String>{
+      for (final g in pickedGroups)
+        g.groupId:
+            g.nameWithPosition.isNotEmpty ? g.nameWithPosition : g.name,
+    };
+    final groupIds = pickedGroups.map((g) => g.groupId).toList();
+    final sourceLabel = pickedGroups.length == 1
+        ? groupNamesById.values.first
+        : '${pickedGroups.length} Galleries';
+
+    setState(() {
+      _isSyncing = true;
+      _syncStatusText =
+          'Caching ${pickedGroups.length} ${pickedGroups.length == 1 ? 'gallery' : 'galleries'} for ${slot.name}...';
+    });
     try {
-      final picked = await FilePicker.pickFiles(
-        dialogTitle: 'Pick Photos or Videos for ${slot.name}',
-        type: FileType.media,
+      final images = await ref
+          .read(groupGalleryControllerProvider)
+          .getMultiGalleryImages(groupIds);
+      final photoInputs = images
+          .where((img) => !img.isVideo && img.imageUrl.trim().isNotEmpty)
+          .map((img) {
+        final gName = groupNamesById[img.groupId] ?? 'Gallery';
+        return HomeWidgetPhotoInput(
+          id: img.imageId,
+          imageUrl: img.imageUrl,
+          title: gName,
+          subtitle: img.caption?.trim().isNotEmpty == true
+              ? img.caption!.trim()
+              : 'Gallery',
+          groupId: img.groupId,
+          groupName: gName,
+        );
+      }).toList();
+
+      final count = await HomeWidgetService.instance.syncPlaylist(
+        items: photoInputs,
+        sourceLabel: sourceLabel,
+        slotId: slot.slotId,
       );
-      if (!mounted || picked.isEmpty) return;
+      if (!mounted) return;
+      if (count > 0) {
+        AppSnackBar.success(
+          context,
+          'Added $count photo${count == 1 ? '' : 's'} from $sourceLabel to ${slot.name}.',
+        );
+      } else {
+        AppSnackBar.warning(
+          context,
+          'No downloadable photos found in selected galleries.',
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Sync failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncStatusText = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickLocalPhotos(HomeWidgetSlot slot) async {
+    try {
+      final List<({String path, String name})> selectedFiles = [];
+      if (Platform.isAndroid || Platform.isIOS) {
+        final picked = await ImagePicker().pickMultiImage();
+        for (final xf in picked) {
+          selectedFiles.add((path: xf.path, name: xf.name));
+        }
+      } else {
+        final picked = await FilePicker.pickFiles(
+          dialogTitle: 'Add Photo(s) from Device',
+          type: FileType.image,
+        );
+        for (final f in picked) {
+          final p = f.path?.trim() ?? '';
+          if (p.isNotEmpty) selectedFiles.add((path: p, name: f.name));
+        }
+      }
+      if (!mounted || selectedFiles.isEmpty) return;
 
       final inputs = <HomeWidgetPhotoInput>[];
-      for (final file in picked) {
-        final path = file.path?.trim() ?? '';
-        if (path.isEmpty) continue;
+      for (final file in selectedFiles) {
+        final path = file.path.trim();
+        if (path.isEmpty || looksLikeVideoPathOrUrl(path)) continue;
         final fileObj = File(path);
         if (!fileObj.existsSync()) continue;
-        final isVid = looksLikeVideoPathOrUrl(path);
         final fileName = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
         inputs.add(
           HomeWidgetPhotoInput(
             id: 'local_${file.name}_${fileObj.lengthSync()}',
             localPath: path,
-            mediaType: isVid ? 'video' : 'image',
-            title: fileName.isNotEmpty ? fileName : 'Local Media',
+            mediaType: 'image',
+            title: fileName.isNotEmpty ? fileName : 'Local Photo',
             subtitle: 'This Device',
           ),
         );
@@ -496,7 +656,7 @@ class _HomeWidgetSettingsScreenState
 
       setState(() {
         _isSyncing = true;
-        _syncStatusText = 'Adding local files to ${slot.name}...';
+        _syncStatusText = 'Adding local photo(s) to ${slot.name}...';
       });
       final added = await HomeWidgetService.instance.addItemsToSlot(
         items: inputs,
@@ -506,10 +666,124 @@ class _HomeWidgetSettingsScreenState
       if (!mounted) return;
       AppSnackBar.success(
         context,
-        'Added $added local item${added == 1 ? '' : 's'} to "${slot.name}".',
+        'Added $added photo${added == 1 ? '' : 's'} to "${slot.name}".',
       );
     } catch (e) {
-      if (mounted) AppSnackBar.error(context, 'Could not add local media: $e');
+      if (mounted) AppSnackBar.error(context, 'Could not add local photos: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncStatusText = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickSingleVideoFromDevice(HomeWidgetSlot slot) async {
+    try {
+      String? videoPath;
+      String fileName = 'Video';
+      if (Platform.isAndroid || Platform.isIOS) {
+        final picked =
+            await ImagePicker().pickVideo(source: ImageSource.gallery);
+        if (picked != null) {
+          videoPath = picked.path;
+          fileName = picked.name;
+        }
+      } else {
+        final picked = await FilePicker.pickFile(
+          dialogTitle: 'Add Single Video from Device',
+          type: FileType.video,
+        );
+        if (picked != null) {
+          videoPath = picked.path;
+          fileName = picked.name;
+        }
+      }
+      final cleanPath = videoPath?.trim() ?? '';
+      if (!mounted || cleanPath.isEmpty) return;
+      final fileObj = File(cleanPath);
+      if (!fileObj.existsSync()) return;
+
+      final cleanTitle = fileName.replaceAll(RegExp(r'\.[^.]+$'), '').trim();
+      setState(() {
+        _isSyncing = true;
+        _syncStatusText = 'Preparing video for ${slot.name}...';
+      });
+      final ok = await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'vid_${fileName}_${fileObj.lengthSync()}',
+          localPath: cleanPath,
+          mediaType: 'video',
+          title: cleanTitle.isNotEmpty ? cleanTitle : 'Device Video',
+          subtitle: 'This Device',
+        ),
+        slotId: slot.slotId,
+        exclusive: true,
+      );
+      if (!mounted) return;
+      if (ok) {
+        AppSnackBar.success(
+          context,
+          'Set single video on "${slot.name}".',
+        );
+      } else {
+        AppSnackBar.warning(
+          context,
+          'Could not add that video to "${slot.name}".',
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Could not pick video: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncStatusText = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickSingleVideoFromGallery(HomeWidgetSlot slot) async {
+    if (Firebase.apps.isEmpty) {
+      AppSnackBar.warning(context, 'Connect to browse Queendom galleries.');
+      return;
+    }
+    final picked = await showUnifiedGalleryMediaSheet(
+      context,
+      ref,
+      targetSlot: slot,
+      videosOnly: true,
+      singleSelection: true,
+    );
+    if (!mounted || picked == null || picked.items.isEmpty) return;
+
+    setState(() {
+      _isSyncing = true;
+      _syncStatusText = 'Caching video for ${slot.name}...';
+    });
+    try {
+      final ok = await HomeWidgetService.instance.pinSinglePhoto(
+        picked.items.first,
+        slotId: slot.slotId,
+        exclusive: true,
+      );
+      if (!mounted) return;
+      if (ok) {
+        AppSnackBar.success(
+          context,
+          'Set single gallery video on "${slot.name}".',
+        );
+      } else {
+        AppSnackBar.warning(
+          context,
+          'Could not cache video for "${slot.name}".',
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Failed setting video: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -814,12 +1088,17 @@ class _HomeWidgetSettingsScreenState
               slot.desktopWidgetVisible)
           : _nativeStatus.isSlotPlacedOnAndroid(slot.slotId);
       final countLabel = slot.isBirthdayWidget
-          ? (slot.birthdays.isEmpty
-              ? 'No birthdays'
-              : '${slot.birthdays.length} birthday${slot.birthdays.length == 1 ? '' : 's'}')
+          ? () {
+              final todayCount = slot.todayBirthdays().length;
+              return todayCount == 0
+                  ? 'No Birthday Today'
+                  : '$todayCount birthday${todayCount == 1 ? '' : 's'} today';
+            }()
           : (slot.photos.isEmpty
               ? 'Empty'
-              : '${slot.photos.length} item${slot.photos.length == 1 ? '' : 's'}');
+              : (slot.isVideoWidget
+                  ? '1 video'
+                  : '${slot.photos.length} photo${slot.photos.length == 1 ? '' : 's'}'));
 
       return GestureDetector(
         onTap: () => HomeWidgetService.instance.selectSlot(slot.slotId),
@@ -854,7 +1133,9 @@ class _HomeWidgetSettingsScreenState
               Icon(
                 slot.isBirthdayWidget
                     ? Icons.cake_rounded
-                    : Icons.widgets_rounded,
+                    : (slot.isVideoWidget
+                        ? Icons.videocam_rounded
+                        : Icons.photo_library_rounded),
                 size: 16,
                 color: slot.isBirthdayWidget
                     ? const Color(0xFFFF4D8D)
@@ -995,8 +1276,46 @@ class _HomeWidgetSettingsScreenState
         _nativeStatus.desktopSupported;
     return Column(
       children: [
-        HomeWidgetPreviewCard(slot: slot),
+        HomeWidgetPreviewCard(
+          slot: slot,
+          onBodyTap:
+              slot.isBirthdayWidget ? null : () => _openConfigureSheet(slot),
+        ),
         const SizedBox(height: 8),
+        if (!slot.isBirthdayWidget)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: BorderSide(
+                  color: homeWidgetColorFromHex(slot.accentColorHex)
+                      .withValues(alpha: 0.55),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: _isSyncing ? null : () => _openConfigureSheet(slot),
+              icon: Icon(
+                slot.isVideoWidget
+                    ? Icons.video_settings_rounded
+                    : Icons.tune_rounded,
+                size: 15,
+              ),
+              label: Text(
+                slot.isVideoWidget ? 'Configure Video' : 'Configure Photos',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 6,
@@ -1103,7 +1422,9 @@ class _HomeWidgetSettingsScreenState
                       ? Icons.check_circle_rounded
                       : (slot.isBirthdayWidget
                           ? Icons.cake_rounded
-                          : Icons.add_to_home_screen_rounded),
+                          : (slot.isVideoWidget
+                              ? Icons.videocam_rounded
+                              : Icons.add_to_home_screen_rounded)),
                   color: isPlaced ? const Color(0xFF00E676) : tabColor,
                   size: 20,
                 ),
@@ -1136,13 +1457,17 @@ class _HomeWidgetSettingsScreenState
               icon: Icon(
                 slot.isBirthdayWidget
                     ? Icons.cake_rounded
-                    : Icons.add_to_home_screen_rounded,
+                    : (slot.isVideoWidget
+                        ? Icons.videocam_rounded
+                        : Icons.add_to_home_screen_rounded),
                 size: 18,
               ),
               label: Text(
                 slot.isBirthdayWidget
                     ? 'Add Birthday Widget to Home Screen'
-                    : 'Add Widget to Home Screen',
+                    : (slot.isVideoWidget
+                        ? 'Add Video Widget to Home Screen'
+                        : 'Add Photo Widget to Home Screen'),
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
@@ -1253,9 +1578,13 @@ class _HomeWidgetSettingsScreenState
   ) {
     switch (_activeTab) {
       case _WidgetStudioTab.content:
-        return activeSlot.isBirthdayWidget
-            ? _buildBirthdayContentTab(activeSlot)
-            : _buildMediaContentTab(activeSlot);
+        if (activeSlot.isBirthdayWidget) {
+          return _buildBirthdayContentTab(activeSlot);
+        }
+        if (activeSlot.isVideoWidget) {
+          return _buildVideoContentTab(activeSlot);
+        }
+        return _buildPhotoContentTab(activeSlot);
       case _WidgetStudioTab.look:
         return _buildLookTab(activeSlot);
       case _WidgetStudioTab.behavior:
@@ -1267,7 +1596,7 @@ class _HomeWidgetSettingsScreenState
   // TAB 1: CONTENT
   // ---------------------------------------------------------------------------
 
-  Widget _buildMediaContentTab(HomeWidgetSlot slot) {
+  Widget _buildPhotoContentTab(HomeWidgetSlot slot) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1275,35 +1604,43 @@ class _HomeWidgetSettingsScreenState
         const SizedBox(height: 10),
         SettingsScreen.buildCard([
           SettingsScreen.buildRow(
-            icon: Icons.add_to_photos_rounded,
-            iconColor: const Color(0xFF00E676),
-            title: 'Add Photos & Videos from Gallery',
-            subtitle: 'Browse Queendom galleries, filter videos & multi-select',
-            onTap: _isSyncing ? null : () => _addFromGallery(slot),
+            icon: Icons.folder_open_rounded,
+            iconColor: const Color(0xFF38BDF8),
+            title: 'Add Photo from Device',
+            subtitle: 'Single or multiple photos stored on this device',
+            onTap: _isSyncing ? null : () => _pickLocalPhotos(slot),
           ),
           _rowDivider(),
           SettingsScreen.buildRow(
-            icon: Icons.collections_bookmark_rounded,
+            icon: Icons.add_photo_alternate_rounded,
+            iconColor: const Color(0xFF00E676),
+            title: 'Add Photo from Galleries',
+            subtitle: 'Pick single or multiple photos from any gallery',
+            onTap: _isSyncing ? null : () => _addPhotosFromGallery(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.bookmark_rounded,
             iconColor: const Color(0xFFFFD700),
-            title: 'Sync Bookmark Collection',
-            subtitle: 'Replace playlist with any saved Bookmark collection',
-            onTap: _isSyncing ? null : () => _pickBookmarkCollection(slot),
+            title: 'Add a Bookmark',
+            subtitle: 'Choose a photo from your saved bookmarks',
+            onTap: _isSyncing ? null : () => _addSingleBookmark(slot),
           ),
           _rowDivider(),
           SettingsScreen.buildRow(
             icon: Icons.photo_library_rounded,
             iconColor: tabColor,
-            title: 'Sync Group Gallery',
-            subtitle: 'Load latest photos from any Queendom / Group',
+            title: 'Add a Whole Single Gallery',
+            subtitle: 'Load photos from one Queendom / Group gallery',
             onTap: _isSyncing ? null : () => _pickGroupGallery(slot),
           ),
           _rowDivider(),
           SettingsScreen.buildRow(
-            icon: Icons.folder_open_rounded,
-            iconColor: const Color(0xFF38BDF8),
-            title: 'Pick from This Device',
-            subtitle: 'Add local photos or videos stored on this device',
-            onTap: _isSyncing ? null : () => _pickLocalDeviceMedia(slot),
+            icon: Icons.collections_rounded,
+            iconColor: const Color(0xFFA78BFA),
+            title: 'Add Whole Multiple Galleries',
+            subtitle: 'Combine photos from multiple Queendom galleries',
+            onTap: _isSyncing ? null : () => _pickMultipleGroupGalleries(slot),
           ),
         ]),
         if (slot.photos.isNotEmpty) ...[
@@ -1312,7 +1649,7 @@ class _HomeWidgetSettingsScreenState
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               SettingsScreen.buildSectionTitle(
-                'PLAYLIST (${slot.photos.length})',
+                'PHOTOS (${slot.photos.length})',
               ),
               TextButton(
                 onPressed: () => HomeWidgetService.instance.clearAll(
@@ -1320,6 +1657,55 @@ class _HomeWidgetSettingsScreenState
                 ),
                 child: const Text(
                   'Clear All',
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _buildPlaylistGrid(slot),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildVideoContentTab(HomeWidgetSlot slot) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsScreen.buildSectionTitle(
+          'SELECT SINGLE VIDEO FOR ${slot.name.toUpperCase()}',
+        ),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          SettingsScreen.buildRow(
+            icon: Icons.video_file_rounded,
+            iconColor: const Color(0xFF38BDF8),
+            title: 'Add Single Video from Device',
+            subtitle: 'Pick 1 video stored on this device',
+            onTap: _isSyncing ? null : () => _pickSingleVideoFromDevice(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.video_library_rounded,
+            iconColor: tabColor,
+            title: 'Add Single Video from Gallery',
+            subtitle: 'Pick 1 video from any Queendom gallery',
+            onTap: _isSyncing ? null : () => _pickSingleVideoFromGallery(slot),
+          ),
+        ]),
+        if (slot.photos.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SettingsScreen.buildSectionTitle('SELECTED VIDEO'),
+              TextButton(
+                onPressed: () => HomeWidgetService.instance.clearAll(
+                  slotId: slot.slotId,
+                ),
+                child: const Text(
+                  'Clear Video',
                   style: TextStyle(color: Colors.redAccent, fontSize: 12),
                 ),
               ),
@@ -1347,34 +1733,24 @@ class _HomeWidgetSettingsScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsScreen.buildSectionTitle('BIRTHDAY SOURCE'),
+        SettingsScreen.buildSectionTitle('TODAY BIRTHDAY DISPLAY'),
         const SizedBox(height: 10),
         SettingsScreen.buildCard([
+          SettingsScreen.buildRow(
+            icon: Icons.cake_rounded,
+            iconColor: const Color(0xFFFF4D8D),
+            title: 'Refresh Birthdays from Calendar',
+            subtitle:
+                'Shows today\'s birthday mistress photo, or "No Birthday Today"',
+            onTap: _isSyncing ? null : () => _refreshBirthdaySlot(slot),
+          ),
+          _rowDivider(),
           SettingsScreen.buildRow(
             icon: Icons.filter_alt_rounded,
             iconColor: const Color(0xFFFFD700),
             title: 'Choose Queendom or Celebrants',
             subtitle: filterDesc,
             onTap: _isSyncing ? null : () => _openDynamicBirthdayFilter(slot),
-          ),
-          _rowDivider(),
-          SettingsScreen.buildRow(
-            icon: Icons.cake_rounded,
-            iconColor: const Color(0xFFFF4D8D),
-            title: 'Refresh Birthdays from Calendar',
-            subtitle: 'Update countdowns & portraits for ${slot.name}',
-            onTap: _isSyncing ? null : () => _refreshBirthdaySlot(slot),
-          ),
-          _rowDivider(),
-          _cardSwitchRow(
-            value: slot.showUpcomingList,
-            title: 'Show Upcoming Birthdays List',
-            subtitle: 'Display next 2 celebrations below the main card',
-            onChanged: (v) =>
-                HomeWidgetService.instance.updateBirthdayPreferences(
-              slotId: slot.slotId,
-              showUpcomingList: v,
-            ),
           ),
         ]),
         if (slot.birthdays.isNotEmpty) ...[
@@ -1822,14 +2198,16 @@ class _HomeWidgetSettingsScreenState
     final placedAndroidIds = _nativeStatus.appWidgetIdsForSlot(
       slot.slotId,
       birthday: slot.isBirthdayWidget,
+      video: slot.isVideoWidget,
     );
-    final allCompatibleAndroidIds =
-        (slot.isBirthdayWidget
-                ? _nativeStatus.birthdayBindings
-                : _nativeStatus.bindings)
-            .keys
-            .toList()
-          ..sort();
+    final allCompatibleAndroidIds = (slot.isBirthdayWidget
+            ? _nativeStatus.birthdayBindings
+            : (slot.isVideoWidget
+                ? _nativeStatus.videoBindings
+                : _nativeStatus.bindings))
+        .keys
+        .toList()
+      ..sort();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2046,7 +2424,9 @@ class _HomeWidgetSettingsScreenState
                 builder: (_) {
                   final map = slot.isBirthdayWidget
                       ? _nativeStatus.birthdayBindings
-                      : _nativeStatus.bindings;
+                      : (slot.isVideoWidget
+                          ? _nativeStatus.videoBindings
+                          : _nativeStatus.bindings);
                   final currentSlotId = map[appWidgetId] ?? '';
                   final matchingSlots = config.effectiveSlots
                       .where((s) => s.kind == slot.kind)
@@ -2090,6 +2470,7 @@ class _HomeWidgetSettingsScreenState
                             appWidgetId: appWidgetId,
                             slotId: nextId,
                             isBirthday: slot.isBirthdayWidget,
+                            isVideo: slot.isVideoWidget,
                           );
                           final st = await HomeWidgetService.instance
                               .getNativeStatus();

@@ -3,7 +3,8 @@
     android:id="@+id/widget_bday_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/transparent">
+    android:background="@android:color/transparent"
+    android:padding="1dp">
 
     <ImageView
         android:id="@+id/widget_bday_card_bg"
@@ -13,167 +14,156 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_bg" />
 
-    <LinearLayout
+    <!-- Full-bleed Today's Birthday Mistress Photo -->
+    <ImageView
+        android:id="@+id/widget_bday_avatar"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:contentDescription="Celebrant portrait"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
 
-    <!-- Top row: Countdown / Today badge + Prev / Next controls -->
+    <!-- Top badge + Prev / Next controls when multiple celebrants share today -->
     <LinearLayout
         android:id="@+id/widget_bday_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="top"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:padding="10dp"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/widget_bday_badge"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:background="@drawable/widget_pill_bg"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="BIRTHDAYS"
+            android:paddingLeft="8dp"
+            android:paddingTop="3dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="3dp"
+            android:text="🎂 Birthday Today"
             android:textColor="#FFD700"
-            android:textSize="10.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <LinearLayout
             android:id="@+id/widget_bday_controls"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <ImageButton
                 android:id="@+id/widget_bday_prev_btn"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:background="@drawable/widget_next_btn_bg"
                 android:contentDescription="Previous birthday"
-                android:padding="4dp"
+                android:padding="5dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_widget_prev" />
 
             <ImageButton
                 android:id="@+id/widget_bday_next_btn"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginLeft="6dp"
                 android:background="@drawable/widget_next_btn_bg"
                 android:contentDescription="Next birthday"
-                android:padding="4dp"
+                android:padding="5dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_widget_next" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Active Birthday Card -->
+    <!-- Bottom scrim with Celebrant Name -->
     <LinearLayout
         android:id="@+id/widget_bday_content"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:orientation="vertical">
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/widget_bottom_scrim"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="20dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_bday_name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Celebrant"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
-            <ImageView
-                android:id="@+id/widget_bday_avatar"
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:contentDescription="Celebrant portrait"
-                android:scaleType="centerCrop"
-                android:src="@mipmap/launcher_icon" />
+        <TextView
+            android:id="@+id/widget_bday_date"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="🎂 Birthday Today"
+            android:textColor="#FFD700"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+        <TextView
+            android:id="@+id/widget_bday_counter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text=""
+            android:textColor="#D4D1E2"
+            android:textSize="10sp"
+            android:visibility="gone" />
 
-                <TextView
-                    android:id="@+id/widget_bday_name"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:text="Celebrant"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_bday_date"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Today"
-                    android:textColor="#FF6B9D"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_bday_counter"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="1dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text=""
-                    android:textColor="#B8B5C8"
-                    android:textSize="10sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Compact Upcoming List -->
         <LinearLayout
             android:id="@+id/widget_bday_upcoming_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/widget_bday_upcoming_1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="#D4D1E2"
-                android:textSize="10.5sp"
                 android:visibility="gone" />
 
             <TextView
                 android:id="@+id/widget_bday_upcoming_2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="#A7A3BA"
-                android:textSize="10.5sp"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Empty Placeholder -->
+    <!-- Shown whenever there is no birthday today -->
     <LinearLayout
         android:id="@+id/widget_bday_empty_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
         android:orientation="vertical"
-        android:visibility="gone">
+        android:padding="16dp"
+        android:visibility="visible">
 
         <ImageView
             android:layout_width="36dp"
@@ -185,23 +175,17 @@
             android:id="@+id/widget_bday_empty_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:gravity="center"
-            android:text="Royal Birthdays"
+            android:text="No Birthday Today"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_bday_empty_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:gravity="center"
-            android:text="Tap to sync birthdays from Worship Chat"
-            android:textColor="#B8B5C8"
-            android:textSize="10.5sp" />
-    </LinearLayout>
-
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

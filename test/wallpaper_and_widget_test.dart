@@ -10,6 +10,7 @@ import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/wallpaper_widget_sheet.dart';
+import 'package:worship_chat/features/bookmark/utils/bookmark_actions_helper.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 
@@ -142,6 +143,8 @@ void main() {
             }
           }
           return true;
+        case 'hasPendingWidgetLaunch':
+          return mockPendingWidgetLaunch != null;
         case 'consumePendingWidgetLaunch':
           final payload = mockPendingWidgetLaunch;
           mockPendingWidgetLaunch = null;
@@ -936,14 +939,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Home Screen Widget'), findsOneWidget);
-      expect(find.text('No Photos Pinned'), findsOneWidget);
+      expect(find.text('No Photos Selected'), findsOneWidget);
       expect(find.text('Content'), findsOneWidget);
       expect(find.text('Look & Feel'), findsOneWidget);
       expect(find.text('Behavior'), findsOneWidget);
-      expect(find.text('Add Widget to Home Screen'), findsOneWidget);
-      expect(find.text('Sync Bookmark Collection'), findsOneWidget);
-      expect(find.text('Sync Group Gallery'), findsOneWidget);
-      expect(find.text('Pick from This Device'), findsOneWidget);
+      expect(find.text('Add Photo Widget to Home Screen'), findsOneWidget);
+      expect(find.text('Add Photo from Device'), findsOneWidget);
+      expect(find.text('Add Photo from Galleries'), findsOneWidget);
+      expect(find.text('Add a Bookmark'), findsOneWidget);
+      expect(find.text('Add a Whole Single Gallery'), findsOneWidget);
+      expect(find.text('Add Whole Multiple Galleries'), findsOneWidget);
 
       // Switch to Look & Feel tab
       await tester.ensureVisible(find.text('Look & Feel'));
@@ -1153,12 +1158,12 @@ void main() {
 
       await tester.tap(find.text('New Widget'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Photo/Video Widget'));
+      await tester.tap(find.text('Create Photo Widget'));
       await tester.pumpAndSettle();
 
       expect(find.text('YOUR WIDGETS (2)'), findsOneWidget);
-      expect(find.text('Widget 2'), findsOneWidget);
-      expect(find.text('No Photos Pinned'), findsOneWidget);
+      expect(find.text('Photo Widget 2'), findsOneWidget);
+      expect(find.text('No Photos Selected'), findsOneWidget);
 
       final slot2Id = HomeWidgetService.instance.currentConfig.activeSlot.slotId;
       await HomeWidgetService.instance.pinSinglePhoto(
@@ -1484,9 +1489,12 @@ void main() {
 
       expect(find.text('New Widget'), findsOneWidget);
       expect(find.text('Choose Queendom or Celebrants'), findsOneWidget);
-      expect(find.text('Show Upcoming Birthdays List'), findsOneWidget);
+      expect(find.text('Show Upcoming Birthdays List'), findsNothing);
       expect(find.text('Add Birthday Widget to Home Screen'), findsOneWidget);
       expect(find.text('Pooja Hegde'), findsWidgets);
+      expect(find.text('🎂 Birthday Today'), findsOneWidget);
+      // Future birthday (in 5 days) must only live in calendar sync list, not on widget countdown cards.
+      expect(find.text('IN 5 DAYS'), findsNothing);
 
       await tester.ensureVisible(find.text('Add Birthday Widget to Home Screen'));
       await tester.tap(find.text('Add Birthday Widget to Home Screen'));
@@ -1624,5 +1632,280 @@ void main() {
 
       await service.disposeRuntime();
     });
+
+    testWidgets('Separated Photo, Video & Birthday workflows: empty creation, tap-to-configure options, single video pin & No Birthday Today', (tester) async {
+      // 1. Separate Photo Widget starts empty; tapping preview shows all 5 Photo configure options.
+      final photoSlot = await HomeWidgetService.instance.createWidgetSlot(
+        name: 'My Photos',
+        kind: HomeWidgetKind.photo,
+      );
+      expect(photoSlot.isPhotoWidget, isTrue);
+      expect(photoSlot.photos, isEmpty);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: HomeWidgetSettingsScreen(initialSlotId: photoSlot.slotId),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No Photos Selected'), findsOneWidget);
+      await tester.tap(find.text('No Photos Selected'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Configure My Photos'), findsOneWidget);
+      expect(find.text('Add Photo from Device'), findsWidgets);
+      expect(find.text('Add Photo from Galleries'), findsWidgets);
+      expect(find.text('Add a Bookmark'), findsWidgets);
+      expect(find.text('Add a Whole Single Gallery'), findsWidgets);
+      expect(find.text('Add Whole Multiple Galleries'), findsWidgets);
+      expect(find.text('Add Single Video from Device'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // 2. Separate Video Widget starts empty; tapping preview shows ONLY 2 single-video options.
+      final videoSlot = await HomeWidgetService.instance.createWidgetSlot(
+        name: 'Single Video Frame',
+        kind: HomeWidgetKind.video,
+      );
+      expect(videoSlot.isVideoWidget, isTrue);
+      expect(videoSlot.photos, isEmpty);
+
+      await HomeWidgetService.instance.selectSlot(videoSlot.slotId);
+      await tester.pumpAndSettle();
+
+      expect(find.text('No Video Selected'), findsOneWidget);
+      await tester.tap(find.text('No Video Selected'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Configure Single Video Frame'), findsOneWidget);
+      expect(find.text('Add Single Video from Device'), findsWidgets);
+      expect(find.text('Add Single Video from Gallery'), findsWidgets);
+      expect(find.text('Add Photo from Device'), findsNothing);
+      expect(find.text('Add a Bookmark'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Pinning a second video to a Video Widget keeps strictly 1 video (exclusive).
+      final v1 = File('${tempDir.path}/vid_only_1.mp4')
+        ..writeAsBytesSync(const [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70]);
+      final v2 = File('${tempDir.path}/vid_only_2.mp4')
+        ..writeAsBytesSync(const [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70]);
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(id: 'vo1', localPath: v1.path, mediaType: 'video', title: 'Clip 1'),
+        slotId: videoSlot.slotId,
+      );
+      await HomeWidgetService.instance.pinSinglePhoto(
+        HomeWidgetPhotoInput(id: 'vo2', localPath: v2.path, mediaType: 'video', title: 'Clip 2'),
+        slotId: videoSlot.slotId,
+      );
+      final updatedVideoSlot =
+          HomeWidgetService.instance.currentConfig.slotById(videoSlot.slotId);
+      expect(updatedVideoSlot.isVideoWidget, isTrue);
+      expect(updatedVideoSlot.photos.length, 1);
+      expect(updatedVideoSlot.photos.single.id, 'vo2');
+
+      AppCapabilities.debugOverride = const AppCapabilities(
+        platform: TargetPlatform.android,
+        isTablet: false,
+      );
+      await HomeWidgetService.instance.requestPinWidget(slotId: videoSlot.slotId);
+      expect(
+        recordedCalls.any((c) => c.method == 'requestPinVideoWidget'),
+        isTrue,
+      );
+
+      // 3. Birthday Widget with NO birthday today strictly displays "No Birthday Today".
+      final futureDay = DateTime.now().add(const Duration(days: 4));
+      final noTodayBdaySlot = await HomeWidgetService.instance.createBirthdayWidgetSlot(
+        name: 'Today Only Birthdays',
+        birthdays: [
+          HomeWidgetBirthdayInput(
+            id: 'future_only',
+            celebrantName: 'Future Mistress',
+            title: 'Future Bday',
+            month: futureDay.month,
+            day: futureDay.day,
+            year: 1995,
+          ),
+        ],
+      );
+      expect(noTodayBdaySlot.todayBirthdays(), isEmpty);
+
+      await HomeWidgetService.instance.selectSlot(noTodayBdaySlot.slotId);
+      await tester.pumpAndSettle();
+      expect(find.text('No Birthday Today'), findsWidgets);
+
+      // 4. Launching HomeWidgetSettingsScreen with openConfigureOnOpen on empty slot auto-opens Configure sheet.
+      final emptyVideoForTap = await HomeWidgetService.instance.createWidgetSlot(
+        name: 'Tapped Launcher Video',
+        kind: HomeWidgetKind.video,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: HomeWidgetSettingsScreen(
+              key: ValueKey(emptyVideoForTap.slotId),
+              initialSlotId: emptyVideoForTap.slotId,
+              openConfigureOnOpen: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Configure Tapped Launcher Video'), findsOneWidget);
+      expect(find.text('Add Single Video from Device'), findsWidgets);
+      expect(find.text('Add Single Video from Gallery'), findsWidgets);
+
+      await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    test(
+      'HomeWidgetService deduplicates launchNonce across event channel and pending launch and adopts new slots',
+      () async {
+        AppCapabilities.debugOverride = const AppCapabilities(
+          platform: TargetPlatform.android,
+          isTablet: false,
+        );
+        addTearDown(() => AppCapabilities.debugOverride = null);
+
+        const customEvents = MethodChannel('worship_chat/nonce_widget_ev');
+        final service = HomeWidgetService(
+          isAndroidOverride: true,
+          eventsChannelOverride: customEvents,
+          directoryProviderOverride: () async => tempDir,
+        );
+
+        final launchedTargets = <HomeWidgetGalleryTarget>[];
+        await service.initialize(onOpenGallery: launchedTargets.add);
+
+        // Native launcher created slot_new_202 not yet in Flutter config, and
+        // MainActivity both fires onPhotoWidgetTapped and keeps pendingWidgetLaunch.
+        mockBindings = {202: 'slot_new_202'};
+        mockNativeExtraSlots = [
+          {'slotId': 'slot_new_202', 'name': 'Fresh Widget', 'kind': 'video'},
+        ];
+        final payload = <String, dynamic>{
+          'action': 'open_settings',
+          'slotId': 'slot_new_202',
+          'openSettings': true,
+          'launchNonce': 'nonce_1001',
+        };
+        mockPendingWidgetLaunch = Map<String, dynamic>.from(payload);
+        expect(await service.hasPendingWidgetLaunch(), isTrue);
+
+        const codec = StandardMethodCodec();
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+          'worship_chat/nonce_widget_ev',
+          codec.encodeMethodCall(MethodCall('onPhotoWidgetTapped', payload)),
+          (_) {},
+        );
+
+        expect(launchedTargets.length, 1);
+        expect(launchedTargets.single.openSettings, isTrue);
+        expect(launchedTargets.single.slotId, 'slot_new_202');
+        expect(
+          service.currentConfig.effectiveSlots
+              .any((s) => s.slotId == 'slot_new_202'),
+          isTrue,
+        );
+
+        // Resume check consumes the same launchNonce -> deduplicated to null!
+        final dupResult = await service.consumePendingLaunchTarget();
+        expect(dupResult, isNull);
+        expect(await service.hasPendingWidgetLaunch(), isFalse);
+
+        // Subsequent tap with a fresh nonce and only slotId (e.g. cold-start buffered)
+        // resolves openSettings = true cleanly.
+        mockPendingWidgetLaunch = <String, dynamic>{
+          'slotId': 'slot_new_202',
+          'launchNonce': 'nonce_1002',
+        };
+        final coldTarget = await service.consumePendingLaunchTarget();
+        expect(coldTarget, isNotNull);
+        expect(coldTarget!.openSettings, isTrue);
+        expect(coldTarget.slotId, 'slot_new_202');
+
+        await service.disposeRuntime();
+      },
+    );
+
+    testWidgets(
+      'openWidgetGalleryTarget opens HomeWidgetSettingsScreen directly for non-group targets and replaces an existing Settings route without stacking',
+      (tester) async {
+        final photoSlot = await HomeWidgetService.instance.createWidgetSlot(
+          name: 'Local Photo Card',
+          kind: HomeWidgetKind.photo,
+        );
+        final videoSlot = await HomeWidgetService.instance.createWidgetSlot(
+          name: 'Local Video Card',
+          kind: HomeWidgetKind.video,
+        );
+
+        final navKey = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              navigatorKey: navKey,
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        openWidgetGalleryTarget(
+                          context: ctx,
+                          target: HomeWidgetGalleryTarget(
+                            slotId: photoSlot.slotId,
+                            title: 'Device Picture',
+                            openSettings: false,
+                          ),
+                        );
+                      },
+                      child: const Text('Trigger Local Widget Tap'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap a non-group widget target -> opens HomeWidgetSettingsScreen & auto-opens Configure sheet.
+        await tester.tap(find.text('Trigger Local Widget Tap'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(HomeWidgetSettingsScreen), findsOneWidget);
+        expect(find.text('Configure Local Photo Card'), findsOneWidget);
+
+        // Now tap a second widget while HomeWidgetSettingsScreen + Configure sheet are already open.
+        openWidgetGalleryTarget(
+          context: navKey.currentContext!,
+          navigator: navKey.currentState,
+          target: HomeWidgetGalleryTarget(
+            slotId: videoSlot.slotId,
+            openSettings: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Only ONE HomeWidgetSettingsScreen should be active (replaced in place, not stacked).
+        expect(find.byType(HomeWidgetSettingsScreen), findsOneWidget);
+        expect(find.text('Configure Local Video Card'), findsOneWidget);
+        expect(find.text('Configure Local Photo Card'), findsNothing);
+
+        // Dismiss sheet then pop once -> returns straight back to root Scaffold!
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Trigger Local Widget Tap'), findsOneWidget);
+        expect(find.byType(HomeWidgetSettingsScreen), findsNothing);
+      },
+    );
   });
 }

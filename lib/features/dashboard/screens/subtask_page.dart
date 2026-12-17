@@ -1,11 +1,15 @@
 import 'dart:developer';
+import 'dart:io';
 
 import 'package:any_link_preview/any_link_preview.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:worship_chat/colors.dart';
+import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
@@ -17,11 +21,13 @@ import 'package:worship_chat/models/subtasks.dart';
 class SubtasksPage extends ConsumerStatefulWidget {
   final String taskId;
   final String taskTitle;
+  final Future<List<File>> Function(BuildContext context)? imagePickerOverride;
 
   const SubtasksPage({
     super.key,
     required this.taskId,
     required this.taskTitle,
+    this.imagePickerOverride,
   });
 
   @override
@@ -33,6 +39,8 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
   final TextEditingController _descriptionController = TextEditingController();
   final Set<String> _pendingDeletedIds = <String>{};
 
+  final Set<String> _attachingSubtaskIds = <String>{};
+
   @override
   void dispose() {
     _titleController.dispose();
@@ -40,54 +48,195 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
     super.dispose();
   }
 
-  void _showAddDialog() {
-    _titleController.clear();
-    _descriptionController.clear();
+  Future<List<File>> _pickPhotosForSubtask() async {
+    if (widget.imagePickerOverride != null) {
+      return widget.imagePickerOverride!(context);
+    }
+    return pickMultipleImagesFromGallery(context);
+  }
+
+  Future<void> _quickAttachPhotosToSubtask(SubtaskModel subtask) async {
+    final subtaskId = subtask.id;
+    if (subtaskId == null || _attachingSubtaskIds.contains(subtaskId)) return;
+
+    final picked = await _pickPhotosForSubtask();
+    if (!mounted || picked.isEmpty) return;
+
+    setState(() => _attachingSubtaskIds.add(subtaskId));
+    try {
+      final controller = ref.read(todoControllerProvider.notifier);
+      final uploadedUrls = await controller.uploadSubtaskPhotos(picked);
+      if (!mounted) return;
+      if (uploadedUrls.isEmpty) {
+        AppSnackBar.error(
+          context,
+          'Could not upload photo(s). Please try again.',
+        );
+        return;
+      }
+
+      final mergedUrls = <String>[
+        ...subtask.photoUrls,
+        for (final url in uploadedUrls)
+          if (!subtask.photoUrls.contains(url)) url,
+      ];
+      await controller.updateSubtask(
+        id: subtaskId,
+        title: subtask.title,
+        description: subtask.description,
+        completed: subtask.completed,
+        photoUrls: mergedUrls,
+        parentTaskId: widget.taskId,
+      );
+      if (!mounted) return;
+      AppSnackBar.success(
+        context,
+        uploadedUrls.length == 1
+            ? 'Photo attached to subtask'
+            : '${uploadedUrls.length} photos attached to subtask',
+      );
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Failed attaching photo: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _attachingSubtaskIds.remove(subtaskId));
+      }
+    }
+  }
+
+  void _openPhotoViewer(SubtaskModel subtask, int initialIndex) {
+    if (subtask.photoUrls.isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _SubtaskPhotoViewerScreen(
+          subtask: subtask,
+          initialIndex: initialIndex,
+          onDeletePhoto: subtask.id == null
+              ? null
+              : (url) async {
+                  final nextUrls =
+                      subtask.photoUrls.where((u) => u != url).toList();
+                  await ref.read(todoControllerProvider.notifier).updateSubtask(
+                        id: subtask.id!,
+                        title: subtask.title,
+                        description: subtask.description,
+                        completed: subtask.completed,
+                        photoUrls: nextUrls,
+                        parentTaskId: widget.taskId,
+                      );
+                },
+        ),
+      ),
+    );
+  }
+
+  void _showAddDialog() => _showSubtaskEditorDialog();
+
+  void _showEditDialog(SubtaskModel subtask) =>
+      _showSubtaskEditorDialog(existing: subtask);
+
+  void _showSubtaskEditorDialog({SubtaskModel? existing}) {
+    final isEdit = existing != null;
+    if (isEdit) {
+      _titleController.text = existing.title;
+      _descriptionController.text = existing.description;
+    } else {
+      _titleController.clear();
+      _descriptionController.clear();
+    }
+
+    final remoteUrls = List<String>.from(existing?.photoUrls ?? const []);
+    final localFiles = <File>[];
+    var isSaving = false;
 
     showAiModalBottomSheet(
       context: context,
       isScrollControlled: true,
       avoidKeyboard: true,
       scrollable: true,
-      accentColor: tabColor,
-      badgeIcon: Icons.add_task_rounded,
-      cueHint: 'adding a new subtask',
+      accentColor: isEdit ? accentOrange : tabColor,
+      badgeIcon: isEdit ? Icons.edit_note_rounded : Icons.add_task_rounded,
+      cueHint: isEdit ? 'editing this subtask' : 'adding a new subtask',
       contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
-      builder: (bottomSheetContext) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      builder: (bottomSheetContext) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          Future<void> addGalleryPhotos() async {
+            if (isSaving) return;
+            final picked = await _pickPhotosForSubtask();
+            if (!sheetCtx.mounted || picked.isEmpty) return;
+            setSheetState(() {
+              for (final file in picked) {
+                if (!localFiles.any((f) => f.path == file.path)) {
+                  localFiles.add(file);
+                }
+              }
+            });
+          }
+
+          Future<void> addCameraPhoto() async {
+            if (isSaving) return;
+            final file = await pickImageFromSource(
+              sheetCtx,
+              source: ImageSource.camera,
+            );
+            if (!sheetCtx.mounted || file == null) return;
+            setSheetState(() {
+              if (!localFiles.any((f) => f.path == file.path)) {
+                localFiles.add(file);
+              }
+            });
+          }
+
+          final totalAttached = remoteUrls.length + localFiles.length;
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                children: [
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [tabColor, accentOrange],
-                      ),
+                      gradient: isEdit
+                          ? null
+                          : const LinearGradient(
+                              colors: [tabColor, accentOrange],
+                            ),
+                      color: isEdit
+                          ? accentOrange.withValues(alpha: 0.15)
+                          : null,
                       borderRadius: BorderRadius.circular(12),
+                      border: isEdit
+                          ? Border.all(
+                              color: accentOrange.withValues(alpha: 0.3),
+                            )
+                          : null,
                     ),
-                    child: const Icon(
-                      Icons.add_task_rounded,
-                      color: Colors.white,
+                    child: Icon(
+                      isEdit ? Icons.edit_note_rounded : Icons.add_task_rounded,
+                      color: isEdit ? accentOrange : Colors.white,
                       size: 22,
                     ),
                   ),
                   const SizedBox(width: 14),
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Add Subtask',
-                        style: TextStyle(
+                        isEdit ? 'Edit Subtask' : 'Add Subtask',
+                        style: const TextStyle(
                           color: textColor,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        'Add items with optional links or notes',
-                        style: TextStyle(color: greyColor, fontSize: 12),
+                        isEdit
+                            ? 'Update title, notes, links, or photos'
+                            : 'Add items with optional links or photos',
+                        style: const TextStyle(color: greyColor, fontSize: 12),
                       ),
                     ],
                   ),
@@ -96,11 +245,13 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
               const SizedBox(height: 20),
               TextField(
                 controller: _titleController,
-                autofocus: true,
+                autofocus: !isEdit,
                 style: const TextStyle(color: textColor, fontSize: 15),
                 decoration: InputDecoration(
                   labelText: 'Subtask Title',
-                  hintText: 'e.g., Check microphones & sound check',
+                  hintText: isEdit
+                      ? null
+                      : 'e.g., Check microphones & sound check',
                   labelStyle: const TextStyle(color: greyColor),
                   hintStyle: TextStyle(
                     color: greyColor.withValues(alpha: 0.5),
@@ -108,8 +259,10 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                   ),
                   filled: true,
                   fillColor: backgroundColor,
-                  prefixIcon: const Icon(
-                    Icons.check_circle_outline_rounded,
+                  prefixIcon: Icon(
+                    isEdit
+                        ? Icons.edit_rounded
+                        : Icons.check_circle_outline_rounded,
                     color: tabColor,
                   ),
                   enabledBorder: OutlineInputBorder(
@@ -128,8 +281,12 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                 maxLines: 2,
                 style: const TextStyle(color: textColor, fontSize: 14),
                 decoration: InputDecoration(
-                  labelText: 'Description / Links (Optional)',
-                  hintText: 'Include details or paste URLs (https://...)',
+                  labelText: isEdit
+                      ? 'Description / Links'
+                      : 'Description / Links (Optional)',
+                  hintText: isEdit
+                      ? null
+                      : 'Include details or paste URLs (https://...)',
                   labelStyle: const TextStyle(color: greyColor),
                   hintStyle: TextStyle(
                     color: greyColor.withValues(alpha: 0.5),
@@ -154,204 +311,108 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 22),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(bottomSheetContext),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: dividerColor),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(
-                          color: greyColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [tabColor, accentOrange],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tabColor.withValues(alpha: 0.35),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final title = _titleController.text.trim();
-                          final description =
-                              _descriptionController.text.trim();
-                          if (title.isEmpty) return;
-
-                          final navigator = Navigator.of(bottomSheetContext);
-
-                          try {
-                            await ref
-                                .read(todoControllerProvider.notifier)
-                                .createSubtask(
-                                  parentTaskId: widget.taskId,
-                                  title: title,
-                                  description: description,
-                                );
-                            navigator.pop();
-                            if (!mounted) return;
-                            AppSnackBar.success(context, 'Subtask added');
-                          } catch (e) {
-                            if (!mounted) return;
-                            AppSnackBar.error(context, 'Error: $e');
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          'Add Subtask',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-  }
-
-  void _showEditDialog(SubtaskModel subtask) {
-    _titleController.text = subtask.title;
-    _descriptionController.text = subtask.description;
-
-    showAiModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      avoidKeyboard: true,
-      scrollable: true,
-      accentColor: accentOrange,
-      badgeIcon: Icons.edit_note_rounded,
-      cueHint: 'editing this subtask',
-      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
-      builder: (bottomSheetContext) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: accentOrange.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: accentOrange.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.edit_note_rounded,
-                      color: accentOrange,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Edit Subtask',
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Update title, notes, or links',
-                        style: TextStyle(color: greyColor, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _titleController,
-                style: const TextStyle(color: textColor, fontSize: 15),
-                decoration: InputDecoration(
-                  labelText: 'Subtask Title',
-                  labelStyle: const TextStyle(color: greyColor),
-                  filled: true,
-                  fillColor: backgroundColor,
-                  prefixIcon: const Icon(Icons.edit_rounded, color: tabColor),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: dividerColor),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: tabColor, width: 1.6),
-                  ),
-                ),
-              ),
               const SizedBox(height: 14),
-              TextField(
-                controller: _descriptionController,
-                maxLines: 2,
-                style: const TextStyle(color: textColor, fontSize: 14),
-                decoration: InputDecoration(
-                  labelText: 'Description / Links',
-                  labelStyle: const TextStyle(color: greyColor),
-                  filled: true,
-                  fillColor: backgroundColor,
-                  prefixIcon: const Padding(
-                    padding: EdgeInsets.only(bottom: 20),
-                    child: Icon(Icons.link_rounded, color: accentOrange),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: dividerColor),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(
-                      color: accentOrange,
-                      width: 1.6,
+              Row(
+                children: [
+                  const Text(
+                    'Photos (Optional)',
+                    style: TextStyle(
+                      color: greyColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
+                  const Spacer(),
+                  if (!AppCapabilities.current.isDesktop)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: OutlinedButton.icon(
+                        onPressed: isSaving ? null : addCameraPhoto,
+                        icon: const Icon(Icons.photo_camera_rounded, size: 15),
+                        label: const Text('Camera'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: accentOrange,
+                          side: BorderSide(
+                            color: accentOrange.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: isSaving ? null : addGalleryPhotos,
+                    icon: const Icon(
+                      Icons.add_photo_alternate_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      totalAttached == 0 ? 'Attach Photo' : 'Add More',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: tabColor,
+                      side: BorderSide(
+                        color: tabColor.withValues(alpha: 0.5),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 22),
+              if (totalAttached > 0) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (int i = 0; i < remoteUrls.length; i++)
+                      _AttachedPhotoDraftTile(
+                        onRemove: isSaving
+                            ? null
+                            : () => setSheetState(
+                                  () => remoteUrls.removeAt(i),
+                                ),
+                        child: _buildSubtaskPhotoImage(remoteUrls[i]),
+                      ),
+                    for (int i = 0; i < localFiles.length; i++)
+                      _AttachedPhotoDraftTile(
+                        onRemove: isSaving
+                            ? null
+                            : () => setSheetState(
+                                  () => localFiles.removeAt(i),
+                                ),
+                        child: Image.file(localFiles[i], fit: BoxFit.cover),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => Navigator.pop(bottomSheetContext),
+                      onPressed: isSaving
+                          ? null
+                          : () => Navigator.pop(bottomSheetContext),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: dividerColor),
                         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -386,32 +447,78 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                         ],
                       ),
                       child: ElevatedButton(
-                        onPressed: () async {
-                          final title = _titleController.text.trim();
-                          final description =
-                              _descriptionController.text.trim();
-                          if (title.isEmpty) return;
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                final title = _titleController.text.trim();
+                                final description =
+                                    _descriptionController.text.trim();
+                                if (title.isEmpty) return;
 
-                          final navigator = Navigator.of(bottomSheetContext);
+                                final navigator =
+                                    Navigator.of(bottomSheetContext);
+                                final controller =
+                                    ref.read(todoControllerProvider.notifier);
 
-                          try {
-                            await ref
-                                .read(todoControllerProvider.notifier)
-                                .updateSubtask(
-                                  id: subtask.id!,
-                                  title: title,
-                                  description: description,
-                                  completed: subtask.completed,
-                                  parentTaskId: widget.taskId,
-                                );
-                            navigator.pop();
-                            if (!mounted) return;
-                            AppSnackBar.success(context, 'Subtask updated');
-                          } catch (e) {
-                            if (!mounted) return;
-                            AppSnackBar.error(context, 'Error: $e');
-                          }
-                        },
+                                setSheetState(() => isSaving = true);
+                                try {
+                                  final uploadedUrls = localFiles.isEmpty
+                                      ? const <String>[]
+                                      : await controller
+                                          .uploadSubtaskPhotos(localFiles);
+                                  if (localFiles.isNotEmpty &&
+                                      uploadedUrls.isEmpty) {
+                                    if (sheetCtx.mounted) {
+                                      setSheetState(() => isSaving = false);
+                                    }
+                                    if (mounted) {
+                                      AppSnackBar.error(
+                                        context,
+                                        'Could not upload photo(s). Please try again.',
+                                      );
+                                    }
+                                    return;
+                                  }
+
+                                  final finalUrls = <String>[
+                                    ...remoteUrls,
+                                    for (final u in uploadedUrls)
+                                      if (!remoteUrls.contains(u)) u,
+                                  ];
+
+                                  if (isEdit) {
+                                    await controller.updateSubtask(
+                                      id: existing.id!,
+                                      title: title,
+                                      description: description,
+                                      completed: existing.completed,
+                                      photoUrls: finalUrls,
+                                      parentTaskId: widget.taskId,
+                                    );
+                                  } else {
+                                    await controller.createSubtask(
+                                      parentTaskId: widget.taskId,
+                                      title: title,
+                                      description: description,
+                                      photoUrls: finalUrls,
+                                    );
+                                  }
+                                  navigator.pop();
+                                  if (!mounted) return;
+                                  AppSnackBar.success(
+                                    context,
+                                    isEdit
+                                        ? 'Subtask updated'
+                                        : 'Subtask added',
+                                  );
+                                } catch (e) {
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(() => isSaving = false);
+                                  }
+                                  if (!mounted) return;
+                                  AppSnackBar.error(context, 'Error: $e');
+                                }
+                              },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.transparent,
                           shadowColor: Colors.transparent,
@@ -420,14 +527,37 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: const Text(
-                          'Save Changes',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: isSaving
+                            ? const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Saving...',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Text(
+                                isEdit ? 'Save Changes' : 'Add Subtask',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -435,8 +565,10 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
               ),
               const SizedBox(height: 8),
             ],
-          ),
-        );
+          );
+        },
+      ),
+    );
   }
 
   Future<bool> _confirmDeleteSubtaskDialog(SubtaskModel subtask) {
@@ -978,6 +1110,38 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                               ),
                                             ),
 
+                                            if (subtask.id != null)
+                                              _attachingSubtaskIds
+                                                      .contains(subtask.id)
+                                                  ? const Padding(
+                                                      padding:
+                                                          EdgeInsets.all(10),
+                                                      child: SizedBox(
+                                                        width: 18,
+                                                        height: 18,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: tabColor,
+                                                        ),
+                                                      ),
+                                                    )
+                                                  : IconButton(
+                                                      tooltip: 'Attach Photo',
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      icon: const Icon(
+                                                        Icons
+                                                            .add_photo_alternate_outlined,
+                                                        color: greyColor,
+                                                        size: 20,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _quickAttachPhotosToSubtask(
+                                                        subtask,
+                                                      ),
+                                                    ),
+
                                             // More Menu
                                             PopupMenuButton<String>(
                                               icon: const Icon(
@@ -1006,6 +1170,26 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                       SizedBox(width: 8),
                                                       Text(
                                                         'Copy',
+                                                        style: TextStyle(
+                                                          color: textColor,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const PopupMenuItem(
+                                                  value: 'attach_photo',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .add_photo_alternate_rounded,
+                                                        size: 18,
+                                                        color: tabColor,
+                                                      ),
+                                                      SizedBox(width: 8),
+                                                      Text(
+                                                        'Attach Photo',
                                                         style: TextStyle(
                                                           color: textColor,
                                                         ),
@@ -1064,6 +1248,11 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                         subtask.description,
                                                     itemLabel: 'Subtask',
                                                   );
+                                                } else if (val ==
+                                                    'attach_photo') {
+                                                  _quickAttachPhotosToSubtask(
+                                                    subtask,
+                                                  );
                                                 } else if (val == 'edit') {
                                                   _showEditDialog(subtask);
                                                 } else if (val == 'delete') {
@@ -1075,6 +1264,57 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                             ),
                                           ],
                                         ),
+
+                                        // ── Attached Photos ─────────────────
+                                        if (subtask.photoUrls.isNotEmpty) ...[
+                                          const SizedBox(height: 10),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 36,
+                                            ),
+                                            child: Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: [
+                                                for (int pIdx = 0;
+                                                    pIdx <
+                                                        subtask
+                                                            .photoUrls.length;
+                                                    pIdx++)
+                                                  GestureDetector(
+                                                    onTap: () =>
+                                                        _openPhotoViewer(
+                                                      subtask,
+                                                      pIdx,
+                                                    ),
+                                                    child: Container(
+                                                      width: 76,
+                                                      height: 76,
+                                                      decoration: BoxDecoration(
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10),
+                                                        border: Border.all(
+                                                          color: tabColor
+                                                              .withValues(
+                                                            alpha: 0.35,
+                                                          ),
+                                                        ),
+                                                        color: backgroundColor,
+                                                      ),
+                                                      clipBehavior:
+                                                          Clip.antiAlias,
+                                                      child:
+                                                          _buildSubtaskPhotoImage(
+                                                        subtask
+                                                            .photoUrls[pIdx],
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
 
                                         // ── Link Preview (Restored!) ────────
                                         if (detectedUrls.isNotEmpty) ...[
@@ -1212,6 +1452,209 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _buildSubtaskPhotoImage(String url, {BoxFit fit = BoxFit.cover}) {
+  final clean = url.trim();
+  if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+    final localFile = File(clean.replaceFirst('file://', ''));
+    if (localFile.existsSync()) {
+      return Image.file(
+        localFile,
+        fit: fit,
+        errorBuilder: (_, _, _) => const Icon(
+          Icons.broken_image_outlined,
+          color: greyColor,
+          size: 24,
+        ),
+      );
+    }
+  }
+  return CachedNetworkImage(
+    imageUrl: clean,
+    fit: fit,
+    placeholder: (_, _) => const Center(
+      child: SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(strokeWidth: 2, color: tabColor),
+      ),
+    ),
+    errorWidget: (_, _, _) => const Center(
+      child: Icon(
+        Icons.broken_image_outlined,
+        color: greyColor,
+        size: 24,
+      ),
+    ),
+  );
+}
+
+class _AttachedPhotoDraftTile extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onRemove;
+
+  const _AttachedPhotoDraftTile({
+    required this.child,
+    this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: dividerColor),
+              color: backgroundColor,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: child,
+          ),
+          if (onRemove != null)
+            Positioned(
+              top: 3,
+              right: 3,
+              child: GestureDetector(
+                onTap: onRemove,
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: const BoxDecoration(
+                    color: Colors.black87,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 13,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubtaskPhotoViewerScreen extends StatefulWidget {
+  final SubtaskModel subtask;
+  final int initialIndex;
+  final Future<void> Function(String url)? onDeletePhoto;
+
+  const _SubtaskPhotoViewerScreen({
+    required this.subtask,
+    required this.initialIndex,
+    this.onDeletePhoto,
+  });
+
+  @override
+  State<_SubtaskPhotoViewerScreen> createState() =>
+      _SubtaskPhotoViewerScreenState();
+}
+
+class _SubtaskPhotoViewerScreenState extends State<_SubtaskPhotoViewerScreen> {
+  late final PageController _pageController;
+  late List<String> _urls;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _urls = List<String>.from(widget.subtask.photoUrls);
+    _index = _urls.isEmpty
+        ? 0
+        : widget.initialIndex.clamp(0, _urls.length - 1);
+    _pageController = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _deleteCurrent() async {
+    if (_urls.isEmpty || widget.onDeletePhoto == null) return;
+    final targetUrl = _urls[_index];
+    final confirmed = await showTaskDeleteConfirmDialog(
+      context,
+      dialogTitle: 'Remove Photo',
+      message: 'Remove this photo from "${widget.subtask.title}"?',
+    );
+    if (!confirmed || !mounted) return;
+    await widget.onDeletePhoto!(targetUrl);
+    if (!mounted) return;
+    setState(() {
+      _urls.removeAt(_index);
+      if (_index >= _urls.length && _urls.isNotEmpty) {
+        _index = _urls.length - 1;
+      }
+    });
+    if (_urls.isEmpty) {
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black.withValues(alpha: 0.75),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.subtask.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+            ),
+            if (_urls.length > 1)
+              Text(
+                '${_index + 1} / ${_urls.length}',
+                style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+              ),
+          ],
+        ),
+        actions: [
+          if (widget.onDeletePhoto != null && _urls.isNotEmpty)
+            IconButton(
+              tooltip: 'Remove Photo',
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                color: Colors.redAccent,
+              ),
+              onPressed: _deleteCurrent,
+            ),
+        ],
+      ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: _urls.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (_, idx) => InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 4.0,
+          child: Center(
+            child: _buildSubtaskPhotoImage(_urls[idx], fit: BoxFit.contain),
           ),
         ),
       ),

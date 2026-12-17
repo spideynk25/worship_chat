@@ -78,12 +78,20 @@ struct DesktopWidgetSlotState {
   var isFrameVisible: Bool
   var alwaysOnTop: Bool
 
+  var isVideoWidget: Bool {
+    kind == "video"
+  }
+
   var isBirthdayWidget: Bool {
     kind == "birthday"
   }
 
   var itemCount: Int {
     isBirthdayWidget ? birthdays.count : photos.count
+  }
+
+  func todayBirthdays() -> [DesktopWidgetBirthdayItem] {
+    birthdays.filter { $0.computedDaysUntil() == 0 }
   }
 
   func activePhoto() -> DesktopWidgetPhotoItem? {
@@ -414,8 +422,16 @@ final class DesktopPhotoWidgetManager: NSObject {
       "visible": slot.isFrameVisible,
       "alwaysOnTop": slot.alwaysOnTop,
     ]
+    if action == "open_settings" {
+      args["openSettings"] = true
+    } else if action == "open_birthdays" {
+      args["openBirthdays"] = true
+    }
     if slot.isBirthdayWidget {
-      if let bday = slot.activeBirthday() {
+      let todayList = slot.todayBirthdays()
+      if !todayList.isEmpty {
+        let idx = max(0, slot.currentIndex) % todayList.count
+        let bday = todayList[idx]
         args["photoId"] = bday.id
         args["groupId"] = bday.groupId
         args["groupName"] = bday.groupName
@@ -424,9 +440,12 @@ final class DesktopPhotoWidgetManager: NSObject {
           args["action"] = "open_birthdays"
           args["openBirthdays"] = true
         }
-      } else if action == "open_gallery" || action == "open_settings" {
+      } else if slot.birthdays.isEmpty && (action == "open_gallery" || action == "open_settings") {
         args["action"] = "open_settings"
         args["openSettings"] = true
+      } else if action == "open_gallery" || action == "open_birthdays" {
+        args["action"] = "open_birthdays"
+        args["openBirthdays"] = true
       }
     } else if let item = slot.activePhoto() {
       args["photoId"] = item.id
@@ -441,6 +460,9 @@ final class DesktopPhotoWidgetManager: NSObject {
     if action == "open_gallery" || action == "open_settings" || action == "open_birthdays" {
       popover?.performClose(nil)
       NSApp.activate(ignoringOtherApps: true)
+      if hostWindow?.isMiniaturized == true {
+        hostWindow?.deminiaturize(nil)
+      }
       hostWindow?.makeKeyAndOrderFront(nil)
     }
     eventsChannel?.invokeMethod("onDesktopWidgetAction", arguments: args)
@@ -584,7 +606,7 @@ final class DesktopPhotoWidgetManager: NSObject {
     p.isOpaque = false
     p.backgroundColor = .clear
     p.hasShadow = true
-    p.isMovableByWindowBackground = true
+    p.isMovableByWindowBackground = false
     p.hidesOnDeactivate = false
     let slotId = slot.slotId
     p.onMovedOrigin = { pt in
@@ -614,14 +636,21 @@ final class DesktopPhotoWidgetManager: NSObject {
 
     let selectedIdx = slots.firstIndex(where: { $0.slotId == selectedSlotId }) ?? 0
     let activeSlot = slots[selectedIdx]
-    let activeCounter = activeSlot.itemCount > 1
-      ? "\(activeSlot.currentIndex + 1) / \(activeSlot.itemCount)"
-      : ""
+    let todayCount = activeSlot.todayBirthdays().count
+    let activeCounter = activeSlot.isBirthdayWidget
+      ? (todayCount > 1 ? "\((max(0, activeSlot.currentIndex) % todayCount) + 1) / \(todayCount)" : "")
+      : (activeSlot.itemCount > 1
+          ? "\(activeSlot.currentIndex + 1) / \(activeSlot.itemCount)"
+          : "")
 
     if let button = statusItem?.button {
       let label: String = {
         if activeSlot.isBirthdayWidget {
-          return activeSlot.activeBirthday()?.celebrantName ?? activeSlot.name
+          let today = activeSlot.todayBirthdays()
+          if !today.isEmpty {
+            return today[max(0, activeSlot.currentIndex) % today.count].celebrantName
+          }
+          return "No Birthday Today"
         }
         let photoTitle = activeSlot.activePhoto()?.title ?? ""
         return photoTitle.isEmpty ? activeSlot.sourceLabel : photoTitle
@@ -641,9 +670,12 @@ final class DesktopPhotoWidgetManager: NSObject {
       if slot.isFrameVisible {
         let entry = ensurePanel(for: slot, slotIndex: idx)
         applyPanelWindowLevel(entry.panel, alwaysOnTop: slot.alwaysOnTop)
-        let counter = slot.itemCount > 1
-          ? "\(slot.currentIndex + 1) / \(slot.itemCount)"
-          : ""
+        let bdayTodayCount = slot.todayBirthdays().count
+        let counter = slot.isBirthdayWidget
+          ? (bdayTodayCount > 1 ? "\((max(0, slot.currentIndex) % bdayTodayCount) + 1) / \(bdayTodayCount)" : "")
+          : (slot.itemCount > 1
+              ? "\(slot.currentIndex + 1) / \(slot.itemCount)"
+              : "")
         entry.cardView.applyState(
           slot: slot,
           counterText: counter
@@ -695,6 +727,11 @@ private final class DesktopWidgetCardView: NSView {
   private var currentSlotId: String
   private var currentFitMode: String = "cover"
   private var currentTapAction: String = "open_gallery"
+  private var currentIsEmpty: Bool = false
+  private var dragStartScreenPoint: NSPoint = .zero
+  private var dragStartWindowOrigin: NSPoint = .zero
+  private var didDragWindow: Bool = false
+  private var isTrackingCardMouse: Bool = false
 
   private let imageView = NSImageView()
   private let videoContainer = NSView()
@@ -881,12 +918,10 @@ private final class DesktopWidgetCardView: NSView {
       birthdayContainer.addSubview(lbl)
     }
 
-    let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
-    imageView.addGestureRecognizer(clickGesture)
-    let videoClick = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
-    videoContainer.addGestureRecognizer(videoClick)
-    let bdayClick = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
-    birthdayContainer.addGestureRecognizer(bdayClick)
+    if isPopoverMode {
+      let cardClick = NSClickGestureRecognizer(target: self, action: #selector(handlePhotoClicked))
+      addGestureRecognizer(cardClick)
+    }
 
     emptyLabel.translatesAutoresizingMaskIntoConstraints = false
     emptyLabel.alignment = .center
@@ -1078,75 +1113,57 @@ private final class DesktopWidgetCardView: NSView {
 
     if slot.isBirthdayWidget {
       stopVideo()
-      imageView.isHidden = true
-      imageView.image = nil
+      birthdayContainer.isHidden = true
       videoBadgeContainer.isHidden = true
+      shuffleButton.isHidden = true
 
-      guard let active = slot.activeBirthday() else {
-        birthdayContainer.isHidden = true
+      let todayList = slot.todayBirthdays()
+      guard !todayList.isEmpty else {
+        currentIsEmpty = slot.birthdays.isEmpty
+        imageView.isHidden = true
+        imageView.image = nil
+        imageView.layer?.contents = nil
         emptyLabel.isHidden = false
-        emptyLabel.stringValue = "\(slot.name)\nClick to sync birthdays"
+        emptyLabel.stringValue = "No Birthday Today"
         controlsRow.isHidden = true
         scrimView.isHidden = true
+        titleLabel.isHidden = true
+        subtitleLabel.isHidden = true
         return
       }
 
+      currentIsEmpty = false
+      let safeIdx = max(0, slot.currentIndex) % todayList.count
+      let active = todayList[safeIdx]
       emptyLabel.isHidden = true
-      birthdayContainer.isHidden = false
-
-      let days = active.computedDaysUntil()
-      if days == 0 {
-        birthdayBadgeLabel.stringValue = "🎂 TODAY"
-        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.38, blue: 0.58, alpha: 1.0)
-      } else if days == 1 {
-        birthdayBadgeLabel.stringValue = "TOMORROW"
-        birthdayBadgeLabel.textColor = accent
-      } else {
-        birthdayBadgeLabel.stringValue = "IN \(days) DAYS"
-        birthdayBadgeLabel.textColor = accent
-      }
+      imageView.isHidden = false
+      imageView.layer?.contentsGravity = (slot.fitMode == "contain") ? .resizeAspect : .resizeAspectFill
 
       if !active.avatarPath.isEmpty,
          FileManager.default.fileExists(atPath: active.avatarPath),
          let img = NSImage(contentsOfFile: active.avatarPath) {
-        birthdayAvatarView.image = img
-        birthdayAvatarView.layer?.contents = img
+        imageView.image = img
+        imageView.layer?.contents = img
       } else {
-        birthdayAvatarView.image = NSApp.applicationIconImage
-        birthdayAvatarView.layer?.contents = NSApp.applicationIconImage
+        imageView.image = NSApp.applicationIconImage
+        imageView.layer?.contents = NSApp.applicationIconImage
       }
 
-      birthdayNameLabel.stringValue = active.celebrantName
-      birthdayDateLabel.stringValue = days == 0
-        ? "\(active.formattedMonthDay()) • Celebrating Today 🎉"
-        : active.formattedMonthDay()
-
-      let upcomingLabels = [birthdayUpcoming1, birthdayUpcoming2]
-      for (offset, lbl) in upcomingLabels.enumerated() {
-        let upIdx = offset + 1
-        if slot.showUpcomingList && slot.birthdays.count > upIdx {
-          let nextEntry = slot.birthdays[(slot.currentIndex + upIdx) % slot.birthdays.count]
-          let nd = nextEntry.computedDaysUntil()
-          let cd = nd == 0 ? "Today" : (nd == 1 ? "Tomorrow" : "\(nd)d")
-          lbl.stringValue = "• \(nextEntry.celebrantName) — \(nextEntry.formattedMonthDay()) (\(cd))"
-          lbl.isHidden = false
-        } else {
-          lbl.isHidden = true
-        }
-      }
-
-      let hasMultiple = slot.birthdays.count > 1 && slot.showControls
-      shuffleButton.isHidden = true
+      let hasMultiple = todayList.count > 1 && slot.showControls
       controlsRow.isHidden = !hasMultiple
       let showBdayTitle = slot.showTitle
-      let showBdayCounter = slot.showCounter && slot.birthdays.count > 1
+      let showBdayCounter = slot.showCounter && todayList.count > 1 && !counterText.isEmpty
       scrimView.isHidden = !hasMultiple && !showBdayTitle && !showBdayCounter
       titleLabel.isHidden = !showBdayTitle
       if showBdayTitle {
-        titleLabel.stringValue = slot.name
+        titleLabel.stringValue = active.celebrantName.isEmpty ? slot.name : active.celebrantName
       }
-      subtitleLabel.isHidden = !showBdayCounter
-      if showBdayCounter {
+      subtitleLabel.isHidden = !showBdayTitle && !showBdayCounter
+      if showBdayTitle && showBdayCounter {
+        subtitleLabel.stringValue = "🎂 Birthday Today • \(counterText)"
+      } else if showBdayTitle {
+        subtitleLabel.stringValue = "🎂 Birthday Today"
+      } else if showBdayCounter {
         subtitleLabel.stringValue = counterText
       }
       return
@@ -1157,6 +1174,7 @@ private final class DesktopWidgetCardView: NSView {
     imageView.layer?.contentsGravity = (slot.fitMode == "contain") ? .resizeAspect : .resizeAspectFill
     let photo = slot.activePhoto()
     if let photo = photo, let img = NSImage(contentsOfFile: photo.path) {
+      currentIsEmpty = false
       imageView.isHidden = false
       emptyLabel.isHidden = true
       imageView.image = img
@@ -1169,6 +1187,7 @@ private final class DesktopWidgetCardView: NSView {
       }
     } else if let photo = photo, photo.isVideo, !photo.videoPath.isEmpty,
               FileManager.default.fileExists(atPath: photo.videoPath) {
+      currentIsEmpty = false
       imageView.isHidden = true
       emptyLabel.isHidden = true
       imageView.image = nil
@@ -1176,11 +1195,14 @@ private final class DesktopWidgetCardView: NSView {
       videoBadgeContainer.isHidden = !slot.showVideoBadge
       playVideoIfNeeded(path: photo.videoPath, fitMode: slot.fitMode)
     } else {
+      currentIsEmpty = true
       stopVideo()
       imageView.isHidden = true
       videoBadgeContainer.isHidden = true
       emptyLabel.isHidden = false
-      emptyLabel.stringValue = "\(slot.name)\nClick to pin a photo, video or bookmark"
+      emptyLabel.stringValue = slot.isVideoWidget
+        ? "\(slot.name)\nClick to add a single video"
+        : "\(slot.name)\nClick to add photos, bookmark, or gallery"
       imageView.image = nil
       imageView.layer?.contents = nil
     }
@@ -1216,7 +1238,67 @@ private final class DesktopWidgetCardView: NSView {
     }
   }
 
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard let hit = super.hitTest(point) else { return nil }
+    if hit is NSButton { return hit }
+    return self
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if isPopoverMode {
+      super.mouseDown(with: event)
+      return
+    }
+    dragStartScreenPoint = NSEvent.mouseLocation
+    dragStartWindowOrigin = window?.frame.origin ?? .zero
+    didDragWindow = false
+    isTrackingCardMouse = true
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    if isPopoverMode || !isTrackingCardMouse {
+      super.mouseDragged(with: event)
+      return
+    }
+    let current = NSEvent.mouseLocation
+    let dx = current.x - dragStartScreenPoint.x
+    let dy = current.y - dragStartScreenPoint.y
+    if !didDragWindow && hypot(dx, dy) > 4.0 {
+      didDragWindow = true
+    }
+    if didDragWindow {
+      window?.setFrameOrigin(
+        NSPoint(
+          x: dragStartWindowOrigin.x + dx,
+          y: dragStartWindowOrigin.y + dy
+        )
+      )
+    }
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    if isPopoverMode {
+      super.mouseUp(with: event)
+      return
+    }
+    let wasTracking = isTrackingCardMouse
+    let dragged = didDragWindow
+    isTrackingCardMouse = false
+    didDragWindow = false
+    if wasTracking && !dragged {
+      handlePhotoClicked()
+    }
+  }
+
   @objc private func handlePhotoClicked() {
+    if currentIsEmpty {
+      manager?.emitAction("open_settings", slotId: currentSlotId)
+      return
+    }
     switch currentTapAction {
     case "none":
       return
@@ -1394,8 +1476,10 @@ private final class DesktopWidgetPopoverController: NSViewController {
     )
     frameToggleBtn.title = slot.isFrameVisible ? "Hide Frame" : "Show Frame"
     pinToggleBtn.title = slot.alwaysOnTop ? "On Top: ON" : "Desktop Pin"
-    openGalleryBtn.title = slot.isBirthdayWidget ? "Open Celebration" : "Open Gallery"
-    openGalleryBtn.isEnabled = slot.itemCount > 0
+    openGalleryBtn.title = slot.isBirthdayWidget
+      ? "Open Celebration"
+      : (slot.itemCount == 0 ? "Configure Widget" : "Open Gallery")
+    openGalleryBtn.isEnabled = !slot.isBirthdayWidget || !slot.todayBirthdays().isEmpty || slot.birthdays.isEmpty
   }
 
   @objc private func onPrevSlot() {

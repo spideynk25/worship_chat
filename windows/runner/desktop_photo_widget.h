@@ -135,6 +135,8 @@ class DesktopPhotoWidget {
   SlotWindow* SelectedSlot();
   const SlotWindow* SelectedSlotConst() const;
   const DesktopWidgetPhoto* ActivePhoto(const SlotWindow* slot) const;
+  std::vector<const DesktopWidgetBirthdayItem*> TodayBirthdays(
+      const SlotWindow* slot) const;
   const DesktopWidgetBirthdayItem* ActiveBirthday(const SlotWindow* slot) const;
   void DispatchSlotAction(const SlotWindow* slot, const std::string& action) const;
   int HitTestButton(const SlotWindow* slot, POINT pt) const;

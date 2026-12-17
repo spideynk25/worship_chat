@@ -65,6 +65,10 @@ class HomeScreen extends ConsumerStatefulWidget {
   /// True while at least one [HomeScreen] instance is live in the navigation stack.
   static bool get isMountedInTree => _mountedCount > 0;
 
+  /// True when a widget deep-link target is queued waiting for [HomeScreen].
+  static bool get hasPendingWidgetLaunchTarget =>
+      _pendingWidgetLaunchTarget != null;
+
   /// Queues a widget deep-link target until an authenticated [HomeScreen] mounts.
   static void queueWidgetLaunchTarget(HomeWidgetGalleryTarget target) {
     _pendingWidgetLaunchTarget = target;
@@ -199,30 +203,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         }
       });
       unawaited(HomeWidgetService.instance.syncFromCloud());
-      final deferredWidgetTarget = HomeScreen.takePendingWidgetLaunchTarget();
-      if (deferredWidgetTarget != null) {
+      _drainPendingWidgetLaunch();
+    });
+  }
+
+  void _drainPendingWidgetLaunch() {
+    if (!mounted || !_isActiveInTree) return;
+    final deferredWidgetTarget = HomeScreen.takePendingWidgetLaunchTarget();
+    if (deferredWidgetTarget != null) {
+      unawaited(
+        openWidgetGalleryTarget(
+          context: context,
+          target: deferredWidgetTarget,
+          ref: ref,
+        ),
+      );
+      return;
+    }
+    unawaited(
+      HomeWidgetService.instance.consumePendingLaunchTarget().then((target) {
+        if (target == null || !mounted || !_isActiveInTree) return;
         unawaited(
           openWidgetGalleryTarget(
             context: context,
-            target: deferredWidgetTarget,
+            target: target,
             ref: ref,
           ),
         );
-      } else {
-        unawaited(
-          HomeWidgetService.instance.consumePendingLaunchTarget().then((target) {
-            if (target == null || !mounted || !_isActiveInTree) return;
-            unawaited(
-              openWidgetGalleryTarget(
-                context: context,
-                target: target,
-                ref: ref,
-              ),
-            );
-          }),
-        );
-      }
-    });
+      }),
+    );
   }
 
   void _onPendingUpdateNotification() {
@@ -452,6 +461,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.didChangeAppLifecycleState(state);
     if (!mounted || !_isActiveInTree) return;
     if (state == AppLifecycleState.resumed) {
+      _drainPendingWidgetLaunch();
       AppUpdateService.instance.consumePendingNativeUpdateLaunch().then((launched) {
         if (!mounted || !_isActiveInTree) return;
         if (launched) {

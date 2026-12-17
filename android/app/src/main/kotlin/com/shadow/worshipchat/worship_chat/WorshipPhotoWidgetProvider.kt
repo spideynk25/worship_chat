@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
@@ -38,12 +39,15 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         const val KEY_SLOTS_JSON = "slots_json"
         const val KEY_SELECTED_SLOT_ID = "selected_slot_id"
         const val KEY_BINDINGS_JSON = "appwidget_bindings_json"
+        const val KEY_VIDEO_BINDINGS_JSON = "video_appwidget_bindings_json"
         const val KEY_NATIVE_EXTRA_SLOTS_JSON = "native_extra_slots_json"
 
         const val ACTION_NEXT_PHOTO = "com.shadow.worshipchat.WIDGET_NEXT_PHOTO"
         const val ACTION_PREV_PHOTO = "com.shadow.worshipchat.WIDGET_PREV_PHOTO"
         const val ACTION_SHUFFLE_PHOTO = "com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO"
         const val ACTION_WIDGET_PINNED = "com.shadow.worshipchat.WIDGET_PINNED"
+        const val ACTION_VIDEO_PINNED = "com.shadow.worshipchat.WIDGET_VIDEO_PINNED"
+        const val ACTION_WIDGET_OPEN = "com.shadow.worshipchat.WIDGET_OPEN"
         const val ACTION_NOOP = "com.shadow.worshipchat.WIDGET_NOOP"
 
         const val EXTRA_WIDGET_GROUP_ID = "widget_group_id"
@@ -77,7 +81,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         private data class WidgetSlotConfig(
             val slotId: String,
             val name: String,
-            val kind: String = "media",
+            val kind: String = "photo",
             val photos: List<WidgetPhotoEntry>,
             val birthdaysJson: JSONArray = JSONArray(),
             val birthdayFilter: String = "all",
@@ -100,6 +104,21 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val tapAction: String = "open_gallery",
             val lastRotatedMs: Long
         )
+
+        private data class NativeExtraSlot(
+            val slotId: String,
+            val name: String,
+            val kind: String = "photo"
+        )
+
+        private fun normalizeKind(raw: String?): String {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return when (clean) {
+                "birthday" -> "birthday"
+                "video" -> "video"
+                else -> "photo"
+            }
+        }
 
         fun parseAccentColor(hex: String?, fallback: Int = Color.parseColor("#FF2D78")): Int {
             val clean = hex?.trim()?.removePrefix("#").orEmpty()
@@ -205,7 +224,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     .ifEmpty { if (idx == 0) DEFAULT_SLOT_ID else "slot_${idx + 1}" }
                 val slotName = rawSlot["name"]?.toString()?.trim().orEmpty()
                     .ifEmpty { "Widget ${idx + 1}" }
-                val kind = rawSlot["kind"]?.toString()?.trim().orEmpty().ifEmpty { "media" }
+                val kind = normalizeKind(rawSlot["kind"]?.toString())
                 @Suppress("UNCHECKED_CAST")
                 val rawPhotos = rawSlot["photos"] as? List<Map<String, Any?>> ?: emptyList()
                 val entries = parsePhotoMaps(rawPhotos)
@@ -275,10 +294,11 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             // Reconcile native extra slots already placed from launcher so Flutter-synced IDs
             // don't linger in nativeExtraSlots once Flutter owns them.
             val ownedIds = parsedSlots.map { it.slotId }.toSet()
-            val remainingNativeExtras = loadNativeExtraSlots(prefs).filterNot { ownedIds.contains(it.first) }
+            val remainingNativeExtras = loadNativeExtraSlots(prefs).filterNot { ownedIds.contains(it.slotId) }
 
             saveAllSlotsAndLegacy(prefs, parsedSlots, resolvedSelected, remainingNativeExtras)
             updateAllWidgets(context, allowIntervalAdvance = false)
+            WorshipVideoWidgetProvider.updateAllWidgets(context)
             WorshipBirthdayWidgetProvider.updateAllWidgets(context)
         }
 
@@ -313,9 +333,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 return 0
             }
 
-            val bindings = loadBindings(prefs)
+            val photoBindings = loadBindings(prefs, KEY_BINDINGS_JSON)
+            val videoBindings = loadBindings(prefs, KEY_VIDEO_BINDINGS_JSON)
             val boundSlotId = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                bindings[appWidgetId]
+                photoBindings[appWidgetId] ?: videoBindings[appWidgetId]
             } else {
                 null
             }
@@ -330,6 +351,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val slot = slots[slotIdx]
             if (slot.photos.isEmpty()) {
                 updateAllWidgets(context, allowIntervalAdvance = false)
+                updateAllVideoWidgets(context, allowIntervalAdvance = false)
                 return 0
             }
 
@@ -341,6 +363,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val selectedId = prefs.getString(KEY_SELECTED_SLOT_ID, slots.first().slotId) ?: slots.first().slotId
             saveAllSlotsAndLegacy(prefs, slots, selectedId, loadNativeExtraSlots(prefs))
             updateAllWidgets(context, allowIntervalAdvance = false)
+            updateAllVideoWidgets(context, allowIntervalAdvance = false)
             return next
         }
 
@@ -353,9 +376,18 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             return candidate
         }
 
-        fun getInstalledCount(context: Context): Int {
+        fun getInstalledCount(context: Context): Int =
+            getInstalledCountFor(context, WorshipPhotoWidgetProvider::class.java)
+
+        fun getVideoInstalledCount(context: Context): Int =
+            getInstalledCountFor(context, WorshipVideoWidgetProvider::class.java)
+
+        private fun getInstalledCountFor(
+            context: Context,
+            providerClass: Class<out AppWidgetProvider>
+        ): Int {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, WorshipPhotoWidgetProvider::class.java))
+            val ids = mgr.getAppWidgetIds(ComponentName(context, providerClass))
             return ids.size
         }
 
@@ -370,53 +402,147 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
         fun getStatusSnapshot(context: Context): Map<String, Any> {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, WorshipPhotoWidgetProvider::class.java))
+            val photoIds = mgr.getAppWidgetIds(ComponentName(context, WorshipPhotoWidgetProvider::class.java))
+            val videoIds = mgr.getAppWidgetIds(ComponentName(context, WorshipVideoWidgetProvider::class.java))
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-            val (slots, bindings, extraSlots) = reconcileSlotsAndBindings(prefs, ids)
+            val (slots, photoBindings, extraAfterPhoto) = reconcileSlotsAndBindings(
+                prefs = prefs,
+                installedIds = photoIds,
+                targetKind = "photo",
+                bindingsKey = KEY_BINDINGS_JSON
+            )
+            val (finalSlots, videoBindings, finalExtras) = reconcileSlotsAndBindings(
+                prefs = prefs,
+                installedIds = videoIds,
+                targetKind = "video",
+                bindingsKey = KEY_VIDEO_BINDINGS_JSON
+            )
+            val allSlots = if (finalSlots.isNotEmpty()) finalSlots else slots
             val selectedId = prefs.getString(KEY_SELECTED_SLOT_ID, DEFAULT_SLOT_ID) ?: DEFAULT_SLOT_ID
-            val primaryIdx = slots.firstOrNull { it.slotId == selectedId }?.currentIndex
-                ?: slots.firstOrNull()?.currentIndex
+            val primaryIdx = allSlots.firstOrNull { it.slotId == selectedId }?.currentIndex
+                ?: allSlots.firstOrNull()?.currentIndex
                 ?: 0
 
             val bindingsMap = mutableMapOf<String, String>()
-            bindings.forEach { (appId, sId) -> bindingsMap[appId.toString()] = sId }
+            photoBindings.forEach { (appId, sId) -> bindingsMap[appId.toString()] = sId }
+
+            val videoBindingsMap = mutableMapOf<String, String>()
+            videoBindings.forEach { (appId, sId) -> videoBindingsMap[appId.toString()] = sId }
 
             val slotIndexes = mutableMapOf<String, Int>()
-            slots.forEach { slot -> slotIndexes[slot.slotId] = slot.currentIndex }
+            allSlots.forEach { slot -> slotIndexes[slot.slotId] = slot.currentIndex }
 
-            val installedSlotIds = bindings.values.distinct()
-            val extraList = extraSlots.map { (sId, sName) ->
-                mapOf("slotId" to sId, "name" to sName)
+            val installedSlotIds = (photoBindings.values + videoBindings.values).distinct()
+            val mergedExtras = (extraAfterPhoto + finalExtras).distinctBy { it.slotId }
+            val extraList = mergedExtras.map { extra ->
+                mapOf("slotId" to extra.slotId, "name" to extra.name, "kind" to extra.kind)
             }
 
             return mapOf(
-                "installedCount" to ids.size,
+                "installedCount" to photoIds.size,
+                "videoInstalledCount" to videoIds.size,
                 "currentIndex" to primaryIdx,
                 "bindings" to bindingsMap,
+                "videoBindings" to videoBindingsMap,
                 "slotIndexes" to slotIndexes,
                 "installedSlotIds" to installedSlotIds,
                 "nativeExtraSlots" to extraList
             )
         }
 
-        fun bindAppWidgetToSlot(context: Context, appWidgetId: Int, slotId: String) {
+        fun bindAppWidgetToSlot(
+            context: Context,
+            appWidgetId: Int,
+            slotId: String,
+            isVideo: Boolean = false
+        ) {
             if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID || slotId.isBlank()) return
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val bindings = loadBindings(prefs).toMutableMap()
+            val key = if (isVideo) KEY_VIDEO_BINDINGS_JSON else KEY_BINDINGS_JSON
+            val bindings = loadBindings(prefs, key).toMutableMap()
             bindings[appWidgetId] = slotId.trim()
-            saveBindings(prefs, bindings)
-            updateAllWidgets(context, allowIntervalAdvance = false)
+            saveBindings(prefs, bindings, key)
+            if (isVideo) {
+                updateAllVideoWidgets(context, allowIntervalAdvance = false)
+            } else {
+                updateAllWidgets(context, allowIntervalAdvance = false)
+            }
             onWidgetsChangedListener?.invoke()
         }
 
+        fun handleDeletedWidgets(
+            context: Context,
+            appWidgetIds: IntArray,
+            isVideo: Boolean = false
+        ) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val key = if (isVideo) KEY_VIDEO_BINDINGS_JSON else KEY_BINDINGS_JSON
+            val bindings = loadBindings(prefs, key).toMutableMap()
+            val otherBindings = loadBindings(
+                prefs,
+                if (isVideo) KEY_BINDINGS_JSON else KEY_VIDEO_BINDINGS_JSON
+            )
+            val extraSlots = loadNativeExtraSlots(prefs).toMutableList()
+            var changed = false
+            for (appWidgetId in appWidgetIds) {
+                val removedSlotId = bindings.remove(appWidgetId)
+                if (removedSlotId != null) {
+                    changed = true
+                    if (!bindings.values.contains(removedSlotId) && !otherBindings.values.contains(removedSlotId)) {
+                        extraSlots.removeAll { it.slotId == removedSlotId }
+                    }
+                }
+            }
+            if (changed) {
+                saveBindings(prefs, bindings, key)
+                val slots = loadAllSlots(prefs)
+                if (slots.isNotEmpty()) {
+                    val selected = prefs.getString(KEY_SELECTED_SLOT_ID, DEFAULT_SLOT_ID) ?: DEFAULT_SLOT_ID
+                    saveAllSlotsAndLegacy(prefs, slots, selected, extraSlots)
+                }
+                onWidgetsChangedListener?.invoke()
+            }
+        }
+
         fun updateAllWidgets(context: Context, allowIntervalAdvance: Boolean = false) {
+            updateAllKindWidgets(
+                context = context,
+                allowIntervalAdvance = allowIntervalAdvance,
+                providerClass = WorshipPhotoWidgetProvider::class.java,
+                targetKind = "photo",
+                bindingsKey = KEY_BINDINGS_JSON
+            )
+        }
+
+        fun updateAllVideoWidgets(context: Context, allowIntervalAdvance: Boolean = false) {
+            updateAllKindWidgets(
+                context = context,
+                allowIntervalAdvance = allowIntervalAdvance,
+                providerClass = WorshipVideoWidgetProvider::class.java,
+                targetKind = "video",
+                bindingsKey = KEY_VIDEO_BINDINGS_JSON
+            )
+        }
+
+        private fun updateAllKindWidgets(
+            context: Context,
+            allowIntervalAdvance: Boolean,
+            providerClass: Class<out AppWidgetProvider>,
+            targetKind: String,
+            bindingsKey: String
+        ) {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, WorshipPhotoWidgetProvider::class.java))
+            val ids = mgr.getAppWidgetIds(ComponentName(context, providerClass))
             if (ids.isEmpty()) return
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val (reconciledSlots, bindings, extraSlots) = reconcileSlotsAndBindings(prefs, ids)
+            val (reconciledSlots, bindings, extraSlots) = reconcileSlotsAndBindings(
+                prefs = prefs,
+                installedIds = ids,
+                targetKind = targetKind,
+                bindingsKey = bindingsKey
+            )
             val slots = reconciledSlots.toMutableList()
             var slotsDirty = false
 
@@ -424,6 +550,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 val now = System.currentTimeMillis()
                 for (i in slots.indices) {
                     val slot = slots[i]
+                    if (slot.kind != targetKind) continue
                     val intervalMs = if (slot.intervalSeconds > 0) {
                         slot.intervalSeconds * 1000L
                     } else {
@@ -449,33 +576,36 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
 
             val slotMap = slots.associateBy { it.slotId }
-            val fallbackMediaSlot = slots.firstOrNull { it.kind != "birthday" }
+            val fallbackKindSlot = slots.firstOrNull { it.kind == targetKind }
             for (appWidgetId in ids) {
-                val boundSlotId = bindings[appWidgetId] ?: fallbackMediaSlot?.slotId ?: DEFAULT_SLOT_ID
-                val slot = slotMap[boundSlotId]
-                    ?: fallbackMediaSlot
+                val boundSlotId = bindings[appWidgetId] ?: fallbackKindSlot?.slotId ?: DEFAULT_SLOT_ID
+                val slot = slotMap[boundSlotId]?.takeIf { it.kind == targetKind }
+                    ?: fallbackKindSlot
                     ?: WidgetSlotConfig(
                         slotId = boundSlotId,
-                        name = "Widget",
+                        name = if (targetKind == "video") "Video Widget" else "Photo Widget",
+                        kind = targetKind,
                         photos = emptyList(),
                         currentIndex = 0,
                         showTitle = true,
                         intervalMinutes = 60,
-                        sourceLabel = "Custom Pins",
+                        sourceLabel = if (targetKind == "video") "No Video Selected" else "No Photos Selected",
                         shuffleOrder = false,
                         lastRotatedMs = System.currentTimeMillis()
                     )
-                updateSingleWidget(context, mgr, appWidgetId, slot)
+                updateSingleWidget(context, mgr, appWidgetId, slot, providerClass)
             }
         }
 
         private fun reconcileSlotsAndBindings(
             prefs: android.content.SharedPreferences,
-            installedIds: IntArray
-        ): Triple<List<WidgetSlotConfig>, Map<Int, String>, List<Pair<String, String>>> {
+            installedIds: IntArray,
+            targetKind: String = "photo",
+            bindingsKey: String = KEY_BINDINGS_JSON
+        ): Triple<List<WidgetSlotConfig>, Map<Int, String>, List<NativeExtraSlot>> {
             val slots = loadAllSlots(prefs).toMutableList()
             val extraSlots = loadNativeExtraSlots(prefs).toMutableList()
-            val bindings = loadBindings(prefs).toMutableMap()
+            val bindings = loadBindings(prefs, bindingsKey).toMutableMap()
             val installedSet = installedIds.toSet()
 
             var changed = false
@@ -485,16 +615,22 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 changed = true
             }
 
-            if (slots.isEmpty()) {
+            if (installedIds.isEmpty()) {
+                if (changed) saveBindings(prefs, bindings, bindingsKey)
+                return Triple(slots, bindings, extraSlots)
+            }
+
+            if (slots.isEmpty() && targetKind == "photo") {
                 slots.add(
                     WidgetSlotConfig(
                         slotId = DEFAULT_SLOT_ID,
                         name = "Widget 1",
+                        kind = "photo",
                         photos = emptyList(),
                         currentIndex = 0,
                         showTitle = true,
                         intervalMinutes = 60,
-                        sourceLabel = "Custom Pins",
+                        sourceLabel = "No Photos Selected",
                         shuffleOrder = false,
                         lastRotatedMs = System.currentTimeMillis()
                     )
@@ -502,44 +638,44 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 changed = true
             }
 
-            val selectedId = prefs.getString(KEY_SELECTED_SLOT_ID, slots.first().slotId) ?: slots.first().slotId
+            val selectedId = prefs.getString(KEY_SELECTED_SLOT_ID, slots.firstOrNull()?.slotId ?: DEFAULT_SLOT_ID)
+                ?: (slots.firstOrNull()?.slotId ?: DEFAULT_SLOT_ID)
 
             for (appWidgetId in installedIds.sorted()) {
                 val existingSlotId = bindings[appWidgetId]
-                if (existingSlotId != null && slots.any { it.slotId == existingSlotId && it.kind != "birthday" }) {
+                if (existingSlotId != null && slots.any { it.slotId == existingSlotId && it.kind == targetKind }) {
                     continue
                 }
                 val boundSlotIds = bindings.values.toSet()
-                // Prefer unbound existing media slots first so a pre-configured "Widget 2" binds automatically.
                 val preferredUnbound = slots.firstOrNull {
-                    it.slotId == selectedId && it.kind != "birthday" && !boundSlotIds.contains(it.slotId)
-                } ?: slots.firstOrNull { it.kind != "birthday" && !boundSlotIds.contains(it.slotId) }
+                    it.slotId == selectedId && it.kind == targetKind && !boundSlotIds.contains(it.slotId)
+                } ?: slots.firstOrNull { it.kind == targetKind && !boundSlotIds.contains(it.slotId) }
                 if (preferredUnbound != null) {
                     bindings[appWidgetId] = preferredUnbound.slotId
                     changed = true
                 } else {
-                    // User placed an extra launcher widget while all existing media slots were already bound:
-                    // create an independent empty slot for this new home-screen widget.
                     val usedNames = slots.map { it.name.trim().lowercase() }.toSet()
-                    var n = slots.size + 1
-                    while (usedNames.contains("widget $n")) n++
-                    val newSlotId = "slot_$appWidgetId"
-                    val newSlotName = "Widget $n"
+                    var n = slots.count { it.kind == targetKind } + 1
+                    val namePrefix = if (targetKind == "video") "Video Widget" else "Photo Widget"
+                    while (usedNames.contains("${namePrefix.lowercase()} $n")) n++
+                    val newSlotId = if (targetKind == "video") "slot_video_$appWidgetId" else "slot_$appWidgetId"
+                    val newSlotName = "$namePrefix $n"
                     slots.add(
                         WidgetSlotConfig(
                             slotId = newSlotId,
                             name = newSlotName,
+                            kind = targetKind,
                             photos = emptyList(),
                             currentIndex = 0,
                             showTitle = true,
                             intervalMinutes = 60,
-                            sourceLabel = "Custom Pins",
+                            sourceLabel = if (targetKind == "video") "No Video Selected" else "No Photos Selected",
                             shuffleOrder = false,
                             lastRotatedMs = System.currentTimeMillis()
                         )
                     )
-                    if (extraSlots.none { it.first == newSlotId }) {
-                        extraSlots.add(newSlotId to newSlotName)
+                    if (extraSlots.none { it.slotId == newSlotId }) {
+                        extraSlots.add(NativeExtraSlot(slotId = newSlotId, name = newSlotName, kind = targetKind))
                     }
                     bindings[appWidgetId] = newSlotId
                     changed = true
@@ -547,7 +683,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
 
             if (changed) {
-                saveBindings(prefs, bindings)
+                saveBindings(prefs, bindings, bindingsKey)
                 saveAllSlotsAndLegacy(prefs, slots, selectedId, extraSlots)
             }
             return Triple(slots, bindings, extraSlots)
@@ -660,7 +796,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                             .ifEmpty { if (i == 0) DEFAULT_SLOT_ID else "slot_${i + 1}" }
                         val slotName = obj.optString("name").trim()
                             .ifEmpty { "Widget ${i + 1}" }
-                        val kind = obj.optString("kind", "media").trim().ifEmpty { "media" }
+                        val kind = normalizeKind(obj.optString("kind", "photo"))
                         val photos = parsePhotoJsonArray(obj.optJSONArray("photos"))
                         val birthdaysJson = obj.optJSONArray("birthdays") ?: JSONArray()
                         val itemCount = if (kind == "birthday") birthdaysJson.length() else photos.size
@@ -734,7 +870,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             prefs: android.content.SharedPreferences,
             slots: List<WidgetSlotConfig>,
             selectedSlotId: String,
-            extraSlots: List<Pair<String, String>>
+            extraSlots: List<NativeExtraSlot>
         ) {
             val slotsArray = JSONArray()
             for (slot in slots) {
@@ -768,14 +904,15 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
 
             val extraArray = JSONArray()
-            for ((extraId, extraName) in extraSlots) {
+            for (extra in extraSlots) {
                 extraArray.put(JSONObject().apply {
-                    put("slotId", extraId)
-                    put("name", extraName)
+                    put("slotId", extra.slotId)
+                    put("name", extra.name)
+                    put("kind", extra.kind)
                 })
             }
 
-            val primary = slots.firstOrNull { it.slotId == selectedSlotId } ?: slots.first()
+            val primary = slots.firstOrNull { it.slotId == selectedSlotId } ?: slots.firstOrNull() ?: return
             prefs.edit()
                 .putString(KEY_SLOTS_JSON, slotsArray.toString())
                 .putString(KEY_SELECTED_SLOT_ID, primary.slotId)
@@ -790,16 +927,19 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
-        private fun loadBindings(prefs: android.content.SharedPreferences): Map<Int, String> {
-            val raw = prefs.getString(KEY_BINDINGS_JSON, null) ?: return emptyMap()
+        private fun loadBindings(
+            prefs: android.content.SharedPreferences,
+            key: String = KEY_BINDINGS_JSON
+        ): Map<Int, String> {
+            val raw = prefs.getString(key, null) ?: return emptyMap()
             val out = mutableMapOf<Int, String>()
             try {
                 val obj = JSONObject(raw)
                 val keys = obj.keys()
                 while (keys.hasNext()) {
-                    val key = keys.next()
-                    val appId = key.toIntOrNull()
-                    val slotId = obj.optString(key).trim()
+                    val keyName = keys.next()
+                    val appId = keyName.toIntOrNull()
+                    val slotId = obj.optString(keyName).trim()
                     if (appId != null && slotId.isNotEmpty()) {
                         out[appId] = slotId
                     }
@@ -810,23 +950,25 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
         private fun saveBindings(
             prefs: android.content.SharedPreferences,
-            bindings: Map<Int, String>
+            bindings: Map<Int, String>,
+            key: String = KEY_BINDINGS_JSON
         ) {
             val obj = JSONObject()
             bindings.forEach { (appId, slotId) -> obj.put(appId.toString(), slotId) }
-            prefs.edit().putString(KEY_BINDINGS_JSON, obj.toString()).apply()
+            prefs.edit().putString(key, obj.toString()).apply()
         }
 
-        private fun loadNativeExtraSlots(prefs: android.content.SharedPreferences): List<Pair<String, String>> {
+        private fun loadNativeExtraSlots(prefs: android.content.SharedPreferences): List<NativeExtraSlot> {
             val raw = prefs.getString(KEY_NATIVE_EXTRA_SLOTS_JSON, null) ?: return emptyList()
-            val out = mutableListOf<Pair<String, String>>()
+            val out = mutableListOf<NativeExtraSlot>()
             try {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optString("slotId").trim()
                     val name = obj.optString("name").trim()
-                    if (id.isNotEmpty()) out.add(id to name)
+                    val kind = normalizeKind(obj.optString("kind", "photo"))
+                    if (id.isNotEmpty()) out.add(NativeExtraSlot(slotId = id, name = name, kind = kind))
                 }
             } catch (_: Exception) {}
             return out
@@ -838,9 +980,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             viewId: Int,
             actionName: String,
             appWidgetId: Int,
-            requestCode: Int
+            requestCode: Int,
+            providerClass: Class<out AppWidgetProvider> = WorshipPhotoWidgetProvider::class.java
         ) {
-            val intent = Intent(context, WorshipPhotoWidgetProvider::class.java).apply {
+            val intent = Intent(context, providerClass).apply {
                 action = actionName
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             }
@@ -853,11 +996,69 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(viewId, pending)
         }
 
+        /**
+         * Builds an explicit Activity launch PendingIntent targeting [MainActivity].
+         * Avoids [PackageManager.getLaunchIntentForPackage] (ACTION_MAIN/CATEGORY_LAUNCHER),
+         * which OEM launchers often treat as a plain task-resume without invoking onNewIntent
+         * or preserving widget intent extras.
+         */
+        fun buildWidgetLaunchPendingIntent(
+            context: Context,
+            appWidgetId: Int,
+            slotId: String,
+            requestCode: Int,
+            openSettings: Boolean = false,
+            openBirthdays: Boolean = false,
+            mediaType: String = "image",
+            groupId: String = "",
+            groupName: String = "",
+            photoId: String = "",
+            title: String = ""
+        ): PendingIntent {
+            val cleanSlotId = slotId.trim()
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_WIDGET_OPEN
+                data = Uri.Builder()
+                    .scheme("worshipchat")
+                    .authority("widget")
+                    .appendPath(appWidgetId.toString())
+                    .appendPath(if (cleanSlotId.isNotEmpty()) cleanSlotId else DEFAULT_SLOT_ID)
+                    .appendQueryParameter("settings", if (openSettings) "1" else "0")
+                    .appendQueryParameter("birthdays", if (openBirthdays) "1" else "0")
+                    .appendQueryParameter("mediaType", mediaType)
+                    .appendQueryParameter("groupId", groupId)
+                    .appendQueryParameter("groupName", groupName)
+                    .appendQueryParameter("photoId", photoId)
+                    .appendQueryParameter("title", title)
+                    .build()
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+                putExtra(EXTRA_WIDGET_SLOT_ID, cleanSlotId)
+                putExtra(EXTRA_WIDGET_OPEN_SETTINGS, openSettings)
+                putExtra(EXTRA_WIDGET_OPEN_BIRTHDAYS, openBirthdays)
+                putExtra(EXTRA_WIDGET_MEDIA_TYPE, mediaType)
+                if (groupId.isNotEmpty()) putExtra(EXTRA_WIDGET_GROUP_ID, groupId)
+                if (groupName.isNotEmpty()) putExtra(EXTRA_WIDGET_GROUP_NAME, groupName)
+                if (photoId.isNotEmpty()) putExtra(EXTRA_WIDGET_PHOTO_ID, photoId)
+                if (title.isNotEmpty()) putExtra(EXTRA_WIDGET_TITLE, title)
+            }
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
         private fun updateSingleWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
-            slot: WidgetSlotConfig
+            slot: WidgetSlotConfig,
+            providerClass: Class<out AppWidgetProvider> = WorshipPhotoWidgetProvider::class.java
         ) {
             val views = RemoteViews(context.packageName, R.layout.worship_photo_widget)
             views.setImageViewBitmap(
@@ -871,28 +1072,31 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 )
             )
 
-            bindBroadcastControl(context, views, R.id.widget_prev_btn, ACTION_PREV_PHOTO, appWidgetId, 10_000 + appWidgetId)
-            bindBroadcastControl(context, views, R.id.widget_shuffle_btn, ACTION_SHUFFLE_PHOTO, appWidgetId, 20_000 + appWidgetId)
-            bindBroadcastControl(context, views, R.id.widget_next_btn, ACTION_NEXT_PHOTO, appWidgetId, 30_000 + appWidgetId)
+            bindBroadcastControl(context, views, R.id.widget_prev_btn, ACTION_PREV_PHOTO, appWidgetId, 10_000 + appWidgetId, providerClass)
+            bindBroadcastControl(context, views, R.id.widget_shuffle_btn, ACTION_SHUFFLE_PHOTO, appWidgetId, 20_000 + appWidgetId, providerClass)
+            bindBroadcastControl(context, views, R.id.widget_next_btn, ACTION_NEXT_PHOTO, appWidgetId, 30_000 + appWidgetId, providerClass)
 
             val entries = slot.photos
             if (entries.isEmpty()) {
-                val launchIntent = (context.packageManager
-                    .getLaunchIntentForPackage(context.packageName)
-                    ?: Intent(context, MainActivity::class.java)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(EXTRA_WIDGET_SLOT_ID, slot.slotId)
-                    putExtra(EXTRA_WIDGET_OPEN_SETTINGS, true)
-                }
-                val launchPending = PendingIntent.getActivity(
-                    context,
-                    40_000 + appWidgetId,
-                    launchIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                val launchPending = buildWidgetLaunchPendingIntent(
+                    context = context,
+                    appWidgetId = appWidgetId,
+                    slotId = slot.slotId,
+                    requestCode = 40_000 + appWidgetId,
+                    openSettings = true,
+                    mediaType = if (slot.kind == "video") "video" else "image"
                 )
                 views.setOnClickPendingIntent(R.id.widget_root, launchPending)
+                views.setOnClickPendingIntent(R.id.widget_empty_container, launchPending)
                 views.setTextViewText(R.id.widget_empty_title, slot.name.ifBlank { "Worship Chat" })
-                views.setTextViewText(R.id.widget_empty_subtitle, "Tap to pin photos, videos, or a bookmark")
+                views.setTextViewText(
+                    R.id.widget_empty_subtitle,
+                    if (slot.kind == "video") {
+                        "Tap to add a single video from device or gallery"
+                    } else {
+                        "Tap to add photos, a bookmark, or galleries"
+                    }
+                )
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
                 views.setViewVisibility(R.id.widget_photo_fit, View.GONE)
@@ -906,30 +1110,24 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val entry = entries[safeIndex]
             when (slot.tapAction) {
                 "next_item" -> {
-                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NEXT_PHOTO, appWidgetId, 41_000 + appWidgetId)
+                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NEXT_PHOTO, appWidgetId, 41_000 + appWidgetId, providerClass)
                 }
                 "none" -> {
-                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NOOP, appWidgetId, 42_000 + appWidgetId)
+                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NOOP, appWidgetId, 42_000 + appWidgetId, providerClass)
                 }
                 else -> {
-                    val launchIntent = (context.packageManager
-                        .getLaunchIntentForPackage(context.packageName)
-                        ?: Intent(context, MainActivity::class.java)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra(EXTRA_WIDGET_SLOT_ID, slot.slotId)
-                        putExtra(EXTRA_WIDGET_OPEN_SETTINGS, slot.tapAction == "open_settings")
-                        putExtra(EXTRA_WIDGET_OPEN_BIRTHDAYS, slot.tapAction == "open_birthdays")
-                        putExtra(EXTRA_WIDGET_MEDIA_TYPE, entry.mediaType)
-                        putExtra(EXTRA_WIDGET_GROUP_ID, entry.groupId)
-                        putExtra(EXTRA_WIDGET_GROUP_NAME, entry.groupName)
-                        putExtra(EXTRA_WIDGET_PHOTO_ID, entry.id)
-                        putExtra(EXTRA_WIDGET_TITLE, entry.title)
-                    }
-                    val launchPending = PendingIntent.getActivity(
-                        context,
-                        40_000 + appWidgetId,
-                        launchIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    val launchPending = buildWidgetLaunchPendingIntent(
+                        context = context,
+                        appWidgetId = appWidgetId,
+                        slotId = slot.slotId,
+                        requestCode = 40_000 + appWidgetId,
+                        openSettings = slot.tapAction == "open_settings",
+                        openBirthdays = slot.tapAction == "open_birthdays",
+                        mediaType = entry.mediaType,
+                        groupId = entry.groupId,
+                        groupName = entry.groupName,
+                        photoId = entry.id,
+                        title = entry.title
                     )
                     views.setOnClickPendingIntent(R.id.widget_root, launchPending)
                 }
@@ -939,6 +1137,16 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 ?: (if (entry.videoPath.isNotEmpty()) decodeRoundedVideoFrameBitmap(entry.videoPath, cornerRadiusDp = slot.cornerRadius) else null)
                 ?: (if (entry.mediaType == "video") decodeRoundedVideoFrameBitmap(entry.path, cornerRadiusDp = slot.cornerRadius) else null)
             if (roundedBitmap == null) {
+                val fallbackPending = buildWidgetLaunchPendingIntent(
+                    context = context,
+                    appWidgetId = appWidgetId,
+                    slotId = slot.slotId,
+                    requestCode = 40_000 + appWidgetId,
+                    openSettings = true,
+                    mediaType = if (slot.kind == "video") "video" else entry.mediaType
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, fallbackPending)
+                views.setOnClickPendingIntent(R.id.widget_empty_container, fallbackPending)
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
                 views.setViewVisibility(R.id.widget_photo_fit, View.GONE)
@@ -1177,28 +1385,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val bindings = loadBindings(prefs).toMutableMap()
-        val extraSlots = loadNativeExtraSlots(prefs).toMutableList()
-        var changed = false
-        for (appWidgetId in appWidgetIds) {
-            val removedSlotId = bindings.remove(appWidgetId)
-            if (removedSlotId != null) {
-                changed = true
-                if (!bindings.values.contains(removedSlotId)) {
-                    extraSlots.removeAll { it.first == removedSlotId }
-                }
-            }
-        }
-        if (changed) {
-            saveBindings(prefs, bindings)
-            val slots = loadAllSlots(prefs)
-            if (slots.isNotEmpty()) {
-                val selected = prefs.getString(KEY_SELECTED_SLOT_ID, DEFAULT_SLOT_ID) ?: DEFAULT_SLOT_ID
-                saveAllSlotsAndLegacy(prefs, slots, selected, extraSlots)
-            }
-            onWidgetsChangedListener?.invoke()
-        }
+        handleDeletedWidgets(context, appWidgetIds, isVideo = false)
     }
 
     override fun onReceive(context: Context, intent: Intent) {

@@ -59,6 +59,7 @@ class HomeWidgetGalleryTarget {
   final String sourceUrl;
   final bool openSettings;
   final bool openBirthdays;
+  final String launchNonce;
 
   const HomeWidgetGalleryTarget({
     this.photoId = '',
@@ -70,6 +71,7 @@ class HomeWidgetGalleryTarget {
     this.sourceUrl = '',
     this.openSettings = false,
     this.openBirthdays = false,
+    this.launchNonce = '',
   });
 
   bool get hasGroup => groupId.trim().isNotEmpty;
@@ -163,13 +165,22 @@ class HomeWidgetPhoto {
 
 /// Kind of widget slot rendered by Android / macOS / Windows native widgets.
 enum HomeWidgetKind {
-  media,
+  photo,
+  video,
   birthday;
 
   static HomeWidgetKind fromRaw(String? raw) {
-    return raw?.trim().toLowerCase() == 'birthday'
-        ? HomeWidgetKind.birthday
-        : HomeWidgetKind.media;
+    final clean = raw?.trim().toLowerCase() ?? '';
+    switch (clean) {
+      case 'birthday':
+        return HomeWidgetKind.birthday;
+      case 'video':
+        return HomeWidgetKind.video;
+      case 'photo':
+      case 'media':
+      default:
+        return HomeWidgetKind.photo;
+    }
   }
 }
 
@@ -483,7 +494,7 @@ class HomeWidgetSlot {
   const HomeWidgetSlot({
     required this.slotId,
     this.name = 'Widget 1',
-    this.kind = HomeWidgetKind.media,
+    this.kind = HomeWidgetKind.photo,
     this.photos = const [],
     this.birthdays = const [],
     this.birthdayFilter = 'all',
@@ -519,8 +530,22 @@ class HomeWidgetSlot {
       ? 0
       : (intervalSeconds < 60 ? 1 : (intervalSeconds / 60).round());
 
+  bool get isPhotoWidget => kind == HomeWidgetKind.photo;
+  bool get isVideoWidget => kind == HomeWidgetKind.video;
+  bool get isMediaWidget => isPhotoWidget || isVideoWidget;
   bool get isBirthdayWidget => kind == HomeWidgetKind.birthday;
   int get itemCount => isBirthdayWidget ? birthdays.length : photos.length;
+  bool get isEmpty =>
+      isBirthdayWidget ? birthdays.isEmpty : photos.isEmpty;
+
+  /// Returns only entries whose birthday occurs TODAY (`daysUntil == 0`) using
+  /// [reference] (defaults to local current time).
+  List<HomeWidgetBirthdayEntry> todayBirthdays({DateTime? reference}) {
+    if (!isBirthdayWidget) return const [];
+    return birthdays
+        .where((entry) => entry.computeDaysUntil(reference: reference) == 0)
+        .toList();
+  }
 
   HomeWidgetSlot copyWith({
     String? slotId,
@@ -1043,6 +1068,8 @@ class HomeWidgetConfig {
 class HomeWidgetNativeStatus {
   final int installedCount;
   final bool canPin;
+  final int videoInstalledCount;
+  final bool videoCanPin;
   final int birthdayInstalledCount;
   final bool birthdayCanPin;
   final int currentIndex;
@@ -1050,6 +1077,7 @@ class HomeWidgetNativeStatus {
   final bool desktopVisible;
   final bool desktopAlwaysOnTop;
   final Map<int, String> bindings;
+  final Map<int, String> videoBindings;
   final Map<int, String> birthdayBindings;
   final Map<String, int> slotIndexes;
   final Map<String, bool> slotDesktopVisible;
@@ -1060,6 +1088,8 @@ class HomeWidgetNativeStatus {
   const HomeWidgetNativeStatus({
     this.installedCount = 0,
     this.canPin = false,
+    this.videoInstalledCount = 0,
+    this.videoCanPin = false,
     this.birthdayInstalledCount = 0,
     this.birthdayCanPin = false,
     this.currentIndex = 0,
@@ -1067,6 +1097,7 @@ class HomeWidgetNativeStatus {
     this.desktopVisible = false,
     this.desktopAlwaysOnTop = true,
     this.bindings = const {},
+    this.videoBindings = const {},
     this.birthdayBindings = const {},
     this.slotIndexes = const {},
     this.slotDesktopVisible = const {},
@@ -1077,21 +1108,30 @@ class HomeWidgetNativeStatus {
 
   bool isSlotPlacedOnAndroid(String slotId) =>
       bindings.values.contains(slotId) ||
+      videoBindings.values.contains(slotId) ||
       birthdayBindings.values.contains(slotId) ||
       installedSlotIds.contains(slotId);
 
   int androidCountForSlot(String slotId) =>
       bindings.values.where((s) => s == slotId).length +
+      videoBindings.values.where((s) => s == slotId).length +
       birthdayBindings.values.where((s) => s == slotId).length;
 
-  List<int> appWidgetIdsForSlot(String slotId, {bool birthday = false}) {
-    final source = birthday ? birthdayBindings : bindings;
+  List<int> appWidgetIdsForSlot(
+    String slotId, {
+    bool birthday = false,
+    bool video = false,
+  }) {
+    final source = birthday
+        ? birthdayBindings
+        : (video ? videoBindings : bindings);
     return [
       for (final entry in source.entries)
         if (entry.value == slotId) entry.key,
     ]..sort();
   }
 
+  bool get isVideoPlacedOnAndroid => videoInstalledCount > 0;
   bool get isBirthdayPlacedOnAndroid => birthdayInstalledCount > 0;
 }
 
@@ -1152,6 +1192,7 @@ class HomeWidgetService {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _cloudSub;
   StreamSubscription<User?>? _authSub;
   final Map<String, int> _lastDesktopStepAtMs = {};
+  final Set<String> _handledLaunchNonces = <String>{};
   Timer? _desktopRotationTimer;
   bool _initialized = false;
   bool _isApplyingCloudSnapshot = false;
@@ -1205,7 +1246,39 @@ class HomeWidgetService {
     _attachCloudSync();
   }
 
-  /// Checks whether the app was cold-launched by tapping the native widget.
+  bool _claimLaunchNonce(String nonce) {
+    final clean = nonce.trim();
+    if (clean.isEmpty) return true;
+    if (_handledLaunchNonces.contains(clean)) {
+      return false;
+    }
+    _handledLaunchNonces.add(clean);
+    while (_handledLaunchNonces.length > 40) {
+      _handledLaunchNonces.remove(_handledLaunchNonces.first);
+    }
+    return true;
+  }
+
+  Future<void> _ensureSlotAdopted(String slotId) async {
+    final clean = slotId.trim();
+    if (clean.isEmpty) return;
+    if (!configNotifier.value.effectiveSlots.any((s) => s.slotId == clean)) {
+      await loadConfig();
+    }
+  }
+
+  /// Checks quickly whether Android has a buffered widget launch payload.
+  Future<bool> hasPendingWidgetLaunch() async {
+    if (!isAndroidPlatform) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('hasPendingWidgetLaunch');
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Checks whether the app was launched/resumed by tapping the native widget.
   Future<HomeWidgetGalleryTarget?> consumePendingLaunchTarget() async {
     if (!isSupportedPlatform) return null;
     try {
@@ -1213,6 +1286,10 @@ class HomeWidgetService {
         'consumePendingWidgetLaunch',
       );
       if (raw == null) return null;
+      final launchNonce = raw['launchNonce']?.toString().trim() ?? '';
+      if (!_claimLaunchNonce(launchNonce)) {
+        return null;
+      }
       final groupId = raw['groupId']?.toString().trim() ?? '';
       final photoId = raw['photoId']?.toString().trim() ?? '';
       final slotId = raw['slotId']?.toString().trim() ?? '';
@@ -1220,10 +1297,14 @@ class HomeWidgetService {
       final openBirthdays = raw['openBirthdays'] == true;
       if (groupId.isEmpty &&
           photoId.isEmpty &&
+          slotId.isEmpty &&
           !openSettings &&
           !openBirthdays) {
         return null;
       }
+      await _ensureSlotAdopted(slotId);
+      final resolvedOpenSettings = openSettings ||
+          (groupId.isEmpty && photoId.isEmpty && !openBirthdays);
       return HomeWidgetGalleryTarget(
         photoId: photoId,
         groupId: groupId,
@@ -1232,8 +1313,9 @@ class HomeWidgetService {
         slotId: slotId,
         mediaType: raw['mediaType']?.toString().trim() ?? 'image',
         sourceUrl: raw['sourceUrl']?.toString().trim() ?? '',
-        openSettings: openSettings,
+        openSettings: resolvedOpenSettings,
         openBirthdays: openBirthdays,
+        launchNonce: launchNonce,
       );
     } catch (_) {
       return null;
@@ -1245,6 +1327,7 @@ class HomeWidgetService {
     _desktopRotationTimer?.cancel();
     _desktopRotationTimer = null;
     _lastDesktopStepAtMs.clear();
+    _handledLaunchNonces.clear();
     await _cloudSub?.cancel();
     _cloudSub = null;
     await _authSub?.cancel();
@@ -1265,6 +1348,7 @@ class HomeWidgetService {
         final action = args['action']?.toString().trim().toLowerCase() ?? '';
         final rawSlotId = args['slotId']?.toString().trim() ?? '';
         final slotId = rawSlotId.isNotEmpty ? rawSlotId : null;
+        final launchNonce = args['launchNonce']?.toString().trim() ?? '';
         switch (action) {
           case 'next':
             await nextPhoto(slotId: slotId);
@@ -1296,21 +1380,43 @@ class HomeWidgetService {
             await _persistLocalDesktopFlags(slotId: slotId, visible: true);
             break;
           case 'open_settings':
-            _dispatchSettingsOpen(slotId: slotId ?? '');
+            if (!_claimLaunchNonce(launchNonce)) return true;
+            if (slotId != null) await _ensureSlotAdopted(slotId);
+            _dispatchSettingsOpen(
+              slotId: slotId ?? '',
+              launchNonce: launchNonce,
+            );
             break;
           case 'open_birthdays':
-            _dispatchBirthdaysOpen(slotId: slotId ?? '');
+            if (!_claimLaunchNonce(launchNonce)) return true;
+            if (slotId != null) await _ensureSlotAdopted(slotId);
+            _dispatchBirthdaysOpen(
+              slotId: slotId ?? '',
+              launchNonce: launchNonce,
+            );
             break;
           case 'none':
             break;
           case 'open_gallery':
           default:
+            if (!_claimLaunchNonce(launchNonce)) return true;
+            if (slotId != null) await _ensureSlotAdopted(slotId);
             if (args['openSettings'] == true) {
-              _dispatchSettingsOpen(slotId: slotId ?? '');
+              _dispatchSettingsOpen(
+                slotId: slotId ?? '',
+                launchNonce: launchNonce,
+              );
             } else if (args['openBirthdays'] == true) {
-              _dispatchBirthdaysOpen(slotId: slotId ?? '');
+              _dispatchBirthdaysOpen(
+                slotId: slotId ?? '',
+                launchNonce: launchNonce,
+              );
             } else {
-              _dispatchGalleryOpen(args, slotId: slotId);
+              _dispatchGalleryOpen(
+                args,
+                slotId: slotId,
+                launchNonce: launchNonce,
+              );
             }
             break;
         }
@@ -1320,19 +1426,41 @@ class HomeWidgetService {
     }
   }
 
-  void _dispatchSettingsOpen({required String slotId}) {
+  void _dispatchSettingsOpen({
+    required String slotId,
+    String launchNonce = '',
+  }) {
     final cb = _onOpenGalleryRequested;
     if (cb == null) return;
-    cb(HomeWidgetGalleryTarget(slotId: slotId, openSettings: true));
+    cb(
+      HomeWidgetGalleryTarget(
+        slotId: slotId,
+        openSettings: true,
+        launchNonce: launchNonce,
+      ),
+    );
   }
 
-  void _dispatchBirthdaysOpen({required String slotId}) {
+  void _dispatchBirthdaysOpen({
+    required String slotId,
+    String launchNonce = '',
+  }) {
     final cb = _onOpenGalleryRequested;
     if (cb == null) return;
-    cb(HomeWidgetGalleryTarget(slotId: slotId, openBirthdays: true));
+    cb(
+      HomeWidgetGalleryTarget(
+        slotId: slotId,
+        openBirthdays: true,
+        launchNonce: launchNonce,
+      ),
+    );
   }
 
-  void _dispatchGalleryOpen(Map<String, dynamic> args, {String? slotId}) {
+  void _dispatchGalleryOpen(
+    Map<String, dynamic> args, {
+    String? slotId,
+    String launchNonce = '',
+  }) {
     final cb = _onOpenGalleryRequested;
     if (cb == null) return;
     var groupId = args['groupId']?.toString().trim() ?? '';
@@ -1361,6 +1489,7 @@ class HomeWidgetService {
           title: title,
           slotId: targetSlot.slotId,
           openBirthdays: groupId.isEmpty,
+          launchNonce: launchNonce,
         ),
       );
       return;
@@ -1383,6 +1512,7 @@ class HomeWidgetService {
         slotId: targetSlot.slotId,
         mediaType: mediaType,
         sourceUrl: sourceUrl,
+        launchNonce: launchNonce,
       ),
     );
   }
@@ -1446,13 +1576,27 @@ class HomeWidgetService {
     );
   }
 
-  String _nextWidgetDisplayName(List<HomeWidgetSlot> slots) {
+  String _nextWidgetDisplayName(
+    List<HomeWidgetSlot> slots, {
+    HomeWidgetKind kind = HomeWidgetKind.photo,
+  }) {
     final usedNames = slots.map((s) => s.name.trim().toLowerCase()).toSet();
+    if (kind == HomeWidgetKind.birthday) {
+      return _nextBirthdayWidgetDisplayName(slots);
+    }
+    if (kind == HomeWidgetKind.video) {
+      var idx = 1;
+      while (usedNames.contains('video widget $idx')) {
+        idx++;
+      }
+      return 'Video Widget $idx';
+    }
     var idx = 1;
-    while (usedNames.contains('widget $idx')) {
+    while (usedNames.contains('widget $idx') ||
+        usedNames.contains('photo widget $idx')) {
       idx++;
     }
-    return 'Widget $idx';
+    return slots.isEmpty ? 'Widget $idx' : 'Photo Widget $idx';
   }
 
   /// Loads stored config, syncs current indices and launcher bindings from
@@ -1544,14 +1688,23 @@ class HomeWidgetService {
       for (final rawExtra in nativeStatus.nativeExtraSlots) {
         final extraId = rawExtra['slotId']?.toString().trim() ?? '';
         if (extraId.isEmpty || slots.any((s) => s.slotId == extraId)) continue;
+        final extraKind = HomeWidgetKind.fromRaw(rawExtra['kind']?.toString());
         final extraName = rawExtra['name']?.toString().trim() ?? '';
         slots.add(
           HomeWidgetSlot(
             slotId: extraId,
+            kind: extraKind,
             name: extraName.isNotEmpty
                 ? extraName
-                : _nextWidgetDisplayName(slots),
-            sourceLabel: 'Pinned Photo',
+                : _nextWidgetDisplayName(slots, kind: extraKind),
+            sourceLabel: extraKind == HomeWidgetKind.video
+                ? 'No Video Selected'
+                : (extraKind == HomeWidgetKind.birthday
+                    ? 'Birthdays'
+                    : 'No Photos Selected'),
+            tapAction: extraKind == HomeWidgetKind.birthday
+                ? HomeWidgetTapAction.openBirthdays
+                : HomeWidgetTapAction.openGallery,
           ),
         );
         slotsModified = true;
@@ -1564,8 +1717,40 @@ class HomeWidgetService {
         slots.add(
           HomeWidgetSlot(
             slotId: boundSlotId,
-            name: _nextWidgetDisplayName(slots),
-            sourceLabel: 'Pinned Photo',
+            kind: HomeWidgetKind.photo,
+            name: _nextWidgetDisplayName(slots, kind: HomeWidgetKind.photo),
+            sourceLabel: 'No Photos Selected',
+          ),
+        );
+        slotsModified = true;
+      }
+
+      for (final boundSlotId in nativeStatus.videoBindings.values) {
+        if (boundSlotId.isEmpty || slots.any((s) => s.slotId == boundSlotId)) {
+          continue;
+        }
+        slots.add(
+          HomeWidgetSlot(
+            slotId: boundSlotId,
+            kind: HomeWidgetKind.video,
+            name: _nextWidgetDisplayName(slots, kind: HomeWidgetKind.video),
+            sourceLabel: 'No Video Selected',
+          ),
+        );
+        slotsModified = true;
+      }
+
+      for (final boundSlotId in nativeStatus.birthdayBindings.values) {
+        if (boundSlotId.isEmpty || slots.any((s) => s.slotId == boundSlotId)) {
+          continue;
+        }
+        slots.add(
+          HomeWidgetSlot(
+            slotId: boundSlotId,
+            kind: HomeWidgetKind.birthday,
+            name: _nextBirthdayWidgetDisplayName(slots),
+            sourceLabel: 'Birthdays',
+            tapAction: HomeWidgetTapAction.openBirthdays,
           ),
         );
         slotsModified = true;
@@ -1987,12 +2172,11 @@ class HomeWidgetService {
     return 'mp4';
   }
 
-  /// Creates a new independent media or birthday widget slot so users can
-  /// display distinct photos, videos, bookmarks, collections, or birthdays on
-  /// separate Home or Desktop widgets.
+  /// Creates a new independent empty Photo, Video, or Birthday widget slot so
+  /// users can configure distinct content when tapping the widget.
   Future<HomeWidgetSlot> createWidgetSlot({
     String? name,
-    HomeWidgetKind kind = HomeWidgetKind.media,
+    HomeWidgetKind kind = HomeWidgetKind.photo,
     String birthdayFilter = 'all',
     String selectedQueendomFilter = '',
     List<String> selectedBirthdayIds = const [],
@@ -2004,19 +2188,25 @@ class HomeWidgetService {
     final cleanName = name?.trim() ?? '';
     final slotName = cleanName.isNotEmpty
         ? cleanName
-        : (kind == HomeWidgetKind.birthday
-            ? _nextBirthdayWidgetDisplayName(current.effectiveSlots)
-            : _nextWidgetDisplayName(current.effectiveSlots));
+        : _nextWidgetDisplayName(current.effectiveSlots, kind: kind);
+    final slotPrefix = switch (kind) {
+      HomeWidgetKind.birthday => 'slot_bday',
+      HomeWidgetKind.video => 'slot_video',
+      HomeWidgetKind.photo => 'slot',
+    };
+    final emptySourceLabel = switch (kind) {
+      HomeWidgetKind.birthday => 'Birthdays',
+      HomeWidgetKind.video => 'No Video Selected',
+      HomeWidgetKind.photo => 'No Photos Selected',
+    };
     final newSlot = HomeWidgetSlot(
-      slotId: kind == HomeWidgetKind.birthday
-          ? 'slot_bday_${nowMs}_${current.effectiveSlots.length + 1}'
-          : 'slot_${nowMs}_${current.effectiveSlots.length + 1}',
+      slotId: '${slotPrefix}_${nowMs}_${current.effectiveSlots.length + 1}',
       name: slotName,
       kind: kind,
       birthdayFilter: birthdayFilter,
       selectedQueendomFilter: selectedQueendomFilter,
       selectedBirthdayIds: selectedBirthdayIds,
-      sourceLabel: kind == HomeWidgetKind.birthday ? 'Birthdays' : 'Pinned Photo',
+      sourceLabel: emptySourceLabel,
       tapAction: kind == HomeWidgetKind.birthday
           ? HomeWidgetTapAction.openBirthdays
           : HomeWidgetTapAction.openGallery,
@@ -2146,11 +2336,15 @@ class HomeWidgetService {
 
     if (createNewSlot || slotId == '__new__') {
       final cleanNewName = newSlotName?.trim() ?? '';
+      final targetKind =
+          input.isVideo ? HomeWidgetKind.video : HomeWidgetKind.photo;
+      final slotPrefix = input.isVideo ? 'slot_video' : 'slot';
       final createdSlot = HomeWidgetSlot(
-        slotId: 'slot_${nowMs}_${current.effectiveSlots.length + 1}',
+        slotId: '${slotPrefix}_${nowMs}_${current.effectiveSlots.length + 1}',
+        kind: targetKind,
         name: cleanNewName.isNotEmpty
             ? cleanNewName
-            : _nextWidgetDisplayName(current.effectiveSlots),
+            : _nextWidgetDisplayName(current.effectiveSlots, kind: targetKind),
         photos: [materialized],
         currentIndex: 0,
         sourceLabel: input.subtitle.trim().isNotEmpty
@@ -2169,21 +2363,38 @@ class HomeWidgetService {
     }
 
     var targetId = _resolveSlotId(current, slotId);
-    if (slotId == null && current.slotById(targetId).isBirthdayWidget) {
-      final mediaSlot = current.effectiveSlots
-          .where((s) => !s.isBirthdayWidget)
-          .firstOrNull;
-      if (mediaSlot != null) {
-        targetId = mediaSlot.slotId;
+    if (slotId == null) {
+      final currentSlot = current.slotById(targetId);
+      if (input.isVideo && !currentSlot.isVideoWidget) {
+        final videoSlot =
+            current.effectiveSlots.where((s) => s.isVideoWidget).firstOrNull;
+        if (videoSlot != null) {
+          targetId = videoSlot.slotId;
+        } else if (currentSlot.isBirthdayWidget) {
+          final mediaSlot =
+              current.effectiveSlots.where((s) => !s.isBirthdayWidget).firstOrNull;
+          if (mediaSlot != null) targetId = mediaSlot.slotId;
+        }
+      } else if (!input.isVideo && !currentSlot.isPhotoWidget) {
+        final photoSlot =
+            current.effectiveSlots.where((s) => s.isPhotoWidget).firstOrNull;
+        if (photoSlot != null) {
+          targetId = photoSlot.slotId;
+        } else if (currentSlot.isBirthdayWidget) {
+          final mediaSlot =
+              current.effectiveSlots.where((s) => !s.isBirthdayWidget).firstOrNull;
+          if (mediaSlot != null) targetId = mediaSlot.slotId;
+        }
       }
     }
 
     final targetSlot = current.slotById(targetId);
+    final effectiveExclusive = exclusive || targetSlot.isVideoWidget;
     final nextConfig = _updateSlot(
       current,
       targetId,
       (slot) {
-        final updatedList = exclusive
+        final updatedList = effectiveExclusive
             ? <HomeWidgetPhoto>[materialized]
             : <HomeWidgetPhoto>[
                 materialized,
@@ -2196,11 +2407,15 @@ class HomeWidgetService {
         if (updatedList.length > maxPlaylistLength) {
           updatedList.removeRange(maxPlaylistLength, updatedList.length);
         }
+        final resolvedKind = slot.isVideoWidget ||
+                (input.isVideo && effectiveExclusive)
+            ? HomeWidgetKind.video
+            : HomeWidgetKind.photo;
         return slot.copyWith(
-          kind: HomeWidgetKind.media,
+          kind: resolvedKind,
           photos: updatedList,
           currentIndex: 0,
-          sourceLabel: (exclusive || slot.photos.isEmpty)
+          sourceLabel: (effectiveExclusive || slot.photos.isEmpty)
               ? defaultLabel
               : slot.sourceLabel,
           desktopWidgetVisible:
@@ -2299,7 +2514,7 @@ class HomeWidgetService {
                 ? firstNewIdx
                 : slot.currentIndex);
         return slot.copyWith(
-          kind: HomeWidgetKind.media,
+          kind: slot.isVideoWidget ? HomeWidgetKind.video : HomeWidgetKind.photo,
           photos: combined,
           currentIndex: nextIdx,
           sourceLabel: slot.photos.isEmpty ? cleanLabel : slot.sourceLabel,
@@ -2373,7 +2588,7 @@ class HomeWidgetService {
       current,
       targetId,
       (slot) => slot.copyWith(
-        kind: HomeWidgetKind.media,
+        kind: HomeWidgetKind.photo,
         photos: savedPhotos,
         currentIndex: 0,
         sourceLabel: cleanLabel,
@@ -2836,6 +3051,7 @@ class HomeWidgetService {
     required int appWidgetId,
     required String slotId,
     bool isBirthday = false,
+    bool isVideo = false,
   }) async {
     if (!isAndroidPlatform) return false;
     try {
@@ -2843,6 +3059,7 @@ class HomeWidgetService {
         'appWidgetId': appWidgetId,
         'slotId': slotId,
         'isBirthday': isBirthday,
+        'isVideo': isVideo,
       });
       if (ok == true) {
         await loadConfig();
@@ -2885,7 +3102,7 @@ class HomeWidgetService {
     }
   }
 
-  /// Clears photos from [slotId] and cleans up unused widget cache files.
+  /// Clears media from [slotId] and cleans up unused widget cache files.
   Future<void> clearAll({String? slotId}) async {
     final current = await loadConfig();
     final targetId = _resolveSlotId(current, slotId);
@@ -2898,7 +3115,9 @@ class HomeWidgetService {
         (slot) => slot.copyWith(
           photos: const [],
           currentIndex: 0,
-          sourceLabel: 'Custom Pins',
+          sourceLabel: slot.isVideoWidget
+              ? 'No Video Selected'
+              : (slot.isBirthdayWidget ? 'Birthdays' : 'No Photos Selected'),
           updatedAtMs: nowMs,
         ),
         configUpdatedAtMs: nowMs,
@@ -2915,6 +3134,9 @@ class HomeWidgetService {
     if (targetSlot.isBirthdayWidget) {
       return requestPinBirthdayWidget(slotId: targetSlot.slotId);
     }
+    if (targetSlot.isVideoWidget) {
+      return requestPinVideoWidget(slotId: targetSlot.slotId);
+    }
     if (isDesktopPlatform) {
       await setDesktopWidgetOptions(slotId: targetSlot.slotId, visible: true);
       return true;
@@ -2927,6 +3149,28 @@ class HomeWidgetService {
       return result == true;
     } catch (e) {
       log('HomeWidgetService.requestPinWidget error: $e');
+      return false;
+    }
+  }
+
+  /// Requests Android 8+ launcher pin for the dedicated Single-Video Home Widget
+  /// OR displays the Desktop Floating Video Frame on macOS / Windows.
+  Future<bool> requestPinVideoWidget({String? slotId}) async {
+    if (!isSupportedPlatform) return false;
+    final current = configNotifier.value;
+    final targetSlot = current.slotById(slotId);
+    if (isDesktopPlatform) {
+      await setDesktopWidgetOptions(slotId: targetSlot.slotId, visible: true);
+      return true;
+    }
+    try {
+      final result = await _channel.invokeMethod<bool>('requestPinVideoWidget', {
+        'slotId': targetSlot.slotId,
+        'slotName': targetSlot.name,
+      });
+      return result == true;
+    } catch (e) {
+      log('HomeWidgetService.requestPinVideoWidget error: $e');
       return false;
     }
   }
@@ -2969,6 +3213,16 @@ class HomeWidgetService {
           final id = int.tryParse(k.toString());
           final s = v?.toString().trim() ?? '';
           if (id != null && s.isNotEmpty) parsedBindings[id] = s;
+        });
+      }
+
+      final parsedVideoBindings = <int, String>{};
+      final rawVideoBindings = map['videoBindings'];
+      if (rawVideoBindings is Map) {
+        rawVideoBindings.forEach((k, v) {
+          final id = int.tryParse(k.toString());
+          final s = v?.toString().trim() ?? '';
+          if (id != null && s.isNotEmpty) parsedVideoBindings[id] = s;
         });
       }
 
@@ -3026,6 +3280,8 @@ class HomeWidgetService {
       return HomeWidgetNativeStatus(
         installedCount: (map['installedCount'] as num?)?.toInt() ?? 0,
         canPin: map['canPin'] == true,
+        videoInstalledCount: (map['videoInstalledCount'] as num?)?.toInt() ?? 0,
+        videoCanPin: map['videoCanPin'] == true,
         birthdayInstalledCount:
             (map['birthdayInstalledCount'] as num?)?.toInt() ?? 0,
         birthdayCanPin: map['birthdayCanPin'] == true,
@@ -3034,6 +3290,7 @@ class HomeWidgetService {
         desktopVisible: map['desktopVisible'] == true,
         desktopAlwaysOnTop: map['desktopAlwaysOnTop'] != false,
         bindings: parsedBindings,
+        videoBindings: parsedVideoBindings,
         birthdayBindings: parsedBirthdayBindings,
         slotIndexes: parsedSlotIndexes,
         slotDesktopVisible: parsedDesktopVisible,

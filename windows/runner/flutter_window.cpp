@@ -562,6 +562,7 @@ void FlutterWindow::SetupDeviceChannel() {
           return;
         }
         if (method == "requestPinPhotoWidget" ||
+            method == "requestPinVideoWidget" ||
             method == "requestPinBirthdayWidget") {
           const auto* args =
               std::get_if<flutter::EncodableMap>(call.arguments());

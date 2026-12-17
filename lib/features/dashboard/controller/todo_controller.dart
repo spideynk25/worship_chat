@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:worship_chat/common/utils/file_messages.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
 import 'package:worship_chat/features/dashboard/repositories/todo_repository.dart';
 import 'package:worship_chat/models/subtasks.dart';
@@ -59,11 +62,25 @@ class TodoController extends Notifier<AsyncValue<void>> {
     });
   }
 
+  /// Uploads one or more local image files to Cloudinary for subtask attachments.
+  Future<List<String>> uploadSubtaskPhotos(List<File> files) async {
+    if (files.isEmpty) return const [];
+    final uploaded = await Future.wait(
+      files.map((file) => uploadImageToCloudinary(file, 'subtasks')),
+    );
+    return uploaded
+        .whereType<String>()
+        .map((url) => url.trim())
+        .where((url) => url.isNotEmpty)
+        .toList();
+  }
+
   // Subtasks
   Future<void> createSubtask({
     required String parentTaskId,
     required String title,
     String description = '',
+    List<String> photoUrls = const [],
   }) async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
@@ -71,6 +88,7 @@ class TodoController extends Notifier<AsyncValue<void>> {
         title: title,
         description: description,
         parentTaskId: parentTaskId,
+        photoUrls: photoUrls,
       );
       await _repository.createSubtask(subtask);
     });
@@ -81,6 +99,7 @@ class TodoController extends Notifier<AsyncValue<void>> {
     required String title,
     String? description,
     bool? completed,
+    List<String>? photoUrls,
     required String parentTaskId,
   }) async {
     state = const AsyncValue.loading();
@@ -91,8 +110,13 @@ class TodoController extends Notifier<AsyncValue<void>> {
         description: description ?? '',
         completed: completed ?? false,
         parentTaskId: parentTaskId,
+        photoUrls: photoUrls ?? const [],
       );
-      await _repository.updateSubtask(id, subtask);
+      await _repository.updateSubtask(
+        id,
+        subtask,
+        updatePhotoUrls: photoUrls != null,
+      );
     });
   }
 

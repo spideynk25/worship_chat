@@ -121,12 +121,14 @@ class TodoRepository {
     }
   }
 
-  Future<void> updateSubtask(String id, SubtaskModel subtask) async {
+  Future<void> updateSubtask(String id, SubtaskModel subtask,
+      {bool updatePhotoUrls = true}) async {
     try {
       await _subtasksCollection.doc(id).update({
         'title': subtask.title,
         'description': subtask.description,
         'completed': subtask.completed,
+        if (updatePhotoUrls) 'photoUrls': subtask.photoUrls,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       

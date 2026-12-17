@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_photo_description">Rotates through your pinned Worship Chat photos, videos, collections, and Queendom galleries.</string>
-    <string name="widget_birthday_description">Displays today\'s royal birthday celebrations and upcoming birthday countdowns on your home screen.</string>
+    <string name="widget_photo_description">Display a photo from device, gallery photos, bookmark, or whole galleries on your home screen.</string>
+    <string name="widget_video_description">Display a single video from your device or gallery on your home screen.</string>
+    <string name="widget_birthday_description">Displays today\'s birthday mistress photo or No Birthday Today on your home screen.</string>
 </resources>

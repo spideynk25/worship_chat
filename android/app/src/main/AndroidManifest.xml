@@ -158,6 +158,23 @@
                 android:resource="@xml/worship_photo_widget_info" />
         </receiver>
 
+        <!-- Home Screen Video Widget Provider -->
+        <receiver
+            android:name=".WorshipVideoWidgetProvider"
+            android:exported="true"
+            android:label="Worship Chat Video">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.shadow.worshipchat.WIDGET_NEXT_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_PREV_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO" />
+                <action android:name="com.shadow.worshipchat.WIDGET_VIDEO_PINNED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/worship_video_widget_info" />
+        </receiver>
+
         <!-- Home Screen Birthday Widget Provider -->
         <receiver
             android:name=".WorshipBirthdayWidgetProvider"

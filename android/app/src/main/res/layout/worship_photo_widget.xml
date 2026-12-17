@@ -80,7 +80,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:gravity="center"
-            android:text="Tap to pin photos or a collection"
+            android:text="Tap to configure widget"
             android:textColor="#B8B5C8"
             android:textSize="11sp" />
     </LinearLayout>

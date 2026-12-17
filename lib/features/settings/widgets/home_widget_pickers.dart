@@ -8,6 +8,7 @@ import 'package:worship_chat/features/bookmark/controller/bookmark_controller.da
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
+import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
 
@@ -18,9 +19,25 @@ typedef NewWidgetSpec = ({
   bool syncToCloud,
 });
 
-/// Single clean creation dialog/sheet replacing split "Add Widget" / "Add Birthdays" actions.
+/// Five configure options allowed for a Photo Home Widget.
+enum PhotoWidgetConfigureOption {
+  devicePhotos,
+  galleryPhotos,
+  bookmark,
+  wholeSingleGallery,
+  wholeMultipleGalleries,
+}
+
+/// Two configure options allowed for a Video Home Widget.
+enum VideoWidgetConfigureOption {
+  deviceSingleVideo,
+  gallerySingleVideo,
+}
+
+/// Creation modal offering 3 separate empty Home Widget types:
+/// Photo Widget, Video Widget, and Birthday Widget.
 Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
-  var kind = HomeWidgetKind.media;
+  var kind = HomeWidgetKind.photo;
   var syncToCloud = true;
   final nameCtrl = TextEditingController();
 
@@ -39,7 +56,7 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Create Independent Widget',
+                'Create Home Widget',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 16.5,
@@ -48,30 +65,43 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
               ),
               const SizedBox(height: 4),
               Text(
-                'Each widget has its own photos, look, timer & device sync.',
+                'Widget starts empty — tap it anytime to configure what it shows.',
                 style: TextStyle(color: Colors.grey[400], fontSize: 12),
               ),
               const SizedBox(height: 14),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: _KindChoiceCard(
                       icon: Icons.photo_library_rounded,
                       color: const Color(0xFFFFD700),
-                      title: 'Photo & Video',
-                      subtitle: 'Photos, clips & collections',
-                      selected: kind == HomeWidgetKind.media,
+                      title: 'Photo Widget',
+                      subtitle: 'Photos, bookmark or galleries',
+                      selected: kind == HomeWidgetKind.photo,
                       onTap: () =>
-                          setSheetState(() => kind = HomeWidgetKind.media),
+                          setSheetState(() => kind = HomeWidgetKind.photo),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _KindChoiceCard(
+                      icon: Icons.videocam_rounded,
+                      color: const Color(0xFF38BDF8),
+                      title: 'Video Widget',
+                      subtitle: 'Single video from device/gallery',
+                      selected: kind == HomeWidgetKind.video,
+                      onTap: () =>
+                          setSheetState(() => kind = HomeWidgetKind.video),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: _KindChoiceCard(
                       icon: Icons.cake_rounded,
                       color: const Color(0xFFFF4D8D),
-                      title: 'Birthdays',
-                      subtitle: 'Countdowns & portraits',
+                      title: 'Birthday Widget',
+                      subtitle: "Today's birthday photo",
                       selected: kind == HomeWidgetKind.birthday,
                       onTap: () =>
                           setSheetState(() => kind = HomeWidgetKind.birthday),
@@ -85,9 +115,11 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
                 style: const TextStyle(color: Colors.white, fontSize: 13.5),
                 decoration: InputDecoration(
                   labelText: 'Widget Name (optional)',
-                  hintText: kind == HomeWidgetKind.birthday
-                      ? 'e.g., Royal Birthdays'
-                      : 'e.g., Aesthetic Wall, Favorites',
+                  hintText: switch (kind) {
+                    HomeWidgetKind.birthday => 'e.g., Royal Birthdays',
+                    HomeWidgetKind.video => 'e.g., Favorite Clip',
+                    HomeWidgetKind.photo => 'e.g., Aesthetic Wall, Favorites',
+                  },
                   labelStyle: TextStyle(color: Colors.grey[400], fontSize: 12),
                   hintStyle: TextStyle(color: Colors.grey[600], fontSize: 12),
                   filled: true,
@@ -183,9 +215,11 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
                 },
                 icon: const Icon(Icons.check_rounded, size: 18),
                 label: Text(
-                  kind == HomeWidgetKind.birthday
-                      ? 'Create Birthday Widget'
-                      : 'Create Photo/Video Widget',
+                  switch (kind) {
+                    HomeWidgetKind.birthday => 'Create Birthday Widget',
+                    HomeWidgetKind.video => 'Create Video Widget',
+                    HomeWidgetKind.photo => 'Create Photo Widget',
+                  },
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -256,16 +290,241 @@ class _KindChoiceCard extends StatelessWidget {
   }
 }
 
-/// Single-step gallery media browser: switch galleries inline + filter All/Photos/Videos + multi-select.
+/// Configure dialog shown when tapping an empty/existing Photo Home Widget
+/// offering strictly the 5 photo-source choices.
+Future<PhotoWidgetConfigureOption?> showPhotoWidgetConfigureSheet(
+  BuildContext context, {
+  required HomeWidgetSlot slot,
+}) {
+  return showAiModalBottomSheet<PhotoWidgetConfigureOption>(
+    context: context,
+    isScrollControlled: true,
+    accentColor: const Color(0xFFFFD700),
+    badgeIcon: Icons.photo_library_rounded,
+    cueHint: 'configuring a photo home widget',
+    contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+    builder: (sheetCtx) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Configure ${slot.name}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Choose what this Photo Widget should display:',
+            style: TextStyle(color: Colors.grey[400], fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          _ConfigureOptionTile(
+            icon: Icons.folder_open_rounded,
+            color: const Color(0xFF38BDF8),
+            title: 'Add Photo from Device',
+            subtitle: 'Single or multiple photos stored on this device',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              PhotoWidgetConfigureOption.devicePhotos,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ConfigureOptionTile(
+            icon: Icons.add_photo_alternate_rounded,
+            color: const Color(0xFF00E676),
+            title: 'Add Photo from Galleries',
+            subtitle: 'Pick single or multiple photos from any gallery',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              PhotoWidgetConfigureOption.galleryPhotos,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ConfigureOptionTile(
+            icon: Icons.bookmark_rounded,
+            color: const Color(0xFFFFD700),
+            title: 'Add a Bookmark',
+            subtitle: 'Choose a photo from your saved bookmarks',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              PhotoWidgetConfigureOption.bookmark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ConfigureOptionTile(
+            icon: Icons.photo_library_rounded,
+            color: tabColor,
+            title: 'Add a Whole Single Gallery',
+            subtitle: 'Load photos from one Queendom gallery',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              PhotoWidgetConfigureOption.wholeSingleGallery,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ConfigureOptionTile(
+            icon: Icons.collections_rounded,
+            color: const Color(0xFFA78BFA),
+            title: 'Add Whole Multiple Galleries',
+            subtitle: 'Combine photos from multiple Queendom galleries',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              PhotoWidgetConfigureOption.wholeMultipleGalleries,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Configure dialog shown when tapping an empty/existing Video Home Widget
+/// offering ONLY the 2 single-video source choices.
+Future<VideoWidgetConfigureOption?> showVideoWidgetConfigureSheet(
+  BuildContext context, {
+  required HomeWidgetSlot slot,
+}) {
+  return showAiModalBottomSheet<VideoWidgetConfigureOption>(
+    context: context,
+    isScrollControlled: true,
+    accentColor: const Color(0xFF38BDF8),
+    badgeIcon: Icons.videocam_rounded,
+    cueHint: 'configuring a video home widget',
+    contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+    builder: (sheetCtx) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Configure ${slot.name}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Choose a single video for this Video Widget:',
+            style: TextStyle(color: Colors.grey[400], fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          _ConfigureOptionTile(
+            icon: Icons.video_file_rounded,
+            color: const Color(0xFF38BDF8),
+            title: 'Add Single Video from Device',
+            subtitle: 'Pick 1 video stored on your device',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              VideoWidgetConfigureOption.deviceSingleVideo,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ConfigureOptionTile(
+            icon: Icons.video_library_rounded,
+            color: tabColor,
+            title: 'Add Single Video from Gallery',
+            subtitle: 'Pick 1 video from any Queendom gallery',
+            onTap: () => Navigator.pop(
+              sheetCtx,
+              VideoWidgetConfigureOption.gallerySingleVideo,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _ConfigureOptionTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ConfigureOptionTile({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF0F0E17),
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Single-step gallery media browser: switch galleries inline + single or multi-select.
 Future<({List<HomeWidgetPhotoInput> items, String sourceLabel})?>
 showUnifiedGalleryMediaSheet(
   BuildContext context,
   WidgetRef ref, {
   required HomeWidgetSlot targetSlot,
+  bool photosOnly = false,
+  bool videosOnly = false,
+  bool singleSelection = false,
 }) async {
+  assert(!(photosOnly && videosOnly));
   final groupsFuture = ref.read(galleryGroupsProvider.future);
   String? selectedGroupId; // null = All Recent
-  var mediaFilter = 'all'; // 'all' | 'photos' | 'videos'
+  var mediaFilter = photosOnly ? 'photos' : (videosOnly ? 'videos' : 'all');
   final selectedIds = <String>{};
   final itemsById = <String, GroupGalleryImage>{};
   Future<List<GroupGalleryImage>>? activeMediaFuture;
@@ -306,7 +565,7 @@ showUnifiedGalleryMediaSheet(
                             limit: 90,
                             limitPerGroup: 14,
                             maxGroupsToQuery: 24,
-                            photosOnly: false,
+                            photosOnly: photosOnly,
                             saveCache: false,
                           )
                       : ref
@@ -319,11 +578,17 @@ showUnifiedGalleryMediaSheet(
                     if (g.groupId.isNotEmpty) g.groupId: g,
                 };
 
+                final sheetTitle = videosOnly
+                    ? 'Add Single Video from Gallery'
+                    : (photosOnly
+                        ? 'Add Photo from Galleries'
+                        : 'Add Photos & Videos to ${targetSlot.name}');
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Add Photos & Videos to ${targetSlot.name}',
+                      sheetTitle,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16,
@@ -398,52 +663,68 @@ showUnifiedGalleryMediaSheet(
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        for (final opt in const [
-                          ('all', 'All'),
-                          ('photos', 'Photos'),
-                          ('videos', 'Videos'),
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(opt.$2),
-                              selected: mediaFilter == opt.$1,
-                              showCheckmark: false,
-                              selectedColor: tabColor.withValues(alpha: 0.25),
-                              backgroundColor: const Color(0xFF0F0E17),
-                              side: BorderSide(
-                                color: mediaFilter == opt.$1
-                                    ? tabColor
-                                    : Colors.white12,
-                              ),
-                              labelStyle: TextStyle(
-                                color: mediaFilter == opt.$1
-                                    ? Colors.white
-                                    : Colors.grey[400],
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              onSelected: (_) =>
-                                  setSheetState(() => mediaFilter = opt.$1),
-                            ),
-                          ),
-                        const Spacer(),
-                        if (selectedIds.isNotEmpty)
-                          TextButton(
-                            onPressed: () =>
-                                setSheetState(() => selectedIds.clear()),
-                            child: const Text(
-                              'Clear',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
+                    if (!photosOnly && !videosOnly)
+                      Row(
+                        children: [
+                          for (final opt in const [
+                            ('all', 'All'),
+                            ('photos', 'Photos'),
+                            ('videos', 'Videos'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(opt.$2),
+                                selected: mediaFilter == opt.$1,
+                                showCheckmark: false,
+                                selectedColor: tabColor.withValues(alpha: 0.25),
+                                backgroundColor: const Color(0xFF0F0E17),
+                                side: BorderSide(
+                                  color: mediaFilter == opt.$1
+                                      ? tabColor
+                                      : Colors.white12,
+                                ),
+                                labelStyle: TextStyle(
+                                  color: mediaFilter == opt.$1
+                                      ? Colors.white
+                                      : Colors.grey[400],
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                onSelected: (_) =>
+                                    setSheetState(() => mediaFilter = opt.$1),
                               ),
                             ),
+                          const Spacer(),
+                          if (selectedIds.isNotEmpty)
+                            TextButton(
+                              onPressed: () =>
+                                  setSheetState(() => selectedIds.clear()),
+                              child: const Text(
+                                'Clear',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                        ],
+                      )
+                    else if (selectedIds.isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () =>
+                              setSheetState(() => selectedIds.clear()),
+                          child: const Text(
+                            'Clear Selection',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
                           ),
-                      ],
-                    ),
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     Expanded(
                       child: FutureBuilder<List<GroupGalleryImage>>(
@@ -499,10 +780,20 @@ showUnifiedGalleryMediaSheet(
                                     );
                               return GestureDetector(
                                 onTap: () => setSheetState(() {
-                                  if (selected) {
-                                    selectedIds.remove(item.imageId);
+                                  if (singleSelection) {
+                                    if (selected) {
+                                      selectedIds.clear();
+                                    } else {
+                                      selectedIds
+                                        ..clear()
+                                        ..add(item.imageId);
+                                    }
                                   } else {
-                                    selectedIds.add(item.imageId);
+                                    if (selected) {
+                                      selectedIds.remove(item.imageId);
+                                    } else {
+                                      selectedIds.add(item.imageId);
+                                    }
                                   }
                                 }),
                                 child: Container(
@@ -646,8 +937,14 @@ showUnifiedGalleryMediaSheet(
                       icon: const Icon(Icons.widgets_rounded, size: 18),
                       label: Text(
                         selectedIds.isEmpty
-                            ? 'Select Photos or Videos Above'
-                            : 'Add ${selectedIds.length} Item${selectedIds.length == 1 ? '' : 's'} to ${targetSlot.name}',
+                            ? (videosOnly
+                                ? 'Select 1 Video Above'
+                                : (photosOnly
+                                    ? 'Select Photo(s) Above'
+                                    : 'Select Photos or Videos Above'))
+                            : (videosOnly
+                                ? 'Use Selected Video in ${targetSlot.name}'
+                                : 'Add ${selectedIds.length} Photo${selectedIds.length == 1 ? '' : 's'} to ${targetSlot.name}'),
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -744,6 +1041,278 @@ Future<BookmarkCollectionModel?> showBookmarkCollectionPicker(
             ),
           ),
         ],
+      );
+    },
+  );
+}
+
+Future<BookmarkModel?> showSingleBookmarkPicker(
+  BuildContext context,
+  WidgetRef ref,
+) {
+  return showAiModalBottomSheet<BookmarkModel>(
+    context: context,
+    isScrollControlled: true,
+    accentColor: const Color(0xFFFFD700),
+    badgeIcon: Icons.bookmark_rounded,
+    cueHint: 'picking a saved bookmark for your photo widget',
+    contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+    builder: (sheetCtx) {
+      return SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.7,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Add a Bookmark',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Tap any saved bookmark photo to add it to your Photo Widget.',
+              style: TextStyle(color: Colors.grey[400], fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: StreamBuilder<List<BookmarkModel>>(
+                stream: ref.read(bookmarkControllerProvider).allBookmarks(),
+                builder: (_, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: tabColor),
+                    );
+                  }
+                  final items = deduplicateBookmarksByImageUrl(snap.data ?? [])
+                      .where((b) => !looksLikeVideoPathOrUrl(b.imageUrl))
+                      .toList();
+                  if (items.isEmpty) {
+                    return Center(
+                      child: Text(
+                        'No saved bookmark photos found yet.',
+                        style: TextStyle(color: Colors.grey[400]),
+                      ),
+                    );
+                  }
+                  return GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: 0.85,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (_, idx) {
+                      final bm = items[idx];
+                      final url = getOptimizedRoleplayImageUrl(
+                        bm.imageUrl,
+                        width: 360,
+                      );
+                      return GestureDetector(
+                        onTap: () => Navigator.pop(sheetCtx, bm),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                            color: const Color(0xFF1A1926),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              CachedNetworkImage(
+                                imageUrl: url,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, _, _) => const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: Colors.white30,
+                                ),
+                              ),
+                              if (bm.groupName.trim().isNotEmpty)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 3,
+                                    ),
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    child: Text(
+                                      bm.groupName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+Future<List<GroupModel>?> showMultiGroupGalleryPicker(
+  BuildContext context,
+  WidgetRef ref,
+) {
+  final groupsFuture = ref.read(galleryGroupsProvider.future);
+  final selectedIds = <String>{};
+  List<GroupModel> loadedGroups = const [];
+
+  return showAiModalBottomSheet<List<GroupModel>>(
+    context: context,
+    isScrollControlled: true,
+    accentColor: const Color(0xFFA78BFA),
+    badgeIcon: Icons.collections_rounded,
+    cueHint: 'picking whole multiple galleries for your photo widget',
+    contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+    builder: (sheetCtx) {
+      return StatefulBuilder(
+        builder: (_, setSheetState) {
+          return SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.72,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Add Whole Multiple Galleries',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (selectedIds.isNotEmpty)
+                      TextButton(
+                        onPressed: () =>
+                            setSheetState(() => selectedIds.clear()),
+                        child: const Text(
+                          'Clear',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
+                Text(
+                  'Select 2 or more Queendom / Group galleries to combine.',
+                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: FutureBuilder<List<GroupModel>>(
+                    future: groupsFuture,
+                    builder: (_, snap) {
+                      if (snap.hasData) {
+                        loadedGroups = snap.data!;
+                      }
+                      if (snap.connectionState == ConnectionState.waiting &&
+                          loadedGroups.isEmpty) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: tabColor),
+                        );
+                      }
+                      if (loadedGroups.isEmpty) {
+                        return Center(
+                          child: Text(
+                            'No galleries found.',
+                            style: TextStyle(color: Colors.grey[400]),
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        itemCount: loadedGroups.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          color: Colors.white.withValues(alpha: 0.06),
+                        ),
+                        itemBuilder: (_, idx) {
+                          final grp = loadedGroups[idx];
+                          final checked = selectedIds.contains(grp.groupId);
+                          final label = grp.nameWithPosition.isNotEmpty
+                              ? grp.nameWithPosition
+                              : grp.name;
+                          return CheckboxListTile(
+                            value: checked,
+                            activeColor: const Color(0xFFA78BFA),
+                            checkColor: Colors.black,
+                            title: Text(
+                              label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            onChanged: (v) {
+                              setSheetState(() {
+                                if (v == true) {
+                                  selectedIds.add(grp.groupId);
+                                } else {
+                                  selectedIds.remove(grp.groupId);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFA78BFA),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: selectedIds.isEmpty
+                      ? null
+                      : () {
+                          final picked = loadedGroups
+                              .where((g) => selectedIds.contains(g.groupId))
+                              .toList();
+                          Navigator.pop(sheetCtx, picked);
+                        },
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: Text(
+                    selectedIds.isEmpty
+                        ? 'Select Galleries Above'
+                        : 'Add ${selectedIds.length} ${selectedIds.length == 1 ? 'Gallery' : 'Galleries'}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       );
     },
   );
