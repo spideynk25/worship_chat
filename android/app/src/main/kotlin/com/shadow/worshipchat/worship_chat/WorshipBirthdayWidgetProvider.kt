@@ -43,7 +43,15 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
             val entries: List<BirthdayEntry>,
             val currentIndex: Int,
             val showTitle: Boolean,
-            val showUpcomingList: Boolean
+            val showCounter: Boolean = true,
+            val showControls: Boolean = true,
+            val showUpcomingList: Boolean,
+            val themePreset: String = "obsidian",
+            val accentColorHex: String = "#FFFF2D78",
+            val cornerRadius: Float = 20f,
+            val borderWidth: Float = 1.2f,
+            val backgroundOpacity: Float = 1.0f,
+            val tapAction: String = "open_birthdays"
         )
 
         fun getInstalledCount(context: Context): Int {
@@ -52,6 +60,29 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
                 ComponentName(context, WorshipBirthdayWidgetProvider::class.java)
             )
             return ids.size
+        }
+
+        fun getStatusSnapshot(context: Context): Map<String, Any> {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(
+                ComponentName(context, WorshipBirthdayWidgetProvider::class.java)
+            )
+            val prefs = context.getSharedPreferences(
+                WorshipPhotoWidgetProvider.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val bindings = loadBindings(prefs)
+            val installedSet = ids.toSet()
+            val out = mutableMapOf<String, String>()
+            bindings.forEach { (appId, sid) ->
+                if (installedSet.contains(appId) && sid.isNotBlank()) {
+                    out[appId.toString()] = sid
+                }
+            }
+            return mapOf(
+                "birthdayInstalledCount" to ids.size,
+                "birthdayBindings" to out
+            )
         }
 
         fun bindAppWidgetToSlot(context: Context, appWidgetId: Int, slotId: String) {
@@ -234,7 +265,15 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
                     if (slotId.isEmpty()) continue
                     val name = obj.optString("name", "Birthdays").trim().ifEmpty { "Birthdays" }
                     val showTitle = obj.optBoolean("showTitle", true)
+                    val showCounter = obj.optBoolean("showCounter", true)
+                    val showControls = obj.optBoolean("showControls", true)
                     val showUpcoming = obj.optBoolean("showUpcomingList", true)
+                    val themePreset = obj.optString("themePreset", "obsidian").trim().lowercase().ifEmpty { "obsidian" }
+                    val accentColorHex = obj.optString("accentColorHex", "#FFFF2D78").trim().ifEmpty { "#FFFF2D78" }
+                    val cornerRadius = obj.optDouble("cornerRadius", 20.0).toFloat().coerceIn(0f, 36f)
+                    val borderWidth = obj.optDouble("borderWidth", 1.2).toFloat().coerceIn(0f, 4f)
+                    val backgroundOpacity = obj.optDouble("backgroundOpacity", 1.0).toFloat().coerceIn(0.25f, 1.0f)
+                    val tapAction = obj.optString("tapAction", "open_birthdays").trim().lowercase().ifEmpty { "open_birthdays" }
                     val rawEntries = obj.optJSONArray("birthdays") ?: JSONArray()
                     val parsedEntries = mutableListOf<BirthdayEntry>()
                     for (j in 0 until rawEntries.length()) {
@@ -274,7 +313,15 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
                             entries = sorted,
                             currentIndex = safeIdx,
                             showTitle = showTitle,
-                            showUpcomingList = showUpcoming
+                            showCounter = showCounter,
+                            showControls = showControls,
+                            showUpcomingList = showUpcoming,
+                            themePreset = themePreset,
+                            accentColorHex = accentColorHex,
+                            cornerRadius = cornerRadius,
+                            borderWidth = borderWidth,
+                            backgroundOpacity = backgroundOpacity,
+                            tapAction = tapAction
                         )
                     )
                 }
@@ -337,6 +384,18 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
             slot: BirthdaySlot?
         ) {
             val views = RemoteViews(context.packageName, R.layout.worship_birthday_widget)
+            views.setImageViewBitmap(
+                R.id.widget_bday_card_bg,
+                WorshipPhotoWidgetProvider.createRoundedCardBackgroundBitmap(
+                    widthPx = 380,
+                    heightPx = 280,
+                    themePreset = slot?.themePreset ?: "obsidian",
+                    accentColorHex = slot?.accentColorHex ?: "#FFFF2D78",
+                    cornerRadiusDp = slot?.cornerRadius ?: 20f,
+                    borderWidthDp = slot?.borderWidth ?: 1.2f,
+                    backgroundOpacity = slot?.backgroundOpacity ?: 1.0f
+                )
+            )
             bindBroadcastControl(
                 context, views, R.id.widget_bday_prev_btn,
                 ACTION_BDAY_PREV, appWidgetId, 71_000 + appWidgetId
@@ -385,44 +444,69 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
             val safeIdx = ((slot.currentIndex % slot.entries.size) + slot.entries.size) % slot.entries.size
             val active = slot.entries[safeIdx]
 
-            val launchIntent = (context.packageManager
-                .getLaunchIntentForPackage(context.packageName)
-                ?: Intent(context, MainActivity::class.java)).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-                putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID, slot.slotId)
-                putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID, active.groupId)
-                putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME, active.groupName)
-                putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE, active.celebrantName)
-                putExtra(
-                    WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS,
-                    active.groupId.isBlank()
-                )
+            when (slot.tapAction) {
+                "next_item" -> {
+                    bindBroadcastControl(
+                        context, views, R.id.widget_bday_root,
+                        ACTION_BDAY_NEXT, appWidgetId, 74_000 + appWidgetId
+                    )
+                }
+                "none" -> {
+                    bindBroadcastControl(
+                        context, views, R.id.widget_bday_root,
+                        WorshipPhotoWidgetProvider.ACTION_NOOP, appWidgetId, 75_000 + appWidgetId
+                    )
+                }
+                else -> {
+                    val launchIntent = (context.packageManager
+                        .getLaunchIntentForPackage(context.packageName)
+                        ?: Intent(context, MainActivity::class.java)).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_SLOT_ID, slot.slotId)
+                        putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_ID, active.groupId)
+                        putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_GROUP_NAME, active.groupName)
+                        putExtra(WorshipPhotoWidgetProvider.EXTRA_WIDGET_TITLE, active.celebrantName)
+                        putExtra(
+                            WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_SETTINGS,
+                            slot.tapAction == "open_settings"
+                        )
+                        putExtra(
+                            WorshipPhotoWidgetProvider.EXTRA_WIDGET_OPEN_BIRTHDAYS,
+                            slot.tapAction == "open_birthdays" ||
+                                (slot.tapAction == "open_gallery" && active.groupId.isBlank())
+                        )
+                    }
+                    val launchPending = PendingIntent.getActivity(
+                        context,
+                        73_000 + appWidgetId,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    views.setOnClickPendingIntent(R.id.widget_bday_root, launchPending)
+                }
             }
-            val launchPending = PendingIntent.getActivity(
-                context,
-                73_000 + appWidgetId,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_bday_root, launchPending)
 
             val badgeText = countdownLabel(active.daysUntil)
+            val accentColor = WorshipPhotoWidgetProvider.parseAccentColor(
+                slot.accentColorHex,
+                Color.parseColor("#FFD700")
+            )
             views.setTextViewText(R.id.widget_bday_badge, badgeText)
             views.setTextColor(
                 R.id.widget_bday_badge,
-                if (active.daysUntil == 0) Color.parseColor("#FF4D8D") else Color.parseColor("#FFD700")
+                if (active.daysUntil == 0) Color.parseColor("#FF4D8D") else accentColor
             )
             views.setViewVisibility(
                 R.id.widget_bday_controls,
-                if (slot.entries.size > 1) View.VISIBLE else View.GONE
+                if (slot.showControls && slot.entries.size > 1) View.VISIBLE else View.GONE
             )
 
             val avatarBitmap = if (active.avatarPath.isNotEmpty() && File(active.avatarPath).exists()) {
-                WorshipPhotoWidgetProvider.decodeRoundedBitmap(active.avatarPath)
+                WorshipPhotoWidgetProvider.decodeRoundedBitmap(active.avatarPath, cornerRadiusDp = slot.cornerRadius)
             } else {
                 null
             }
@@ -438,9 +522,15 @@ class WorshipBirthdayWidgetProvider : AppWidgetProvider() {
                 R.id.widget_bday_date,
                 if (active.daysUntil == 0) "$dateText • Celebrating Today 🎉" else dateText
             )
-            views.setTextViewText(
+            val counterText = when {
+                slot.showCounter && slot.entries.size > 1 -> "${safeIdx + 1} / ${slot.entries.size} birthdays"
+                slot.showTitle -> slot.name
+                else -> ""
+            }
+            views.setTextViewText(R.id.widget_bday_counter, counterText)
+            views.setViewVisibility(
                 R.id.widget_bday_counter,
-                if (slot.entries.size > 1) "${safeIdx + 1} / ${slot.entries.size} birthdays" else slot.name
+                if (counterText.isNotEmpty()) View.VISIBLE else View.GONE
             )
 
             val upcoming = mutableListOf<BirthdayEntry>()

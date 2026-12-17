@@ -925,7 +925,7 @@ void main() {
       expect(updatedSwitch.value, isTrue);
     });
 
-    testWidgets('HomeWidgetSettingsScreen displays controls and updates rotation interval & caption', (tester) async {
+    testWidgets('HomeWidgetSettingsScreen displays 3-tab Studio and updates independent Look, Timing & Behavior', (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -937,34 +937,72 @@ void main() {
 
       expect(find.text('Home Screen Widget'), findsOneWidget);
       expect(find.text('No Photos Pinned'), findsOneWidget);
-      expect(find.text('SYNC SOURCE'), findsOneWidget);
-      expect(find.text('WIDGET PREFERENCES'), findsOneWidget);
+      expect(find.text('Content'), findsOneWidget);
+      expect(find.text('Look & Feel'), findsOneWidget);
+      expect(find.text('Behavior'), findsOneWidget);
       expect(find.text('Add Widget to Home Screen'), findsOneWidget);
       expect(find.text('Sync Bookmark Collection'), findsOneWidget);
       expect(find.text('Sync Group Gallery'), findsOneWidget);
-      expect(find.text('Every 30m'), findsOneWidget);
-      expect(find.text('Show Photo Caption'), findsOneWidget);
-      expect(find.text('Shuffle Rotation Order'), findsOneWidget);
+      expect(find.text('Pick from This Device'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Every 30m'));
-      await tester.tap(find.text('Every 30m'));
+      // Switch to Look & Feel tab
+      await tester.ensureVisible(find.text('Look & Feel'));
+      await tester.tap(find.text('Look & Feel'));
       await tester.pumpAndSettle();
 
-      expect(HomeWidgetService.instance.configNotifier.value.intervalMinutes, 30);
+      expect(find.text('Show Photo Caption'), findsOneWidget);
+      expect(find.text('Show Item Counter'), findsOneWidget);
+      expect(find.text('Show Prev / Shuffle / Next Buttons'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Glass'));
+      await tester.tap(find.text('Glass'));
+      await tester.pumpAndSettle();
+      expect(
+        HomeWidgetService.instance.configNotifier.value.activeSlot.themePreset,
+        HomeWidgetThemePreset.glass,
+      );
+
+      await tester.ensureVisible(find.text('Fit Full Image'));
+      await tester.tap(find.text('Fit Full Image'));
+      await tester.pumpAndSettle();
+      expect(
+        HomeWidgetService.instance.configNotifier.value.activeSlot.fitMode,
+        HomeWidgetFitMode.contain,
+      );
 
       await tester.ensureVisible(find.text('Show Photo Caption'));
       await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
-
       expect(HomeWidgetService.instance.configNotifier.value.showTitle, isFalse);
 
-      await tester.ensureVisible(find.text('Shuffle Rotation Order'));
-      await tester.tap(find.byType(Switch).at(1));
+      // Switch to Behavior tab
+      await tester.ensureVisible(find.text('Behavior'));
+      await tester.tap(find.text('Behavior'));
       await tester.pumpAndSettle();
 
+      expect(find.text('Every 30m'), findsOneWidget);
+      expect(find.text('Shuffle Rotation Order'), findsOneWidget);
+      expect(find.text('Sync This Widget Across Devices'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Every 30m'));
+      await tester.tap(find.text('Every 30m'));
+      await tester.pumpAndSettle();
+      expect(HomeWidgetService.instance.configNotifier.value.intervalMinutes, 30);
+
+      await tester.ensureVisible(find.text('Shuffle Rotation Order'));
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
       expect(
         HomeWidgetService.instance.configNotifier.value.shuffleOrder,
         isTrue,
+      );
+
+      await tester.ensureVisible(find.text('Next Slide'));
+      await tester.tap(find.text('Next Slide'));
+      await tester.pumpAndSettle();
+      expect(
+        HomeWidgetService.instance.configNotifier.value.activeSlot.tapAction,
+        HomeWidgetTapAction.nextItem,
       );
     });
 
@@ -988,8 +1026,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeWidgetSettingsScreen), findsOneWidget);
-      expect(find.text('SYNC SOURCE'), findsOneWidget);
-      expect(find.text('WIDGET PREFERENCES'), findsOneWidget);
+      expect(find.text('Content'), findsOneWidget);
+      expect(find.text('Look & Feel'), findsOneWidget);
+      expect(find.text('Behavior'), findsOneWidget);
     });
 
     testWidgets('HomeWidgetSettingsScreen shows Desktop Frame controls and Prev/Shuffle/Next on macOS/Windows', (tester) async {
@@ -1028,13 +1067,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Floating Desktop Frame & macOS Menu Bar'),
-        findsOneWidget,
-      );
       expect(find.text('Show Floating Desktop Frame'), findsAtLeastNWidgets(1));
       expect(find.text('Keep Above Other Windows'), findsOneWidget);
-      expect(find.text('Sync Across Devices Now'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pumpAndSettle();
@@ -1047,6 +1081,10 @@ void main() {
       await tester.tap(find.byIcon(Icons.shuffle_rounded));
       await tester.pumpAndSettle();
       expect(HomeWidgetService.instance.configNotifier.value.currentIndex, 1);
+
+      await tester.tap(find.text('Behavior'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sync Across Devices Now'), findsOneWidget);
 
       await HomeWidgetService.instance.disposeRuntime();
     });
@@ -1113,7 +1151,9 @@ void main() {
       expect(find.text('Widget 1'), findsOneWidget);
       expect(find.text('First Bookmark'), findsOneWidget);
 
-      await tester.tap(find.text('Add Widget'));
+      await tester.tap(find.text('New Widget'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Photo/Video Widget'));
       await tester.pumpAndSettle();
 
       expect(find.text('YOUR WIDGETS (2)'), findsOneWidget);
@@ -1442,7 +1482,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Add Birthdays'), findsOneWidget);
+      expect(find.text('New Widget'), findsOneWidget);
+      expect(find.text('Choose Queendom or Celebrants'), findsOneWidget);
       expect(find.text('Show Upcoming Birthdays List'), findsOneWidget);
       expect(find.text('Add Birthday Widget to Home Screen'), findsOneWidget);
       expect(find.text('Pooja Hegde'), findsWidgets);
@@ -1457,6 +1498,131 @@ void main() {
       );
 
       await HomeWidgetService.instance.disposeRuntime();
+    });
+
+    test('Per-widget independence: local-only widgets, style/timing isolation, dynamic birthday filters & cloud sync protection', () async {
+      final fSynced = createSampleImageFile('ind_synced.jpg');
+      final fLocal = createSampleImageFile('ind_local.jpg');
+      Map<String, dynamic>? pushedCloud;
+
+      final service = HomeWidgetService(
+        directoryProviderOverride: () async => tempDir,
+        eventsChannelOverride: const MethodChannel('worship_chat/ind_test_ev'),
+        isDesktopOverride: true,
+        cloudWriterOverride: (payload) async => pushedCloud = payload,
+      );
+
+      await service.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'synced_1',
+          localPath: fSynced.path,
+          imageUrl: 'https://cdn.example.com/synced1.jpg',
+          title: 'Synced Frame',
+        ),
+        exclusive: true,
+      );
+      await service.updatePreferences(
+        slotId: HomeWidgetConfig.defaultSlotId,
+        themePreset: HomeWidgetThemePreset.gold,
+        accentColorHex: '#FFFFD700',
+        fitMode: HomeWidgetFitMode.contain,
+        cornerRadius: 28,
+        borderWidth: 2.5,
+        backgroundOpacity: 0.75,
+        frameWidth: 340,
+        frameHeight: 220,
+        intervalSeconds: 15,
+        showCounter: false,
+        showControls: false,
+        tapAction: HomeWidgetTapAction.nextItem,
+      );
+
+      final localOnly = await service.createWidgetSlot(
+        name: 'Private Mac Frame',
+        syncToCloud: false,
+      );
+      await service.pinSinglePhoto(
+        HomeWidgetPhotoInput(
+          id: 'local_1',
+          localPath: fLocal.path,
+          imageUrl: 'https://cdn.example.com/local1.jpg',
+          title: 'Local Frame',
+        ),
+        slotId: localOnly.slotId,
+        exclusive: true,
+      );
+
+      // Cloud export must exclude local-only widget!
+      final cloudSlots = (pushedCloud?['slots'] as List?) ?? const [];
+      expect(cloudSlots.length, 1);
+      expect((cloudSlots.first as Map)['slotId'], HomeWidgetConfig.defaultSlotId);
+
+      // Stepping photo stays local and never pushes to cloud.
+      final pushBeforeStep = pushedCloud;
+      await service.nextPhoto(slotId: HomeWidgetConfig.defaultSlotId);
+      expect(identical(pushedCloud, pushBeforeStep), isTrue);
+
+      // Remote cloud update must preserve local-only slot & selectedSlotId!
+      final applied = await service.applyCloudPayload({
+        'selectedSlotId': HomeWidgetConfig.defaultSlotId,
+        'slots': [
+          {
+            'slotId': HomeWidgetConfig.defaultSlotId,
+            'name': 'Remote Renamed',
+            'photos': [
+              {
+                'id': 'synced_1',
+                'url': 'https://cdn.example.com/synced1.jpg',
+                'title': 'Synced Frame',
+              },
+            ],
+            'themePreset': 'rose',
+            'intervalSeconds': 300,
+          },
+        ],
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch + 99999,
+      });
+      expect(applied, isTrue);
+      expect(service.currentConfig.selectedSlotId, localOnly.slotId);
+      expect(
+        service.currentConfig.effectiveSlots.any((s) => s.slotId == localOnly.slotId),
+        isTrue,
+      );
+      expect(
+        service.currentConfig.slotById(HomeWidgetConfig.defaultSlotId).themePreset,
+        HomeWidgetThemePreset.rose,
+      );
+
+      // Dynamic queendom & specific celebrant birthday filtering
+      final now = DateTime.now();
+      final bdaySlot = await service.createBirthdayWidgetSlot(
+        name: 'Mystique Birthdays',
+        birthdayFilter: 'queendom',
+        selectedQueendomFilter: 'Mystique',
+        birthdays: [
+          HomeWidgetBirthdayInput(
+            id: 'b_m1',
+            celebrantName: 'Lady A',
+            title: 'Lady A Bday',
+            month: now.month,
+            day: now.day,
+            year: 1995,
+            queendom: 'Mystique',
+          ),
+          HomeWidgetBirthdayInput(
+            id: 'b_o1',
+            celebrantName: 'Lady B',
+            title: 'Lady B Bday',
+            month: now.month,
+            day: now.day,
+            year: 1994,
+            queendom: 'Aura',
+          ),
+        ],
+      );
+      expect(bdaySlot.birthdays.map((b) => b.id).toList(), ['b_m1']);
+
+      await service.disposeRuntime();
     });
   });
 }

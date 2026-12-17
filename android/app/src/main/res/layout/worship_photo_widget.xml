@@ -3,8 +3,16 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="@android:color/transparent"
     android:padding="1dp">
+
+    <ImageView
+        android:id="@+id/widget_card_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="Widget frame"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg" />
 
     <ImageView
         android:id="@+id/widget_photo"
@@ -12,6 +20,15 @@
         android:layout_height="match_parent"
         android:contentDescription="Pinned devotion photo"
         android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/widget_photo_fit"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="Pinned devotion photo fit"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/widget_video_badge"

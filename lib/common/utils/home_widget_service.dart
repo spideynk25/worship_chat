@@ -388,6 +388,65 @@ class HomeWidgetBirthdayEntry {
   }
 }
 
+/// Visual frame theme presets supported independently per widget slot.
+class HomeWidgetThemePreset {
+  static const String obsidian = 'obsidian';
+  static const String glass = 'glass';
+  static const String gold = 'gold';
+  static const String rose = 'rose';
+  static const String minimal = 'minimal';
+
+  static const List<String> all = [obsidian, glass, gold, rose, minimal];
+
+  static String normalize(String? raw) {
+    final v = raw?.trim().toLowerCase() ?? '';
+    return all.contains(v) ? v : obsidian;
+  }
+}
+
+/// Action triggered when the user taps/clicks the widget body itself.
+class HomeWidgetTapAction {
+  static const String openGallery = 'open_gallery';
+  static const String nextItem = 'next_item';
+  static const String openBirthdays = 'open_birthdays';
+  static const String openSettings = 'open_settings';
+  static const String none = 'none';
+
+  static const List<String> all = [
+    openGallery,
+    nextItem,
+    openBirthdays,
+    openSettings,
+    none,
+  ];
+
+  static String normalize(String? raw) {
+    final v = raw?.trim().toLowerCase() ?? '';
+    return all.contains(v) ? v : openGallery;
+  }
+}
+
+/// Normalized widget image scaling mode (`cover` = Fill & Crop, `contain` = Fit Full Image).
+class HomeWidgetFitMode {
+  static const String cover = 'cover';
+  static const String contain = 'contain';
+
+  static String normalize(String? raw) {
+    return raw?.trim().toLowerCase() == contain ? contain : cover;
+  }
+}
+
+String normalizeWidgetHexColor(String? raw, {String fallback = '#FFFF2D78'}) {
+  final clean = raw?.trim().replaceAll('#', '').toUpperCase() ?? '';
+  if (clean.length == 6 && int.tryParse(clean, radix: 16) != null) {
+    return '#FF$clean';
+  }
+  if (clean.length == 8 && int.tryParse(clean, radix: 16) != null) {
+    return '#$clean';
+  }
+  return fallback;
+}
+
 /// Independent configuration & playlist for a single Home / Desktop widget slot.
 class HomeWidgetSlot {
   final String slotId;
@@ -396,12 +455,27 @@ class HomeWidgetSlot {
   final List<HomeWidgetPhoto> photos;
   final List<HomeWidgetBirthdayEntry> birthdays;
   final String birthdayFilter;
+  final List<String> selectedBirthdayIds;
+  final String selectedQueendomFilter;
   final bool showUpcomingList;
   final int currentIndex;
   final bool showTitle;
-  final int intervalMinutes;
+  final bool showCounter;
+  final bool showControls;
+  final bool showVideoBadge;
+  final int intervalSeconds;
   final String sourceLabel;
   final bool shuffleOrder;
+  final String themePreset;
+  final String accentColorHex;
+  final String fitMode;
+  final double cornerRadius;
+  final double borderWidth;
+  final double backgroundOpacity;
+  final double frameWidth;
+  final double frameHeight;
+  final String tapAction;
+  final bool syncToCloud;
   final bool desktopWidgetVisible;
   final bool desktopAlwaysOnTop;
   final int updatedAtMs;
@@ -413,16 +487,37 @@ class HomeWidgetSlot {
     this.photos = const [],
     this.birthdays = const [],
     this.birthdayFilter = 'all',
+    this.selectedBirthdayIds = const [],
+    this.selectedQueendomFilter = '',
     this.showUpcomingList = true,
     this.currentIndex = 0,
     this.showTitle = true,
-    this.intervalMinutes = 60,
+    this.showCounter = true,
+    this.showControls = true,
+    this.showVideoBadge = true,
+    int? intervalSeconds,
+    int intervalMinutes = 60,
     this.sourceLabel = 'Custom Pins',
     this.shuffleOrder = false,
+    this.themePreset = HomeWidgetThemePreset.obsidian,
+    this.accentColorHex = '#FFFF2D78',
+    this.fitMode = HomeWidgetFitMode.cover,
+    this.cornerRadius = 20.0,
+    this.borderWidth = 1.2,
+    this.backgroundOpacity = 1.0,
+    this.frameWidth = 260.0,
+    this.frameHeight = 320.0,
+    this.tapAction = HomeWidgetTapAction.openGallery,
+    this.syncToCloud = true,
     this.desktopWidgetVisible = false,
     this.desktopAlwaysOnTop = true,
     this.updatedAtMs = 0,
-  });
+  }) : intervalSeconds =
+            intervalSeconds ?? (intervalMinutes <= 0 ? 0 : intervalMinutes * 60);
+
+  int get intervalMinutes => intervalSeconds <= 0
+      ? 0
+      : (intervalSeconds < 60 ? 1 : (intervalSeconds / 60).round());
 
   bool get isBirthdayWidget => kind == HomeWidgetKind.birthday;
   int get itemCount => isBirthdayWidget ? birthdays.length : photos.length;
@@ -434,12 +529,28 @@ class HomeWidgetSlot {
     List<HomeWidgetPhoto>? photos,
     List<HomeWidgetBirthdayEntry>? birthdays,
     String? birthdayFilter,
+    List<String>? selectedBirthdayIds,
+    String? selectedQueendomFilter,
     bool? showUpcomingList,
     int? currentIndex,
     bool? showTitle,
+    bool? showCounter,
+    bool? showControls,
+    bool? showVideoBadge,
+    int? intervalSeconds,
     int? intervalMinutes,
     String? sourceLabel,
     bool? shuffleOrder,
+    String? themePreset,
+    String? accentColorHex,
+    String? fitMode,
+    double? cornerRadius,
+    double? borderWidth,
+    double? backgroundOpacity,
+    double? frameWidth,
+    double? frameHeight,
+    String? tapAction,
+    bool? syncToCloud,
     bool? desktopWidgetVisible,
     bool? desktopAlwaysOnTop,
     int? updatedAtMs,
@@ -451,6 +562,10 @@ class HomeWidgetSlot {
         nextKind == HomeWidgetKind.birthday ? nextBirthdays.length : nextPhotos.length;
     final rawIndex = currentIndex ?? this.currentIndex;
     final safeIndex = count == 0 ? 0 : ((rawIndex % count) + count) % count;
+    final nextSeconds = intervalSeconds ??
+        (intervalMinutes != null
+            ? (intervalMinutes <= 0 ? 0 : intervalMinutes * 60)
+            : this.intervalSeconds);
 
     return HomeWidgetSlot(
       slotId: slotId ?? this.slotId,
@@ -461,53 +576,88 @@ class HomeWidgetSlot {
       photos: nextPhotos,
       birthdays: nextBirthdays,
       birthdayFilter: birthdayFilter ?? this.birthdayFilter,
+      selectedBirthdayIds: selectedBirthdayIds ?? this.selectedBirthdayIds,
+      selectedQueendomFilter:
+          selectedQueendomFilter ?? this.selectedQueendomFilter,
       showUpcomingList: showUpcomingList ?? this.showUpcomingList,
       currentIndex: safeIndex,
       showTitle: showTitle ?? this.showTitle,
-      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      showCounter: showCounter ?? this.showCounter,
+      showControls: showControls ?? this.showControls,
+      showVideoBadge: showVideoBadge ?? this.showVideoBadge,
+      intervalSeconds: nextSeconds < 0 ? 0 : nextSeconds,
       sourceLabel: sourceLabel ?? this.sourceLabel,
       shuffleOrder: shuffleOrder ?? this.shuffleOrder,
+      themePreset: themePreset != null
+          ? HomeWidgetThemePreset.normalize(themePreset)
+          : this.themePreset,
+      accentColorHex: accentColorHex != null
+          ? normalizeWidgetHexColor(accentColorHex, fallback: this.accentColorHex)
+          : this.accentColorHex,
+      fitMode: fitMode != null
+          ? HomeWidgetFitMode.normalize(fitMode)
+          : this.fitMode,
+      cornerRadius: (cornerRadius ?? this.cornerRadius).clamp(0.0, 36.0),
+      borderWidth: (borderWidth ?? this.borderWidth).clamp(0.0, 4.0),
+      backgroundOpacity:
+          (backgroundOpacity ?? this.backgroundOpacity).clamp(0.25, 1.0),
+      frameWidth: (frameWidth ?? this.frameWidth).clamp(160.0, 560.0),
+      frameHeight: (frameHeight ?? this.frameHeight).clamp(160.0, 560.0),
+      tapAction: tapAction != null
+          ? HomeWidgetTapAction.normalize(tapAction)
+          : this.tapAction,
+      syncToCloud: syncToCloud ?? this.syncToCloud,
       desktopWidgetVisible: desktopWidgetVisible ?? this.desktopWidgetVisible,
       desktopAlwaysOnTop: desktopAlwaysOnTop ?? this.desktopAlwaysOnTop,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> _sharedStyleAndPrefsMap() => {
         'slotId': slotId,
         'name': name,
         'kind': kind.name,
-        'photos': photos.map((p) => p.toJson()).toList(),
-        'birthdays': birthdays.map((b) => b.toJson()).toList(),
         'birthdayFilter': birthdayFilter,
+        'selectedBirthdayIds': selectedBirthdayIds,
+        'selectedQueendomFilter': selectedQueendomFilter,
         'showUpcomingList': showUpcomingList,
         'currentIndex': currentIndex,
         'showTitle': showTitle,
+        'showCounter': showCounter,
+        'showControls': showControls,
+        'showVideoBadge': showVideoBadge,
+        'intervalSeconds': intervalSeconds,
         'intervalMinutes': intervalMinutes,
         'sourceLabel': sourceLabel,
         'shuffleOrder': shuffleOrder,
-        'desktopWidgetVisible': desktopWidgetVisible,
-        'desktopAlwaysOnTop': desktopAlwaysOnTop,
+        'themePreset': themePreset,
+        'accentColorHex': accentColorHex,
+        'fitMode': fitMode,
+        'cornerRadius': cornerRadius,
+        'borderWidth': borderWidth,
+        'backgroundOpacity': backgroundOpacity,
+        'frameWidth': frameWidth,
+        'frameHeight': frameHeight,
+        'tapAction': tapAction,
+        'syncToCloud': syncToCloud,
         'updatedAtMs': updatedAtMs,
       };
 
+  Map<String, dynamic> toJson() => {
+        ..._sharedStyleAndPrefsMap(),
+        'photos': photos.map((p) => p.toJson()).toList(),
+        'birthdays': birthdays.map((b) => b.toJson()).toList(),
+        'desktopWidgetVisible': desktopWidgetVisible,
+        'desktopAlwaysOnTop': desktopAlwaysOnTop,
+      };
+
   Map<String, dynamic> toCloudJson() => {
-        'slotId': slotId,
-        'name': name,
-        'kind': kind.name,
+        ..._sharedStyleAndPrefsMap(),
         'photos': photos
             .where((p) => p.sourceUrl.trim().isNotEmpty)
             .map((p) => p.toCloudJson())
             .toList(),
         'birthdays': birthdays.map((b) => b.toCloudJson()).toList(),
-        'birthdayFilter': birthdayFilter,
-        'showUpcomingList': showUpcomingList,
-        'currentIndex': currentIndex,
-        'showTitle': showTitle,
-        'intervalMinutes': intervalMinutes,
-        'sourceLabel': sourceLabel,
-        'shuffleOrder': shuffleOrder,
-        'updatedAtMs': updatedAtMs,
       };
 
   static HomeWidgetSlot? fromJson(
@@ -550,6 +700,20 @@ class HomeWidgetSlot {
       }
     }
 
+    final selectedIds = <String>[];
+    final rawSelectedIds = map['selectedBirthdayIds'];
+    if (rawSelectedIds is List) {
+      for (final id in rawSelectedIds) {
+        final s = id?.toString().trim() ?? '';
+        if (s.isNotEmpty) selectedIds.add(s);
+      }
+    }
+
+    final rawSec = (map['intervalSeconds'] as num?)?.toInt();
+    final rawMin = (map['intervalMinutes'] as num?)?.toInt();
+    final intervalSec = rawSec ??
+        (rawMin != null ? (rawMin <= 0 ? 0 : rawMin * 60) : 3600);
+
     final itemCount =
         kind == HomeWidgetKind.birthday ? birthdays.length : photos.length;
     final rawIdx = (map['currentIndex'] as num?)?.toInt() ?? 0;
@@ -563,14 +727,35 @@ class HomeWidgetSlot {
       birthdayFilter: map['birthdayFilter']?.toString().trim().isNotEmpty == true
           ? map['birthdayFilter'].toString().trim()
           : 'all',
+      selectedBirthdayIds: selectedIds,
+      selectedQueendomFilter:
+          map['selectedQueendomFilter']?.toString().trim() ?? '',
       showUpcomingList: map['showUpcomingList'] != false,
       currentIndex: safeIdx,
       showTitle: map['showTitle'] != false,
-      intervalMinutes: (map['intervalMinutes'] as num?)?.toInt() ?? 60,
+      showCounter: map['showCounter'] != false,
+      showControls: map['showControls'] != false,
+      showVideoBadge: map['showVideoBadge'] != false,
+      intervalSeconds: intervalSec < 0 ? 0 : intervalSec,
       sourceLabel: map['sourceLabel']?.toString().trim().isNotEmpty == true
           ? map['sourceLabel'].toString().trim()
           : (kind == HomeWidgetKind.birthday ? 'Birthdays' : 'Custom Pins'),
       shuffleOrder: map['shuffleOrder'] == true,
+      themePreset: HomeWidgetThemePreset.normalize(map['themePreset']?.toString()),
+      accentColorHex: normalizeWidgetHexColor(map['accentColorHex']?.toString()),
+      fitMode: HomeWidgetFitMode.normalize(map['fitMode']?.toString()),
+      cornerRadius:
+          ((map['cornerRadius'] as num?)?.toDouble() ?? 20.0).clamp(0.0, 36.0),
+      borderWidth:
+          ((map['borderWidth'] as num?)?.toDouble() ?? 1.2).clamp(0.0, 4.0),
+      backgroundOpacity:
+          ((map['backgroundOpacity'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 1.0),
+      frameWidth:
+          ((map['frameWidth'] as num?)?.toDouble() ?? 260.0).clamp(160.0, 560.0),
+      frameHeight:
+          ((map['frameHeight'] as num?)?.toDouble() ?? 320.0).clamp(160.0, 560.0),
+      tapAction: HomeWidgetTapAction.normalize(map['tapAction']?.toString()),
+      syncToCloud: map['syncToCloud'] != false,
       desktopWidgetVisible: map['desktopWidgetVisible'] == true,
       desktopAlwaysOnTop: map['desktopAlwaysOnTop'] != false,
       updatedAtMs: (map['updatedAtMs'] as num?)?.toInt() ?? 0,
@@ -764,19 +949,22 @@ class HomeWidgetConfig {
 
   Map<String, dynamic> toCloudMap() {
     final all = effectiveSlots;
-    final active = activeSlot;
+    final cloudSlots = all.where((s) => s.syncToCloud).toList();
+    final primarySynced = cloudSlots.isNotEmpty ? cloudSlots.first : activeSlot;
     return {
-      'selectedSlotId': active.slotId,
-      'slots': all.map((s) => s.toCloudJson()).toList(),
-      'photos': active.photos
-          .where((p) => p.sourceUrl.trim().isNotEmpty)
-          .map((p) => p.toCloudJson())
-          .toList(),
-      'currentIndex': active.currentIndex,
-      'showTitle': active.showTitle,
-      'intervalMinutes': active.intervalMinutes,
-      'sourceLabel': active.sourceLabel,
-      'shuffleOrder': active.shuffleOrder,
+      'slots': cloudSlots.map((s) => s.toCloudJson()).toList(),
+      if (primarySynced.syncToCloud) ...{
+        'photos': primarySynced.photos
+            .where((p) => p.sourceUrl.trim().isNotEmpty)
+            .map((p) => p.toCloudJson())
+            .toList(),
+        'currentIndex': primarySynced.currentIndex,
+        'showTitle': primarySynced.showTitle,
+        'intervalMinutes': primarySynced.intervalMinutes,
+        'intervalSeconds': primarySynced.intervalSeconds,
+        'sourceLabel': primarySynced.sourceLabel,
+        'shuffleOrder': primarySynced.shuffleOrder,
+      },
       'updatedAtMs': updatedAtMs,
     };
   }
@@ -862,6 +1050,7 @@ class HomeWidgetNativeStatus {
   final bool desktopVisible;
   final bool desktopAlwaysOnTop;
   final Map<int, String> bindings;
+  final Map<int, String> birthdayBindings;
   final Map<String, int> slotIndexes;
   final Map<String, bool> slotDesktopVisible;
   final Map<String, bool> slotDesktopAlwaysOnTop;
@@ -878,6 +1067,7 @@ class HomeWidgetNativeStatus {
     this.desktopVisible = false,
     this.desktopAlwaysOnTop = true,
     this.bindings = const {},
+    this.birthdayBindings = const {},
     this.slotIndexes = const {},
     this.slotDesktopVisible = const {},
     this.slotDesktopAlwaysOnTop = const {},
@@ -886,10 +1076,21 @@ class HomeWidgetNativeStatus {
   });
 
   bool isSlotPlacedOnAndroid(String slotId) =>
-      bindings.values.contains(slotId) || installedSlotIds.contains(slotId);
+      bindings.values.contains(slotId) ||
+      birthdayBindings.values.contains(slotId) ||
+      installedSlotIds.contains(slotId);
 
   int androidCountForSlot(String slotId) =>
-      bindings.values.where((s) => s == slotId).length;
+      bindings.values.where((s) => s == slotId).length +
+      birthdayBindings.values.where((s) => s == slotId).length;
+
+  List<int> appWidgetIdsForSlot(String slotId, {bool birthday = false}) {
+    final source = birthday ? birthdayBindings : bindings;
+    return [
+      for (final entry in source.entries)
+        if (entry.value == slotId) entry.key,
+    ]..sort();
+  }
 
   bool get isBirthdayPlacedOnAndroid => birthdayInstalledCount > 0;
 }
@@ -1099,6 +1300,8 @@ class HomeWidgetService {
             break;
           case 'open_birthdays':
             _dispatchBirthdaysOpen(slotId: slotId ?? '');
+            break;
+          case 'none':
             break;
           case 'open_gallery':
           default:
@@ -1791,6 +1994,9 @@ class HomeWidgetService {
     String? name,
     HomeWidgetKind kind = HomeWidgetKind.media,
     String birthdayFilter = 'all',
+    String selectedQueendomFilter = '',
+    List<String> selectedBirthdayIds = const [],
+    bool syncToCloud = true,
     bool select = true,
   }) async {
     final current = await loadConfig();
@@ -1808,7 +2014,13 @@ class HomeWidgetService {
       name: slotName,
       kind: kind,
       birthdayFilter: birthdayFilter,
+      selectedQueendomFilter: selectedQueendomFilter,
+      selectedBirthdayIds: selectedBirthdayIds,
       sourceLabel: kind == HomeWidgetKind.birthday ? 'Birthdays' : 'Pinned Photo',
+      tapAction: kind == HomeWidgetKind.birthday
+          ? HomeWidgetTapAction.openBirthdays
+          : HomeWidgetTapAction.openGallery,
+      syncToCloud: syncToCloud,
       desktopWidgetVisible: isDesktopPlatform,
       updatedAtMs: nowMs,
     );
@@ -1818,8 +2030,39 @@ class HomeWidgetService {
       selectedSlotId: select ? newSlot.slotId : current.selectedSlotId,
       updatedAtMs: nowMs,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: syncToCloud);
     return newSlot;
+  }
+
+  /// Creates a clean independent duplicate of [slotId] (copying its media,
+  /// birthdays, visual style, timing, and behavior settings).
+  Future<HomeWidgetSlot?> duplicateWidgetSlot(String slotId) async {
+    final current = await loadConfig();
+    final source = current.slotById(slotId);
+    final nowMs = _nowProvider().millisecondsSinceEpoch;
+    final usedNames =
+        current.effectiveSlots.map((s) => s.name.trim().toLowerCase()).toSet();
+    var copyName = '${source.name} Copy';
+    var n = 2;
+    while (usedNames.contains(copyName.toLowerCase())) {
+      copyName = '${source.name} ($n)';
+      n++;
+    }
+    final cloned = source.copyWith(
+      slotId: source.isBirthdayWidget
+          ? 'slot_bday_${nowMs}_${current.effectiveSlots.length + 1}'
+          : 'slot_${nowMs}_${current.effectiveSlots.length + 1}',
+      name: copyName,
+      desktopWidgetVisible: isDesktopPlatform ? true : false,
+      updatedAtMs: nowMs,
+    );
+    final nextConfig = current.copyWith(
+      slots: [...current.effectiveSlots, cloned],
+      selectedSlotId: cloned.slotId,
+      updatedAtMs: nowMs,
+    );
+    await _persistAndPush(nextConfig, syncCloud: cloned.syncToCloud);
+    return cloned;
   }
 
   String _nextBirthdayWidgetDisplayName(List<HomeWidgetSlot> slots) {
@@ -1847,20 +2090,23 @@ class HomeWidgetService {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final current = await loadConfig();
+    final targetId = _resolveSlotId(current, slotId);
+    final existing = current.slotById(targetId);
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     final nextConfig = _updateSlot(
       current,
-      _resolveSlotId(current, slotId),
+      targetId,
       (slot) => slot.copyWith(name: trimmed, updatedAtMs: nowMs),
       configUpdatedAtMs: nowMs,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: existing.syncToCloud);
   }
 
   /// Deletes an independent widget slot (or clears its photos if it's the only one).
   Future<void> deleteWidgetSlot(String slotId) async {
     final current = await loadConfig();
     final existing = current.effectiveSlots;
+    final removedSlot = existing.where((s) => s.slotId == slotId).firstOrNull;
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     if (existing.length <= 1) {
       await clearAll(slotId: existing.first.slotId);
@@ -1876,7 +2122,10 @@ class HomeWidgetService {
       selectedSlotId: nextSelected,
       updatedAtMs: nowMs,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(
+      nextConfig,
+      syncCloud: removedSlot?.syncToCloud ?? true,
+    );
   }
 
   /// Pins a single photo or video into [slotId] (or a brand-new slot when
@@ -1929,6 +2178,7 @@ class HomeWidgetService {
       }
     }
 
+    final targetSlot = current.slotById(targetId);
     final nextConfig = _updateSlot(
       current,
       targetId,
@@ -1961,7 +2211,7 @@ class HomeWidgetService {
       configUpdatedAtMs: nowMs,
       selectTarget: true,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: targetSlot.syncToCloud);
     return true;
   }
 
@@ -2016,6 +2266,7 @@ class HomeWidgetService {
     }
 
     final targetId = _resolveSlotId(current, slotId);
+    final targetSlot = current.slotById(targetId);
     var addedCount = 0;
     final nextConfig = _updateSlot(
       current,
@@ -2060,7 +2311,7 @@ class HomeWidgetService {
       configUpdatedAtMs: nowMs,
       selectTarget: true,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: targetSlot.syncToCloud);
     return addedCount > 0 ? addedCount : materializedItems.length;
   }
 
@@ -2117,6 +2368,7 @@ class HomeWidgetService {
     }
 
     final targetId = _resolveSlotId(current, slotId);
+    final targetSlot = current.slotById(targetId);
     final nextConfig = _updateSlot(
       current,
       targetId,
@@ -2132,7 +2384,7 @@ class HomeWidgetService {
       configUpdatedAtMs: nowMs,
       selectTarget: true,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: targetSlot.syncToCloud);
     return savedPhotos.length;
   }
 
@@ -2208,6 +2460,7 @@ class HomeWidgetService {
       ..sort((a, b) => a.daysUntil.compareTo(b.daysUntil));
 
     var updatedCount = 0;
+    var pushedCloud = false;
     for (final targetId in targetIds) {
       current = _updateSlot(
         current,
@@ -2215,10 +2468,14 @@ class HomeWidgetService {
         (slot) {
           final activeFilter =
               (filter != null && targetId == slotId) ? filter : slot.birthdayFilter;
-          final filtered = _filterBirthdayEntries(allSorted, activeFilter)
-              .take(maxBirthdayEntries)
-              .toList();
+          final filtered = _filterBirthdayEntries(
+            allSorted,
+            filter: activeFilter,
+            queendomFilter: slot.selectedQueendomFilter,
+            selectedIds: slot.selectedBirthdayIds,
+          ).take(maxBirthdayEntries).toList();
           updatedCount = filtered.length;
+          if (slot.syncToCloud) pushedCloud = true;
           return slot.copyWith(
             kind: HomeWidgetKind.birthday,
             birthdays: filtered,
@@ -2232,7 +2489,7 @@ class HomeWidgetService {
       );
     }
 
-    await _persistAndPush(current, syncCloud: true);
+    await _persistAndPush(current, syncCloud: pushedCloud);
     return updatedCount;
   }
 
@@ -2241,13 +2498,19 @@ class HomeWidgetService {
   Future<HomeWidgetSlot> createBirthdayWidgetSlot({
     String? name,
     String birthdayFilter = 'all',
+    String selectedQueendomFilter = '',
+    List<String> selectedBirthdayIds = const [],
     List<HomeWidgetBirthdayInput> birthdays = const [],
+    bool syncToCloud = true,
     bool select = true,
   }) async {
     final created = await createWidgetSlot(
       name: name,
       kind: HomeWidgetKind.birthday,
       birthdayFilter: birthdayFilter,
+      selectedQueendomFilter: selectedQueendomFilter,
+      selectedBirthdayIds: selectedBirthdayIds,
+      syncToCloud: syncToCloud,
       select: select,
     );
     if (birthdays.isNotEmpty) {
@@ -2265,23 +2528,29 @@ class HomeWidgetService {
   Future<void> updateBirthdayPreferences({
     required String slotId,
     String? birthdayFilter,
+    String? selectedQueendomFilter,
+    List<String>? selectedBirthdayIds,
     bool? showUpcomingList,
     List<HomeWidgetBirthdayInput>? refreshEntries,
   }) async {
     final current = await loadConfig();
     final targetId = _resolveSlotId(current, slotId);
+    final existingSlot = current.slotById(targetId);
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     final nextConfig = _updateSlot(
       current,
       targetId,
       (slot) => slot.copyWith(
         birthdayFilter: birthdayFilter ?? slot.birthdayFilter,
+        selectedQueendomFilter:
+            selectedQueendomFilter ?? slot.selectedQueendomFilter,
+        selectedBirthdayIds: selectedBirthdayIds ?? slot.selectedBirthdayIds,
         showUpcomingList: showUpcomingList ?? slot.showUpcomingList,
         updatedAtMs: nowMs,
       ),
       configUpdatedAtMs: nowMs,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    await _persistAndPush(nextConfig, syncCloud: existingSlot.syncToCloud);
     if (refreshEntries != null) {
       await syncBirthdayEntries(
         entries: refreshEntries,
@@ -2292,14 +2561,35 @@ class HomeWidgetService {
   }
 
   List<HomeWidgetBirthdayEntry> _filterBirthdayEntries(
-    List<HomeWidgetBirthdayEntry> entries,
-    String filter,
-  ) {
+    List<HomeWidgetBirthdayEntry> entries, {
+    required String filter,
+    String queendomFilter = '',
+    List<String> selectedIds = const [],
+  }) {
     final f = filter.trim().toLowerCase();
-    if (f == 'pooja' || f == 'rashmika') {
+    if ((f == 'selected' || f == 'custom') && selectedIds.isNotEmpty) {
+      final wanted = selectedIds.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+      final byId = entries.where((e) => wanted.contains(e.id)).toList();
+      if (byId.isNotEmpty) return byId;
+    }
+    final qName = queendomFilter.trim().isNotEmpty
+        ? queendomFilter.trim().toLowerCase()
+        : (f.startsWith('queendom:') ? f.substring('queendom:'.length).trim() : '');
+    if (qName.isNotEmpty && (f == 'queendom' || f.startsWith('queendom:'))) {
       return entries.where((e) {
-        final q = '${e.queendom} ${e.title} ${e.celebrantName}'.toLowerCase();
-        return q.contains(f);
+        final q = e.queendom.trim().toLowerCase();
+        final g = e.groupName.trim().toLowerCase();
+        return q == qName || q.contains(qName) || g.contains(qName);
+      }).toList();
+    }
+    if (f.isNotEmpty &&
+        f != 'all' &&
+        f != 'selected' &&
+        f != 'custom' &&
+        f != 'queendom') {
+      return entries.where((e) {
+        final hay = '${e.queendom} ${e.groupName} ${e.title} ${e.celebrantName}'.toLowerCase();
+        return hay.contains(f);
       }).toList();
     }
     return entries;
@@ -2320,7 +2610,7 @@ class HomeWidgetService {
         (slot) => slot.copyWith(currentIndex: index, updatedAtMs: nowMs),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: false,
     );
   }
 
@@ -2342,7 +2632,7 @@ class HomeWidgetService {
         (slot) => slot.copyWith(currentIndex: nextIdx, updatedAtMs: nowMs),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: false,
     );
   }
 
@@ -2364,7 +2654,7 @@ class HomeWidgetService {
         (slot) => slot.copyWith(currentIndex: prevIdx, updatedAtMs: nowMs),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: false,
     );
   }
 
@@ -2388,7 +2678,7 @@ class HomeWidgetService {
         (slot) => slot.copyWith(currentIndex: nextIdx, updatedAtMs: nowMs),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: false,
     );
   }
 
@@ -2410,6 +2700,7 @@ class HomeWidgetService {
   Future<void> removePhoto(String id, {String? slotId}) async {
     final current = await loadConfig();
     final targetId = _resolveSlotId(current, slotId);
+    final targetSlot = current.slotById(targetId);
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     await _persistAndPush(
       _updateSlot(
@@ -2421,20 +2712,65 @@ class HomeWidgetService {
         ),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: targetSlot.syncToCloud,
     );
   }
 
-  /// Updates widget display / rotation settings for [slotId] across devices.
+  /// Moves a photo inside [slotId] to the first position (cover / hero photo).
+  Future<void> promotePhotoToFirst(String id, {String? slotId}) async {
+    final current = await loadConfig();
+    final targetId = _resolveSlotId(current, slotId);
+    final targetSlot = current.slotById(targetId);
+    final idx = targetSlot.photos.indexWhere((p) => p.id == id);
+    if (idx <= 0) {
+      await selectIndex(0, slotId: targetId);
+      return;
+    }
+    final nextPhotos = List<HomeWidgetPhoto>.from(targetSlot.photos);
+    final chosen = nextPhotos.removeAt(idx);
+    nextPhotos.insert(0, chosen);
+    final nowMs = _nowProvider().millisecondsSinceEpoch;
+    await _persistAndPush(
+      _updateSlot(
+        current,
+        targetId,
+        (slot) => slot.copyWith(
+          photos: nextPhotos,
+          currentIndex: 0,
+          updatedAtMs: nowMs,
+        ),
+        configUpdatedAtMs: nowMs,
+      ),
+      syncCloud: targetSlot.syncToCloud,
+    );
+  }
+
+  /// Updates widget display, visual look, size, behavior, or cloud independence
+  /// settings independently for [slotId].
   Future<void> updatePreferences({
     String? slotId,
     String? name,
     bool? showTitle,
+    bool? showCounter,
+    bool? showControls,
+    bool? showVideoBadge,
+    int? intervalSeconds,
     int? intervalMinutes,
     bool? shuffleOrder,
+    String? themePreset,
+    String? accentColorHex,
+    String? fitMode,
+    double? cornerRadius,
+    double? borderWidth,
+    double? backgroundOpacity,
+    double? frameWidth,
+    double? frameHeight,
+    String? tapAction,
+    bool? syncToCloud,
   }) async {
     final current = await loadConfig();
     final targetId = _resolveSlotId(current, slotId);
+    final before = current.slotById(targetId);
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     final nextConfig = _updateSlot(
       current,
@@ -2442,13 +2778,80 @@ class HomeWidgetService {
       (slot) => slot.copyWith(
         name: name ?? slot.name,
         showTitle: showTitle ?? slot.showTitle,
-        intervalMinutes: intervalMinutes ?? slot.intervalMinutes,
+        showCounter: showCounter ?? slot.showCounter,
+        showControls: showControls ?? slot.showControls,
+        showVideoBadge: showVideoBadge ?? slot.showVideoBadge,
+        intervalSeconds: intervalSeconds,
+        intervalMinutes: intervalMinutes,
         shuffleOrder: shuffleOrder ?? slot.shuffleOrder,
+        themePreset: themePreset ?? slot.themePreset,
+        accentColorHex: accentColorHex ?? slot.accentColorHex,
+        fitMode: fitMode ?? slot.fitMode,
+        cornerRadius: cornerRadius ?? slot.cornerRadius,
+        borderWidth: borderWidth ?? slot.borderWidth,
+        backgroundOpacity: backgroundOpacity ?? slot.backgroundOpacity,
+        frameWidth: frameWidth ?? slot.frameWidth,
+        frameHeight: frameHeight ?? slot.frameHeight,
+        tapAction: tapAction ?? slot.tapAction,
+        syncToCloud: syncToCloud ?? slot.syncToCloud,
         updatedAtMs: nowMs,
       ),
       configUpdatedAtMs: nowMs,
     );
-    await _persistAndPush(nextConfig, syncCloud: true);
+    final after = nextConfig.slotById(targetId);
+    final shouldPushCloud = after.syncToCloud || (before.syncToCloud != after.syncToCloud);
+    await _persistAndPush(nextConfig, syncCloud: shouldPushCloud);
+  }
+
+  /// Restores visual style and behavior options on [slotId] without clearing its media.
+  Future<void> resetSlotPreferences({String? slotId}) async {
+    final current = await loadConfig();
+    final targetId = _resolveSlotId(current, slotId);
+    final slot = current.slotById(targetId);
+    await updatePreferences(
+      slotId: targetId,
+      showTitle: true,
+      showCounter: true,
+      showControls: true,
+      showVideoBadge: true,
+      intervalSeconds: 3600,
+      shuffleOrder: false,
+      themePreset: HomeWidgetThemePreset.obsidian,
+      accentColorHex: '#FFFF2D78',
+      fitMode: HomeWidgetFitMode.cover,
+      cornerRadius: 20.0,
+      borderWidth: 1.2,
+      backgroundOpacity: 1.0,
+      frameWidth: 260.0,
+      frameHeight: 320.0,
+      tapAction: slot.isBirthdayWidget
+          ? HomeWidgetTapAction.openBirthdays
+          : HomeWidgetTapAction.openGallery,
+    );
+  }
+
+  /// Binds a placed Android home-screen AppWidget instance to [slotId] so each
+  /// launcher box independently follows whichever widget slot the user chooses.
+  Future<bool> bindAndroidAppWidget({
+    required int appWidgetId,
+    required String slotId,
+    bool isBirthday = false,
+  }) async {
+    if (!isAndroidPlatform) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('bindAndroidWidgetSlot', {
+        'appWidgetId': appWidgetId,
+        'slotId': slotId,
+        'isBirthday': isBirthday,
+      });
+      if (ok == true) {
+        await loadConfig();
+      }
+      return ok == true;
+    } catch (e) {
+      log('HomeWidgetService.bindAndroidAppWidget error: $e');
+      return false;
+    }
   }
 
   /// Updates Desktop Floating Widget visibility & window pin mode for [slotId].
@@ -2486,6 +2889,7 @@ class HomeWidgetService {
   Future<void> clearAll({String? slotId}) async {
     final current = await loadConfig();
     final targetId = _resolveSlotId(current, slotId);
+    final targetSlot = current.slotById(targetId);
     final nowMs = _nowProvider().millisecondsSinceEpoch;
     await _persistAndPush(
       _updateSlot(
@@ -2499,7 +2903,7 @@ class HomeWidgetService {
         ),
         configUpdatedAtMs: nowMs,
       ),
-      syncCloud: true,
+      syncCloud: targetSlot.syncToCloud,
     );
   }
 
@@ -2568,6 +2972,16 @@ class HomeWidgetService {
         });
       }
 
+      final parsedBirthdayBindings = <int, String>{};
+      final rawBdayBindings = map['birthdayBindings'];
+      if (rawBdayBindings is Map) {
+        rawBdayBindings.forEach((k, v) {
+          final id = int.tryParse(k.toString());
+          final s = v?.toString().trim() ?? '';
+          if (id != null && s.isNotEmpty) parsedBirthdayBindings[id] = s;
+        });
+      }
+
       final parsedSlotIndexes = <String, int>{};
       final rawSlotIndexes = map['slotIndexes'];
       if (rawSlotIndexes is Map) {
@@ -2620,6 +3034,7 @@ class HomeWidgetService {
         desktopVisible: map['desktopVisible'] == true,
         desktopAlwaysOnTop: map['desktopAlwaysOnTop'] != false,
         bindings: parsedBindings,
+        birthdayBindings: parsedBirthdayBindings,
         slotIndexes: parsedSlotIndexes,
         slotDesktopVisible: parsedDesktopVisible,
         slotDesktopAlwaysOnTop: parsedDesktopPins,
@@ -2763,6 +3178,11 @@ class HomeWidgetService {
           ? remoteUpdatedAt
           : _nowProvider().millisecondsSinceEpoch;
       final resolvedSlots = <HomeWidgetSlot>[];
+      final localOnlySlots = current.effectiveSlots
+          .where((s) => !s.syncToCloud)
+          .toList();
+      final localOnlyIds = localOnlySlots.map((s) => s.slotId).toSet();
+
       final rawSlots = remoteMap['slots'];
       if (rawSlots is List && rawSlots.isNotEmpty) {
         for (int i = 0; i < rawSlots.length; i++) {
@@ -2777,16 +3197,42 @@ class HomeWidgetService {
             fallbackName: 'Widget ${i + 1}',
           );
           if (parsedMeta == null) continue;
+          // Device-independent local slots must never be overwritten by cloud.
+          if (localOnlyIds.contains(parsedMeta.slotId)) continue;
+
           final photos = await resolvePhotoList(slotMap['photos']);
           final birthdays = await resolveBirthdayList(slotMap['birthdays']);
           final localMeta = localSlotFlags[parsedMeta.slotId];
           final hasContent = photos.isNotEmpty || birthdays.isNotEmpty;
+          final samePhotoPlaylist = localMeta != null &&
+              localMeta.photos.length == photos.length &&
+              listEquals(
+                localMeta.photos.map((p) => p.id).toList(),
+                photos.map((p) => p.id).toList(),
+              );
+          final sameBdayList = localMeta != null &&
+              localMeta.birthdays.length == birthdays.length &&
+              listEquals(
+                localMeta.birthdays.map((b) => b.id).toList(),
+                birthdays.map((b) => b.id).toList(),
+              );
+          final preservedIndex = (localMeta != null &&
+                  samePhotoPlaylist &&
+                  sameBdayList &&
+                  !force &&
+                  (localMeta.photos.isNotEmpty || localMeta.birthdays.isNotEmpty))
+              ? localMeta.currentIndex
+              : parsedMeta.currentIndex;
+
           resolvedSlots.add(
             parsedMeta.copyWith(
               photos: photos,
               birthdays: birthdays,
+              currentIndex: preservedIndex,
+              syncToCloud: true,
               desktopWidgetVisible:
-                  localMeta?.desktopWidgetVisible ?? (isDesktopPlatform && hasContent && i == 0),
+                  localMeta?.desktopWidgetVisible ??
+                  (isDesktopPlatform && hasContent && i == 0),
               desktopAlwaysOnTop: localMeta?.desktopAlwaysOnTop ?? true,
               updatedAtMs:
                   parsedMeta.updatedAtMs > 0 ? parsedMeta.updatedAtMs : fallbackTs,
@@ -2795,39 +3241,54 @@ class HomeWidgetService {
         }
       }
 
-      if (resolvedSlots.isEmpty) {
+      if (resolvedSlots.isEmpty && rawSlots == null) {
         final legacyPhotos = await resolvePhotoList(remoteMap['photos']);
         final primaryLocal = localSlotFlags[HomeWidgetConfig.defaultSlotId] ??
             current.activeSlot;
-        resolvedSlots.add(
-          HomeWidgetSlot(
-            slotId: primaryLocal.slotId,
-            name: primaryLocal.name,
-            photos: legacyPhotos,
-            currentIndex: (remoteMap['currentIndex'] as num?)?.toInt() ?? 0,
-            showTitle: remoteMap['showTitle'] != false,
-            intervalMinutes:
-                (remoteMap['intervalMinutes'] as num?)?.toInt() ??
-                current.intervalMinutes,
-            sourceLabel:
-                remoteMap['sourceLabel']?.toString().trim().isNotEmpty == true
-                    ? remoteMap['sourceLabel'].toString().trim()
-                    : current.sourceLabel,
-            shuffleOrder: remoteMap['shuffleOrder'] == true,
-            desktopWidgetVisible: primaryLocal.desktopWidgetVisible,
-            desktopAlwaysOnTop: primaryLocal.desktopAlwaysOnTop,
-            updatedAtMs: fallbackTs,
-          ),
-        );
+        if (!localOnlyIds.contains(primaryLocal.slotId)) {
+          final rawSec = (remoteMap['intervalSeconds'] as num?)?.toInt();
+          final rawMin = (remoteMap['intervalMinutes'] as num?)?.toInt();
+          final resolvedSec = rawSec ??
+              (rawMin != null
+                  ? (rawMin <= 0 ? 0 : rawMin * 60)
+                  : primaryLocal.intervalSeconds);
+          resolvedSlots.add(
+            primaryLocal.copyWith(
+              photos: legacyPhotos,
+              currentIndex: (remoteMap['currentIndex'] as num?)?.toInt() ??
+                  primaryLocal.currentIndex,
+              showTitle: remoteMap['showTitle'] != false,
+              intervalSeconds: resolvedSec,
+              sourceLabel:
+                  remoteMap['sourceLabel']?.toString().trim().isNotEmpty == true
+                      ? remoteMap['sourceLabel'].toString().trim()
+                      : primaryLocal.sourceLabel,
+              shuffleOrder: remoteMap['shuffleOrder'] == true,
+              desktopWidgetVisible: primaryLocal.desktopWidgetVisible,
+              desktopAlwaysOnTop: primaryLocal.desktopAlwaysOnTop,
+              updatedAtMs: fallbackTs,
+            ),
+          );
+        }
+      }
+
+      for (final localOnly in localOnlySlots) {
+        if (!resolvedSlots.any((s) => s.slotId == localOnly.slotId)) {
+          resolvedSlots.add(localOnly);
+        }
+      }
+      if (resolvedSlots.isEmpty) {
+        resolvedSlots.addAll(current.effectiveSlots);
       }
 
       final remoteSelected =
           remoteMap['selectedSlotId']?.toString().trim() ?? '';
-      final selectedSlotId = resolvedSlots.any((s) => s.slotId == remoteSelected)
-          ? remoteSelected
-          : (resolvedSlots.any((s) => s.slotId == current.selectedSlotId)
+      final selectedSlotId =
+          resolvedSlots.any((s) => s.slotId == current.selectedSlotId)
               ? current.selectedSlotId
-              : resolvedSlots.first.slotId);
+              : (resolvedSlots.any((s) => s.slotId == remoteSelected)
+                  ? remoteSelected
+                  : resolvedSlots.first.slotId);
 
       final nextConfig = current.copyWith(
         slots: resolvedSlots,
@@ -2930,28 +3391,32 @@ class HomeWidgetService {
     _desktopRotationTimer = null;
     if (!_initialized || !isDesktopPlatform) return;
     final rotatingSlots = config.effectiveSlots
-        .where((s) => s.intervalMinutes > 0 && s.itemCount > 1)
+        .where((s) => s.intervalSeconds > 0 && s.itemCount > 1)
         .toList();
     if (rotatingSlots.isEmpty) return;
 
-    var minMinutes = rotatingSlots.first.intervalMinutes;
+    var minSeconds = rotatingSlots.first.intervalSeconds;
     for (final s in rotatingSlots) {
-      if (s.intervalMinutes < minMinutes) minMinutes = s.intervalMinutes;
+      if (s.intervalSeconds < minSeconds) minSeconds = s.intervalSeconds;
       _lastDesktopStepAtMs.putIfAbsent(
         s.slotId,
         () => _nowProvider().millisecondsSinceEpoch,
       );
     }
 
+    final tickSeconds = minSeconds < 60
+        ? math.max(5, math.min(10, minSeconds))
+        : math.max(60, minSeconds);
+
     _desktopRotationTimer = Timer.periodic(
-      Duration(minutes: minMinutes),
+      Duration(seconds: tickSeconds),
       (_) {
         final nowMs = _nowProvider().millisecondsSinceEpoch;
         final latest = configNotifier.value;
         for (final slot in latest.effectiveSlots) {
-          if (slot.intervalMinutes <= 0 || slot.itemCount <= 1) continue;
+          if (slot.intervalSeconds <= 0 || slot.itemCount <= 1) continue;
           final lastMs = _lastDesktopStepAtMs[slot.slotId] ?? 0;
-          if ((nowMs - lastMs) >= slot.intervalMinutes * 60000) {
+          if ((nowMs - lastMs) >= slot.intervalSeconds * 1000) {
             _lastDesktopStepAtMs[slot.slotId] = nowMs;
             if (slot.shuffleOrder) {
               unawaited(shuffleNextPhoto(slotId: slot.slotId));
@@ -2992,9 +3457,22 @@ class HomeWidgetService {
         'showUpcomingList': active.showUpcomingList,
         'currentIndex': active.currentIndex,
         'showTitle': active.showTitle,
+        'showCounter': active.showCounter,
+        'showControls': active.showControls,
+        'showVideoBadge': active.showVideoBadge,
+        'intervalSeconds': active.intervalSeconds,
         'intervalMinutes': active.intervalMinutes,
         'sourceLabel': active.sourceLabel,
         'shuffleOrder': active.shuffleOrder,
+        'themePreset': active.themePreset,
+        'accentColorHex': active.accentColorHex,
+        'fitMode': active.fitMode,
+        'cornerRadius': active.cornerRadius,
+        'borderWidth': active.borderWidth,
+        'backgroundOpacity': active.backgroundOpacity,
+        'frameWidth': active.frameWidth,
+        'frameHeight': active.frameHeight,
+        'tapAction': active.tapAction,
         'desktopWidgetVisible': active.desktopWidgetVisible,
         'desktopAlwaysOnTop': active.desktopAlwaysOnTop,
       });

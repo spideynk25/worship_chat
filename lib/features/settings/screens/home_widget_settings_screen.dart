@@ -1,27 +1,30 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/bookmark/controller/bookmark_controller.dart';
+import 'package:worship_chat/features/dashboard/controller/event_controller.dart';
 import 'package:worship_chat/features/dashboard/utils/birthday_widget_sync_helper.dart';
 import 'package:worship_chat/features/group/controller/group_gallery_controller.dart';
 import 'package:worship_chat/features/home/screens/gallery_home_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
+import 'package:worship_chat/features/settings/widgets/home_widget_pickers.dart';
+import 'package:worship_chat/features/settings/widgets/home_widget_preview_card.dart';
+import 'package:worship_chat/features/settings/widgets/queendom_color_picker.dart';
 import 'package:worship_chat/models/bookmark_collection_model.dart';
 import 'package:worship_chat/models/bookmark_model.dart';
 import 'package:worship_chat/models/group.dart';
-import 'package:worship_chat/models/group_gallery_image.dart';
 
-/// Configures the Android Home Screen Photo Widget: live preview, pin-to-home
-/// button, Bookmark Collection / Group Gallery sync, and rotation interval.
+/// Clean 3-tab Home & Desktop Widget Studio with per-widget independent
+/// Content, Look & Feel, Timing, Tap Behavior, and Local-vs-Cloud Sync.
 class HomeWidgetSettingsScreen extends ConsumerStatefulWidget {
   static const String routeName = '/home-widget-settings';
 
@@ -34,19 +37,45 @@ class HomeWidgetSettingsScreen extends ConsumerStatefulWidget {
       _HomeWidgetSettingsScreenState();
 }
 
+enum _WidgetStudioTab { content, look, behavior }
+
 class _HomeWidgetSettingsScreenState
     extends ConsumerState<HomeWidgetSettingsScreen> {
   HomeWidgetNativeStatus _nativeStatus = const HomeWidgetNativeStatus();
+  _WidgetStudioTab _activeTab = _WidgetStudioTab.content;
   bool _isSyncing = false;
   bool _isCloudSyncing = false;
   String? _syncStatusText;
+  List<HomeWidgetBirthdayInput> _cachedCalendarBirthdays = const [];
 
-  static const _intervalOptions = <(int minutes, String label)>[
+  static const _sizePresets = <({String label, double w, double h})>[
+    (label: 'Compact', w: 200, h: 240),
+    (label: 'Portrait', w: 260, h: 320),
+    (label: 'Square', w: 260, h: 260),
+    (label: 'Wide', w: 360, h: 220),
+    (label: 'Large', w: 340, h: 420),
+  ];
+
+  static const _accentSwatches = <Color>[
+    Color(0xFFFF2D78),
+    Color(0xFFFFD700),
+    Color(0xFF38BDF8),
+    Color(0xFFA78BFA),
+    Color(0xFF00E676),
+    Color(0xFFFF7043),
+    Color(0xFFFFFFFF),
+  ];
+
+  static const _intervalPresets = <(int seconds, String label)>[
     (0, 'Manual Only'),
-    (30, 'Every 30m'),
-    (60, 'Every 1h'),
-    (360, 'Every 6h'),
-    (1440, 'Daily'),
+    (15, '15s'),
+    (60, '1m'),
+    (300, '5m'),
+    (900, '15m'),
+    (1800, 'Every 30m'),
+    (3600, 'Every 1h'),
+    (21600, 'Every 6h'),
+    (86400, 'Daily'),
   ];
 
   @override
@@ -65,16 +94,15 @@ class _HomeWidgetSettingsScreenState
       unawaited(HomeWidgetService.instance.syncFromCloud());
     }
     final status = await HomeWidgetService.instance.getNativeStatus();
-    if (mounted) {
-      setState(() => _nativeStatus = status);
-    }
+    if (!mounted) return;
+    setState(() => _nativeStatus = status);
   }
 
   Future<void> _syncCloudNow() async {
     if (_isCloudSyncing) return;
     final uid = safeCurrentUserId() ?? '';
     if (uid.isEmpty || Firebase.apps.isEmpty) {
-      AppSnackBar.warning(context, 'Sign in to sync your widget across devices.');
+      AppSnackBar.warning(context, 'Sign in to sync widgets across devices.');
       return;
     }
     setState(() => _isCloudSyncing = true);
@@ -83,30 +111,88 @@ class _HomeWidgetSettingsScreenState
       final status = await HomeWidgetService.instance.getNativeStatus();
       if (!mounted) return;
       setState(() => _nativeStatus = status);
-      final count = HomeWidgetService.instance.currentConfig.photos.length;
+      final syncedSlots = HomeWidgetService.instance.currentConfig.effectiveSlots
+          .where((s) => s.syncToCloud)
+          .length;
       AppSnackBar.success(
         context,
-        count > 0
-            ? 'Synced $count widget photo${count == 1 ? '' : 's'} with your cloud profile.'
-            : 'Widget cloud state is up to date.',
+        'Synced $syncedSlots cloud-enabled widget${syncedSlots == 1 ? '' : 's'}.',
         title: 'Cloud Synced',
       );
     } finally {
-      if (mounted) {
-        setState(() => _isCloudSyncing = false);
-      }
+      if (mounted) setState(() => _isCloudSyncing = false);
     }
   }
 
+  Future<void> _createNewWidget() async {
+    final spec = await showCreateWidgetSheet(context);
+    if (!mounted || spec == null) return;
+
+    if (spec.kind == HomeWidgetKind.birthday) {
+      setState(() {
+        _isSyncing = true;
+        _syncStatusText = 'Loading calendar birthdays & portraits...';
+      });
+      try {
+        final created = await HomeWidgetService.instance.createBirthdayWidgetSlot(
+          name: spec.name.isNotEmpty ? spec.name : null,
+          syncToCloud: spec.syncToCloud,
+        );
+        var count = 0;
+        try {
+          count = await syncBirthdaysFromWidgetRef(
+            ref,
+            slotId: created.slotId,
+            filter: 'all',
+          );
+        } catch (_) {}
+        final status = await HomeWidgetService.instance.getNativeStatus();
+        if (!mounted) return;
+        setState(() => _nativeStatus = status);
+        AppSnackBar.success(
+          context,
+          count > 0
+              ? 'Created "${created.name}" with $count birthday${count == 1 ? '' : 's'}.'
+              : 'Created "${created.name}".',
+          title: 'Birthday Widget Ready',
+        );
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isSyncing = false;
+            _syncStatusText = null;
+          });
+        }
+      }
+      return;
+    }
+
+    final created = await HomeWidgetService.instance.createWidgetSlot(
+      name: spec.name.isNotEmpty ? spec.name : null,
+      kind: HomeWidgetKind.media,
+      syncToCloud: spec.syncToCloud,
+    );
+    if (!mounted) return;
+    final status = await HomeWidgetService.instance.getNativeStatus();
+    if (!mounted) return;
+    setState(() {
+      _nativeStatus = status;
+      _activeTab = _WidgetStudioTab.content;
+    });
+    AppSnackBar.success(
+      context,
+      'Created "${created.name}". Add photos, videos, or pick a style for it.',
+      title: 'New Widget Ready',
+    );
+  }
+
   Future<void> _updateDesktopOptions({
-    String? slotId,
+    required String slotId,
     bool? visible,
     bool? alwaysOnTop,
   }) async {
-    final targetId =
-        slotId ?? HomeWidgetService.instance.currentConfig.activeSlot.slotId;
     final ok = await HomeWidgetService.instance.setDesktopWidgetOptions(
-      slotId: targetId,
+      slotId: slotId,
       visible: visible,
       alwaysOnTop: alwaysOnTop,
     );
@@ -125,7 +211,7 @@ class _HomeWidgetSettingsScreenState
     if (!HomeWidgetService.instance.isSupportedPlatform) {
       AppSnackBar.info(
         context,
-        'Photo widgets are supported on Android, macOS, and Windows.',
+        'Home widgets are supported on Android, macOS, and Windows.',
       );
       return;
     }
@@ -137,23 +223,19 @@ class _HomeWidgetSettingsScreenState
       if (!mounted) return;
       await _refreshState();
       if (!mounted) return;
+      final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
       if (shown) {
-        final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
         AppSnackBar.success(
           context,
           isMac
-              ? '"${slot.name}" floating frame shown on your desktop & available in the macOS menu bar.'
-              : '"${slot.name}" floating frame shown on your desktop & available in the Windows system tray.',
+              ? '"${slot.name}" frame is now active on your desktop & macOS menu bar.'
+              : '"${slot.name}" frame is now active on your desktop & Windows tray.',
           title: 'Desktop Widget Active',
-        );
-      } else {
-        AppSnackBar.info(
-          context,
-          'Desktop photo frame updated.',
         );
       }
       return;
     }
+
     final sent = await HomeWidgetService.instance.requestPinWidget(
       slotId: slot.slotId,
     );
@@ -168,90 +250,8 @@ class _HomeWidgetSettingsScreenState
     } else {
       AppSnackBar.info(
         context,
-        'Long-press your home screen → Widgets → Worship Chat Photo to add "${slot.name}".',
+        'Long-press your home screen → Widgets → Worship Chat to add "${slot.name}".',
       );
-    }
-  }
-
-  Future<void> _addNewWidgetSlot() async {
-    final created = await HomeWidgetService.instance.createWidgetSlot();
-    if (!mounted) return;
-    final status = await HomeWidgetService.instance.getNativeStatus();
-    if (!mounted) return;
-    setState(() => _nativeStatus = status);
-    AppSnackBar.success(
-      context,
-      'Created "${created.name}". Pin a bookmark, gallery video/photo, or sync a collection for it.',
-      title: 'New Widget Ready',
-    );
-  }
-
-  Future<void> _addBirthdayWidgetSlot() async {
-    setState(() {
-      _isSyncing = true;
-      _syncStatusText = 'Loading royal birthdays & caching celebrant portraits...';
-    });
-    try {
-      final created = await HomeWidgetService.instance.createBirthdayWidgetSlot();
-      var count = 0;
-      try {
-        count = await syncBirthdaysFromWidgetRef(
-          ref,
-          slotId: created.slotId,
-          filter: 'all',
-        );
-      } catch (_) {}
-      final status = await HomeWidgetService.instance.getNativeStatus();
-      if (!mounted) return;
-      setState(() => _nativeStatus = status);
-      AppSnackBar.success(
-        context,
-        count > 0
-            ? 'Created "${created.name}" with $count birthday${count == 1 ? '' : 's'}!'
-            : 'Created "${created.name}". Sync when connected to load birthdays.',
-        title: 'Birthday Widget Ready',
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSyncing = false;
-          _syncStatusText = null;
-        });
-      }
-    }
-  }
-
-  Future<void> _refreshBirthdaySlot(HomeWidgetSlot slot) async {
-    setState(() {
-      _isSyncing = true;
-      _syncStatusText = 'Refreshing birthdays for "${slot.name}"...';
-    });
-    try {
-      final count = await syncBirthdaysFromWidgetRef(
-        ref,
-        slotId: slot.slotId,
-        filter: slot.birthdayFilter,
-      );
-      if (!mounted) return;
-      final status = await HomeWidgetService.instance.getNativeStatus();
-      if (!mounted) return;
-      setState(() => _nativeStatus = status);
-      AppSnackBar.success(
-        context,
-        count > 0
-            ? 'Updated ${slot.name} with $count upcoming birthday${count == 1 ? '' : 's'}.'
-            : 'No matching birthdays found in calendar.',
-        title: 'Birthdays Updated',
-      );
-    } catch (e) {
-      if (mounted) AppSnackBar.error(context, 'Could not refresh birthdays: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSyncing = false;
-          _syncStatusText = null;
-        });
-      }
     }
   }
 
@@ -292,122 +292,67 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _pickCollectionToSync() async {
+  Future<void> _addFromGallery(HomeWidgetSlot slot) async {
+    if (Firebase.apps.isEmpty) {
+      AppSnackBar.warning(context, 'Connect to browse Queendom galleries.');
+      return;
+    }
+    final picked = await showUnifiedGalleryMediaSheet(
+      context,
+      ref,
+      targetSlot: slot,
+    );
+    if (!mounted || picked == null || picked.items.isEmpty) return;
+
+    setState(() {
+      _isSyncing = true;
+      _syncStatusText =
+          'Adding ${picked.items.length} item${picked.items.length == 1 ? '' : 's'} to ${slot.name}...';
+    });
+    try {
+      final added = await HomeWidgetService.instance.addItemsToSlot(
+        items: picked.items,
+        slotId: slot.slotId,
+        sourceLabel: picked.sourceLabel,
+      );
+      if (!mounted) return;
+      if (added > 0) {
+        AppSnackBar.success(
+          context,
+          'Added $added item${added == 1 ? '' : 's'} to "${slot.name}".',
+        );
+      } else {
+        AppSnackBar.warning(
+          context,
+          'Could not cache selected items for "${slot.name}".',
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Failed adding media: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncStatusText = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickBookmarkCollection(HomeWidgetSlot slot) async {
     final uid = safeCurrentUserId() ?? '';
     if (uid.isEmpty || Firebase.apps.isEmpty) {
       AppSnackBar.warning(context, 'Sign in to sync a bookmark collection.');
       return;
     }
+    final BookmarkCollectionModel? col =
+        await showBookmarkCollectionPicker(context, ref);
+    if (!mounted || col == null) return;
 
-    await showAiModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      accentColor: tabColor,
-      badgeIcon: Icons.collections_bookmark_rounded,
-      cueHint: 'picking a collection for your widget',
-      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-      builder: (sheetCtx) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Sync Bookmark Collection',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Flexible(
-                  child: StreamBuilder<List<BookmarkCollectionModel>>(
-                    stream: ref
-                        .read(bookmarkControllerProvider)
-                        .allCollections(),
-                    builder: (_, snap) {
-                      if (snap.connectionState == ConnectionState.waiting) {
-                        return const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(
-                            child: CircularProgressIndicator(color: tabColor),
-                          ),
-                        );
-                      }
-                      final collections = (snap.data ?? [])
-                          .where((c) => c.bookmarkIds.isNotEmpty)
-                          .toList();
-                      if (collections.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 20),
-                          child: Text(
-                            'No bookmark collections with photos found yet.',
-                            style: TextStyle(color: Colors.grey[400]),
-                          ),
-                        );
-                      }
-                      return ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: collections.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: Colors.white.withValues(alpha: 0.06),
-                        ),
-                        itemBuilder: (_, idx) {
-                          final col = collections[idx];
-                          return ListTile(
-                            leading: const Icon(
-                              Icons.collections_bookmark_rounded,
-                              color: Color(0xFFFFD700),
-                            ),
-                            title: Text(
-                              col.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${col.bookmarkIds.length} photos',
-                              style: TextStyle(
-                                color: Colors.grey[400],
-                                fontSize: 12,
-                              ),
-                            ),
-                            onTap: () {
-                              Navigator.pop(sheetCtx);
-                              _syncCollection(
-                                uid,
-                                col,
-                                HomeWidgetService
-                                    .instance.currentConfig.activeSlot.slotId,
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            );
-      },
-    );
-  }
-
-  Future<void> _syncCollection(
-    String uid,
-    BookmarkCollectionModel col,
-    String targetSlotId,
-  ) async {
-    final targetSlot =
-        HomeWidgetService.instance.currentConfig.slotById(targetSlotId);
     setState(() {
       _isSyncing = true;
-      _syncStatusText =
-          'Caching photos from "${col.name}" for ${targetSlot.name}...';
+      _syncStatusText = 'Caching "${col.name}" for ${slot.name}...';
     });
-
     try {
       final allBookmarks = await ref
           .read(bookmarkControllerProvider)
@@ -431,18 +376,18 @@ class _HomeWidgetSettingsScreenState
       final count = await HomeWidgetService.instance.syncPlaylist(
         items: items,
         sourceLabel: col.name,
-        slotId: targetSlotId,
+        slotId: slot.slotId,
       );
       if (!mounted) return;
       if (count > 0) {
         AppSnackBar.success(
           context,
-          'Synced $count photo${count == 1 ? '' : 's'} from "${col.name}" to ${targetSlot.name}.',
+          'Synced $count photo${count == 1 ? '' : 's'} from "${col.name}" to ${slot.name}.',
         );
       } else {
         AppSnackBar.warning(
           context,
-          'Could not cache any photos from "${col.name}".',
+          'Could not cache photos from "${col.name}".',
         );
       }
     } catch (e) {
@@ -457,119 +402,25 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _pickGroupGalleryToSync() async {
+  Future<void> _pickGroupGallery(HomeWidgetSlot slot) async {
     if (Firebase.apps.isEmpty) {
       AppSnackBar.warning(context, 'Connect to load group galleries.');
       return;
     }
+    final GroupModel? grp = await showGroupGalleryPicker(context, ref);
+    if (!mounted || grp == null) return;
 
-    final groupsFuture = ref.read(galleryGroupsProvider.future);
-    await showAiModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      accentColor: tabColor,
-      badgeIcon: Icons.photo_library_rounded,
-      cueHint: 'picking a gallery for your widget',
-      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-      builder: (sheetCtx) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Sync from Queendom / Group Gallery',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Flexible(
-                  child: FutureBuilder<List<GroupModel>>(
-                    future: groupsFuture,
-                    builder: (_, snap) {
-                      final groups = snap.data ?? const <GroupModel>[];
-                      if (snap.connectionState == ConnectionState.waiting &&
-                          groups.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(
-                            child: CircularProgressIndicator(color: tabColor),
-                          ),
-                        );
-                      }
-                      if (groups.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 20),
-                          child: Text(
-                            'No galleries found.',
-                            style: TextStyle(color: Colors.grey[400]),
-                          ),
-                        );
-                      }
-                      return ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: groups.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: Colors.white.withValues(alpha: 0.06),
-                        ),
-                        itemBuilder: (_, idx) {
-                          final grp = groups[idx];
-                          return ListTile(
-                            leading: const Icon(
-                              Icons.photo_library_rounded,
-                              color: tabColor,
-                            ),
-                            title: Text(
-                              grp.nameWithPosition.isNotEmpty
-                                  ? grp.nameWithPosition
-                                  : grp.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            onTap: () {
-                              Navigator.pop(sheetCtx);
-                              _syncGroupGallery(
-                                grp,
-                                HomeWidgetService
-                                    .instance.currentConfig.activeSlot.slotId,
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            );
-      },
-    );
-  }
-
-  Future<void> _syncGroupGallery(
-    GroupModel group,
-    String targetSlotId,
-  ) async {
-    final targetSlot =
-        HomeWidgetService.instance.currentConfig.slotById(targetSlotId);
-    final groupDisplayName = group.nameWithPosition.isNotEmpty
-        ? group.nameWithPosition
-        : group.name;
+    final groupDisplayName = grp.nameWithPosition.isNotEmpty
+        ? grp.nameWithPosition
+        : grp.name;
     setState(() {
       _isSyncing = true;
-      _syncStatusText =
-          'Caching latest photos from "$groupDisplayName" for ${targetSlot.name}...';
+      _syncStatusText = 'Caching "$groupDisplayName" for ${slot.name}...';
     });
-
     try {
       final images = await ref
           .read(groupGalleryControllerProvider)
-          .getMultiGalleryImages([group.groupId]);
+          .getMultiGalleryImages([grp.groupId]);
       final photoInputs = images
           .where((img) => !img.isVideo && img.imageUrl.trim().isNotEmpty)
           .map(
@@ -580,7 +431,7 @@ class _HomeWidgetSettingsScreenState
               subtitle: img.caption?.trim().isNotEmpty == true
                   ? img.caption!.trim()
                   : 'Gallery',
-              groupId: group.groupId,
+              groupId: grp.groupId,
               groupName: groupDisplayName,
             ),
           )
@@ -589,18 +440,18 @@ class _HomeWidgetSettingsScreenState
       final count = await HomeWidgetService.instance.syncPlaylist(
         items: photoInputs,
         sourceLabel: groupDisplayName,
-        slotId: targetSlotId,
+        slotId: slot.slotId,
       );
       if (!mounted) return;
       if (count > 0) {
         AppSnackBar.success(
           context,
-          'Synced $count photo${count == 1 ? '' : 's'} from "$groupDisplayName" to ${targetSlot.name}.',
+          'Synced $count photo${count == 1 ? '' : 's'} from "$groupDisplayName" to ${slot.name}.',
         );
       } else {
         AppSnackBar.warning(
           context,
-          'No downloadable photos found in "$groupDisplayName".',
+          'No downloadable photos in "$groupDisplayName".',
         );
       }
     } catch (e) {
@@ -615,493 +466,50 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Future<void> _pickIndividualMediaFromGallery() async {
-    if (Firebase.apps.isEmpty) {
-      AppSnackBar.warning(context, 'Connect to browse Queendom galleries.');
-      return;
-    }
-
-    final targetSlot = HomeWidgetService.instance.currentConfig.activeSlot;
-    final groupsFuture = ref.read(galleryGroupsProvider.future);
-    final selectedGroup = await showAiModalBottomSheet<({String? groupId, String label, List<GroupModel> groups})>(
-      context: context,
-      isScrollControlled: true,
-      accentColor: tabColor,
-      badgeIcon: Icons.perm_media_rounded,
-      cueHint: 'picking a gallery to add individual photos and videos',
-      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-      builder: (sheetCtx) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Add Photos & Videos to ${targetSlot.name}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Choose a gallery to pick individual photos & videos',
-              style: TextStyle(color: Colors.grey[400], fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            Flexible(
-              child: FutureBuilder<List<GroupModel>>(
-                future: groupsFuture,
-                builder: (_, snap) {
-                  final groups = snap.data ?? const <GroupModel>[];
-                  if (snap.connectionState == ConnectionState.waiting &&
-                      groups.isEmpty) {
-                    return const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(
-                        child: CircularProgressIndicator(color: tabColor),
-                      ),
-                    );
-                  }
-                  if (groups.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: Text(
-                        'No galleries found.',
-                        style: TextStyle(color: Colors.grey[400]),
-                      ),
-                    );
-                  }
-                  return ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: groups.length + 1,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      color: Colors.white.withValues(alpha: 0.06),
-                    ),
-                    itemBuilder: (_, idx) {
-                      if (idx == 0) {
-                        return ListTile(
-                          leading: const Icon(
-                            Icons.auto_awesome_rounded,
-                            color: Color(0xFFFFD700),
-                          ),
-                          title: const Text(
-                            'All Recent Photos & Videos',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          subtitle: Text(
-                            'Browse latest photos & videos across all galleries',
-                            style: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 11.5,
-                            ),
-                          ),
-                          onTap: () => Navigator.pop(sheetCtx, (
-                            groupId: null,
-                            label: 'Recent Gallery',
-                            groups: groups,
-                          )),
-                        );
-                      }
-                      final grp = groups[idx - 1];
-                      final label = grp.nameWithPosition.isNotEmpty
-                          ? grp.nameWithPosition
-                          : grp.name;
-                      return ListTile(
-                        leading: const Icon(
-                          Icons.photo_library_rounded,
-                          color: tabColor,
-                        ),
-                        title: Text(
-                          label,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        onTap: () => Navigator.pop(sheetCtx, (
-                          groupId: grp.groupId,
-                          label: label,
-                          groups: groups,
-                        )),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (!mounted || selectedGroup == null) return;
-    await _showGalleryMediaItemPicker(
-      targetSlotId: targetSlot.slotId,
-      groupId: selectedGroup.groupId,
-      sourceLabel: selectedGroup.label,
-      groups: selectedGroup.groups,
-    );
-  }
-
-  Future<void> _showGalleryMediaItemPicker({
-    required String targetSlotId,
-    required String? groupId,
-    required String sourceLabel,
-    required List<GroupModel> groups,
-  }) async {
-    final targetSlot =
-        HomeWidgetService.instance.currentConfig.slotById(targetSlotId);
-    final groupsById = {
-      for (final g in groups)
-        if (g.groupId.isNotEmpty) g.groupId: g,
-    };
-    final mediaFuture = groupId == null
-        ? ref.read(groupGalleryControllerProvider).getRecentGalleryPhotos(
-              groups: groups,
-              limit: 80,
-              limitPerGroup: 14,
-              maxGroupsToQuery: 24,
-              photosOnly: false,
-              saveCache: false,
-            )
-        : ref
-            .read(groupGalleryControllerProvider)
-            .getMultiGalleryImages([groupId]);
-
-    final selectedIds = <String>{};
-    var mediaFilter = 'all'; // 'all' | 'photos' | 'videos'
-    List<GroupGalleryImage> resolvedAll = const [];
-
-    final confirmed = await showAiModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      accentColor: const Color(0xFFFFD700),
-      badgeIcon: Icons.add_to_photos_rounded,
-      cueHint: 'selecting individual photos and videos for home widget',
-      contentPadding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (_, setSheetState) {
-            return SizedBox(
-              height: MediaQuery.sizeOf(context).height * 0.72,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              sourceLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              'Tap individual photos & videos to add to ${targetSlot.name}',
-                              style: TextStyle(
-                                color: Colors.grey[400],
-                                fontSize: 11.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      for (final opt in const [
-                        ('all', 'All'),
-                        ('photos', 'Photos'),
-                        ('videos', 'Videos'),
-                      ])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(opt.$2),
-                            selected: mediaFilter == opt.$1,
-                            showCheckmark: false,
-                            selectedColor: tabColor.withValues(alpha: 0.25),
-                            backgroundColor: const Color(0xFF0F0E17),
-                            side: BorderSide(
-                              color: mediaFilter == opt.$1
-                                  ? tabColor
-                                  : Colors.white12,
-                            ),
-                            labelStyle: TextStyle(
-                              color: mediaFilter == opt.$1
-                                  ? Colors.white
-                                  : Colors.grey[400],
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            onSelected: (_) =>
-                                setSheetState(() => mediaFilter = opt.$1),
-                          ),
-                        ),
-                      const Spacer(),
-                      if (selectedIds.isNotEmpty)
-                        TextButton(
-                          onPressed: () =>
-                              setSheetState(() => selectedIds.clear()),
-                          child: const Text(
-                            'Clear',
-                            style: TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: FutureBuilder<List<GroupGalleryImage>>(
-                      future: mediaFuture,
-                      builder: (_, snap) {
-                        if (snap.connectionState == ConnectionState.waiting &&
-                            resolvedAll.isEmpty) {
-                          return const Center(
-                            child: CircularProgressIndicator(color: tabColor),
-                          );
-                        }
-                        resolvedAll = snap.data ?? const [];
-                        final filtered = resolvedAll.where((m) {
-                          if (mediaFilter == 'photos') return !m.isVideo;
-                          if (mediaFilter == 'videos') return m.isVideo;
-                          return true;
-                        }).toList();
-
-                        if (filtered.isEmpty) {
-                          return Center(
-                            child: Text(
-                              mediaFilter == 'videos'
-                                  ? 'No videos in this gallery yet.'
-                                  : 'No photos or videos found.',
-                              style: TextStyle(color: Colors.grey[400]),
-                            ),
-                          );
-                        }
-
-                        return GridView.builder(
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                            childAspectRatio: 0.85,
-                          ),
-                          itemCount: filtered.length,
-                          itemBuilder: (_, i) {
-                            final item = filtered[i];
-                            final selected =
-                                selectedIds.contains(item.imageId);
-                            final thumbUrl = item.isVideo
-                                ? (getCloudinaryVideoThumbnailUrl(
-                                      item.imageUrl,
-                                      width: 360,
-                                    ) ??
-                                    item.imageUrl)
-                                : getOptimizedRoleplayImageUrl(
-                                    item.imageUrl,
-                                    width: 360,
-                                  );
-
-                            return GestureDetector(
-                              onTap: () => setSheetState(() {
-                                if (selected) {
-                                  selectedIds.remove(item.imageId);
-                                } else {
-                                  selectedIds.add(item.imageId);
-                                }
-                              }),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selected
-                                        ? const Color(0xFFFFD700)
-                                        : Colors.white12,
-                                    width: selected ? 2.2 : 0.8,
-                                  ),
-                                  color: const Color(0xFF1A1926),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    CachedNetworkImage(
-                                      imageUrl: thumbUrl,
-                                      fit: BoxFit.cover,
-                                      errorWidget: (_, _, _) => Center(
-                                        child: Icon(
-                                          item.isVideo
-                                              ? Icons.videocam_rounded
-                                              : Icons.broken_image_outlined,
-                                          color: Colors.white30,
-                                        ),
-                                      ),
-                                    ),
-                                    if (item.isVideo)
-                                      Positioned(
-                                        bottom: 5,
-                                        left: 5,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black87,
-                                            borderRadius:
-                                                BorderRadius.circular(5),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.play_arrow_rounded,
-                                                color: Color(0xFFFFD700),
-                                                size: 12,
-                                              ),
-                                              SizedBox(width: 2),
-                                              Text(
-                                                'VIDEO',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    Positioned(
-                                      top: 5,
-                                      right: 5,
-                                      child: Container(
-                                        width: 22,
-                                        height: 22,
-                                        decoration: BoxDecoration(
-                                          color: selected
-                                              ? const Color(0xFFFFD700)
-                                              : Colors.black54,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 1.4,
-                                          ),
-                                        ),
-                                        child: selected
-                                            ? const Icon(
-                                                Icons.check_rounded,
-                                                size: 14,
-                                                color: Colors.black,
-                                              )
-                                            : null,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: tabColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: selectedIds.isEmpty
-                        ? null
-                        : () => Navigator.pop(sheetCtx, true),
-                    icon: const Icon(Icons.widgets_rounded, size: 18),
-                    label: Text(
-                      selectedIds.isEmpty
-                          ? 'Select Photos or Videos Above'
-                          : 'Add ${selectedIds.length} Item${selectedIds.length == 1 ? '' : 's'} to ${targetSlot.name}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    if (!mounted || confirmed != true || selectedIds.isEmpty) return;
-    final chosenItems = resolvedAll
-        .where((img) => selectedIds.contains(img.imageId))
-        .toList();
-    if (chosenItems.isEmpty) return;
-
-    setState(() {
-      _isSyncing = true;
-      _syncStatusText =
-          'Adding ${chosenItems.length} gallery item${chosenItems.length == 1 ? '' : 's'} to ${targetSlot.name}...';
-    });
-
+  Future<void> _pickLocalDeviceMedia(HomeWidgetSlot slot) async {
     try {
-      final inputs = chosenItems.map((img) {
-        final originGroup = groupsById[img.groupId];
-        final gName = originGroup != null && originGroup.nameWithPosition.isNotEmpty
-            ? originGroup.nameWithPosition
-            : sourceLabel;
-        final cap = (img.caption ?? '').trim();
-        return HomeWidgetPhotoInput(
-          id: 'gal_${img.imageId}',
-          imageUrl: img.imageUrl,
-          thumbnailUrl: img.isVideo
-              ? getCloudinaryVideoThumbnailUrl(img.imageUrl)
-              : null,
-          mediaType: img.isVideo ? 'video' : 'image',
-          title: cap.isNotEmpty ? cap : gName,
-          subtitle: img.isVideo ? 'Queendom Video' : 'Queendom Gallery',
-          groupId: img.groupId,
-          groupName: gName,
-        );
-      }).toList();
-
-      final added = await HomeWidgetService.instance.addItemsToSlot(
-        items: inputs,
-        slotId: targetSlotId,
-        sourceLabel: sourceLabel,
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: 'Pick Photos or Videos for ${slot.name}',
+        type: FileType.media,
       );
-      if (!mounted) return;
-      if (added > 0) {
-        AppSnackBar.success(
-          context,
-          'Added $added item${added == 1 ? '' : 's'} to "${targetSlot.name}".',
-        );
-      } else {
-        AppSnackBar.warning(
-          context,
-          'Could not cache selected items for "${targetSlot.name}".',
+      if (!mounted || picked.isEmpty) return;
+
+      final inputs = <HomeWidgetPhotoInput>[];
+      for (final file in picked) {
+        final path = file.path?.trim() ?? '';
+        if (path.isEmpty) continue;
+        final fileObj = File(path);
+        if (!fileObj.existsSync()) continue;
+        final isVid = looksLikeVideoPathOrUrl(path);
+        final fileName = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+        inputs.add(
+          HomeWidgetPhotoInput(
+            id: 'local_${file.name}_${fileObj.lengthSync()}',
+            localPath: path,
+            mediaType: isVid ? 'video' : 'image',
+            title: fileName.isNotEmpty ? fileName : 'Local Media',
+            subtitle: 'This Device',
+          ),
         );
       }
+      if (inputs.isEmpty) return;
+
+      setState(() {
+        _isSyncing = true;
+        _syncStatusText = 'Adding local files to ${slot.name}...';
+      });
+      final added = await HomeWidgetService.instance.addItemsToSlot(
+        items: inputs,
+        slotId: slot.slotId,
+        sourceLabel: 'Device Photos',
+      );
+      if (!mounted) return;
+      AppSnackBar.success(
+        context,
+        'Added $added local item${added == 1 ? '' : 's'} to "${slot.name}".',
+      );
     } catch (e) {
-      if (mounted) AppSnackBar.error(context, 'Failed adding media: $e');
+      if (mounted) AppSnackBar.error(context, 'Could not add local media: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -1112,201 +520,111 @@ class _HomeWidgetSettingsScreenState
     }
   }
 
-  Widget _buildWidgetSwitcher(HomeWidgetConfig config, HomeWidgetSlot activeSlot) {
-    final slots = config.effectiveSlots;
-    final isDesktop =
-        HomeWidgetService.instance.isDesktopPlatform ||
-        _nativeStatus.desktopSupported;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            SettingsScreen.buildSectionTitle(
-              'YOUR WIDGETS (${slots.length})',
-            ),
-            Wrap(
-              spacing: 2,
-              children: [
-                TextButton.icon(
-                  onPressed: _isSyncing ? null : _addBirthdayWidgetSlot,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFFF4D8D),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  ),
-                  icon: const Icon(Icons.cake_rounded, size: 15),
-                  label: const Text(
-                    'Add Birthdays',
-                    style:
-                        TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: _isSyncing ? null : _addNewWidgetSlot,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFFFD700),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  ),
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 15),
-                  label: const Text(
-                    'Add Widget',
-                    style:
-                        TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final slot in slots)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _buildSlotChip(
-                    slot: slot,
-                    selected: slot.slotId == activeSlot.slotId,
-                    isActiveOnPlatform: isDesktop
-                        ? (_nativeStatus.slotDesktopVisible[slot.slotId] ??
-                            slot.desktopWidgetVisible)
-                        : (slot.isBirthdayWidget
-                            ? _nativeStatus.isBirthdayPlacedOnAndroid
-                            : _nativeStatus.isSlotPlacedOnAndroid(slot.slotId)),
-                    canDelete: slots.length > 1,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
+  Future<List<HomeWidgetBirthdayInput>> _loadAllCalendarBirthdays() async {
+    if (Firebase.apps.isEmpty) return _cachedCalendarBirthdays;
+    try {
+      var eventState = ref.read(eventControllerProvider);
+      if (eventState.events.isEmpty && !eventState.isLoading) {
+        await ref.read(eventControllerProvider.notifier).loadEvents();
+        eventState = ref.read(eventControllerProvider);
+      }
+      final allEvents =
+          eventState.events.values.expand((list) => list).toSet().toList();
+      final groups = ref.read(galleryGroupsProvider).value ?? const <GroupModel>[];
+      final inputs = buildBirthdayWidgetInputs(events: allEvents, groups: groups);
+      _cachedCalendarBirthdays = inputs;
+      return inputs;
+    } catch (_) {
+      return _cachedCalendarBirthdays;
+    }
   }
 
-  Widget _buildSlotChip({
-    required HomeWidgetSlot slot,
-    required bool selected,
-    required bool isActiveOnPlatform,
-    required bool canDelete,
-  }) {
-    final String countLabel;
-    if (slot.isBirthdayWidget) {
-      countLabel = slot.birthdays.isEmpty
-          ? 'No birthdays'
-          : (slot.birthdays.length == 1
-              ? '1 birthday'
-              : '${slot.birthdays.length} birthdays');
-    } else {
-      final videoCount = slot.photos.where((p) => p.isVideo).length;
-      if (slot.photos.isEmpty) {
-        countLabel = 'Empty';
-      } else if (videoCount > 0) {
-        countLabel =
-            '${slot.photos.length} items ($videoCount vid${videoCount == 1 ? '' : 's'})';
-      } else {
-        countLabel = slot.photos.length == 1
-            ? '1 photo'
-            : '${slot.photos.length} photos';
+  Future<void> _refreshBirthdaySlot(HomeWidgetSlot slot) async {
+    setState(() {
+      _isSyncing = true;
+      _syncStatusText = 'Refreshing birthdays for "${slot.name}"...';
+    });
+    try {
+      final count = await syncBirthdaysFromWidgetRef(
+        ref,
+        slotId: slot.slotId,
+        filter: slot.birthdayFilter,
+      );
+      await _loadAllCalendarBirthdays();
+      if (!mounted) return;
+      final status = await HomeWidgetService.instance.getNativeStatus();
+      if (!mounted) return;
+      setState(() => _nativeStatus = status);
+      AppSnackBar.success(
+        context,
+        count > 0
+            ? 'Updated ${slot.name} with $count birthday${count == 1 ? '' : 's'}.'
+            : 'No matching birthdays found for current filter.',
+        title: 'Birthdays Updated',
+      );
+    } catch (e) {
+      if (mounted) AppSnackBar.error(context, 'Could not refresh birthdays: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncStatusText = null;
+        });
       }
     }
-    return GestureDetector(
-      onTap: () => HomeWidgetService.instance.selectSlot(slot.slotId),
-      onLongPress: () => _promptRenameSlot(slot),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? tabColor.withValues(alpha: 0.22)
-              : const Color(0xFF161426),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? tabColor
-                : Colors.white.withValues(alpha: 0.12),
-            width: selected ? 1.4 : 0.9,
+  }
+
+  Future<void> _openDynamicBirthdayFilter(HomeWidgetSlot slot) async {
+    setState(() {
+      _isSyncing = true;
+      _syncStatusText = 'Loading celebrants & queendoms...';
+    });
+    final all = await _loadAllCalendarBirthdays();
+    if (!mounted) return;
+    setState(() {
+      _isSyncing = false;
+      _syncStatusText = null;
+    });
+
+    final fallbackFromSlot = slot.birthdays
+        .map(
+          (b) => HomeWidgetBirthdayInput(
+            id: b.id,
+            celebrantName: b.celebrantName,
+            title: b.title,
+            month: b.month,
+            day: b.day,
+            year: b.year,
+            isRecurring: b.isRecurring,
+            groupId: b.groupId,
+            groupName: b.groupName,
+            queendom: b.queendom,
+            avatarUrl: b.avatarUrl,
+            localAvatarPath: b.localAvatarPath,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isActiveOnPlatform
-                    ? const Color(0xFF00E676)
-                    : Colors.white24,
-              ),
-            ),
-            if (slot.isBirthdayWidget) ...[
-              const SizedBox(width: 6),
-              const Icon(
-                Icons.cake_rounded,
-                size: 14,
-                color: Color(0xFFFF4D8D),
-              ),
-            ],
-            const SizedBox(width: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  slot.name,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  countLabel,
-                  style: TextStyle(
-                    color: selected ? const Color(0xFFFFD700) : Colors.grey[400],
-                    fontSize: 10.5,
-                  ),
-                ),
-              ],
-            ),
-            if (selected) ...[
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: () => _promptRenameSlot(slot),
-                child: const Icon(
-                  Icons.edit_rounded,
-                  size: 14,
-                  color: Colors.white70,
-                ),
-              ),
-              if (canDelete) ...[
-                const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: () =>
-                      HomeWidgetService.instance.deleteWidgetSlot(slot.slotId),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 15,
-                    color: Colors.redAccent,
-                  ),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
+        )
+        .toList();
+
+    final result = await showDynamicBirthdayFilterSheet(
+      context,
+      slot: slot,
+      allBirthdays: all.isNotEmpty ? all : fallbackFromSlot,
+    );
+    if (!mounted || result == null) return;
+
+    await HomeWidgetService.instance.updateBirthdayPreferences(
+      slotId: slot.slotId,
+      birthdayFilter: result.filter,
+      selectedQueendomFilter: result.queendom,
+      selectedBirthdayIds: result.selectedIds,
+      refreshEntries: all.isNotEmpty ? all : fallbackFromSlot,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final isWide = DesktopLayout.isWideViewport(context, minWidth: 760);
+
     return Scaffold(
       backgroundColor: const Color(0xFF0F0E17),
       appBar: AppBar(
@@ -1328,985 +646,393 @@ class _HomeWidgetSettingsScreenState
           ),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Sync Across Devices Now',
+            onPressed: _isCloudSyncing ? null : _syncCloudNow,
+            icon: _isCloudSyncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF38BDF8),
+                    ),
+                  )
+                : const Icon(
+                    Icons.cloud_sync_rounded,
+                    color: Color(0xFF38BDF8),
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: TextButton.icon(
+              onPressed: _isSyncing ? null : _createNewWidget,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFFD700),
+                backgroundColor:
+                    const Color(0xFFFFD700).withValues(alpha: 0.12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text(
+                'New Widget',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
       ),
       body: ValueListenableBuilder<HomeWidgetConfig>(
         valueListenable: HomeWidgetService.instance.configNotifier,
         builder: (context, config, _) {
           final activeSlot = config.activeSlot;
           return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildWidgetSwitcher(config, activeSlot),
-                  const SizedBox(height: 16),
-                  if (activeSlot.isBirthdayWidget)
-                    _buildBirthdayPreviewCard(activeSlot)
-                  else
-                    _buildPreviewCard(activeSlot),
-                  const SizedBox(height: 16),
-                  _buildPinBanner(config, activeSlot),
-                  if (_isSyncing) ...[
-                    const SizedBox(height: 14),
-                    SettingsScreen.buildCard([
-                      Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: tabColor,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _syncStatusText ?? 'Syncing widget media...',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ]),
-                  ],
-                  const SizedBox(height: 22),
-                  if (activeSlot.isBirthdayWidget) ...[
-                    SettingsScreen.buildSectionTitle('BIRTHDAY SOURCE & SYNC'),
-                    const SizedBox(height: 10),
-                    SettingsScreen.buildCard([
-                      SettingsScreen.buildRow(
-                        icon: Icons.cake_rounded,
-                        iconColor: const Color(0xFFFF4D8D),
-                        title: 'Refresh Birthdays from Calendar',
-                        subtitle:
-                            'Sync upcoming celebrations and portraits to ${activeSlot.name}',
-                        onTap: _isSyncing
-                            ? null
-                            : () => _refreshBirthdaySlot(activeSlot),
-                      ),
-                      Divider(
-                        height: 1,
-                        indent: 62,
-                        endIndent: 14,
-                        color: Colors.white.withValues(alpha: 0.07),
-                      ),
-                      SettingsScreen.buildRow(
-                        icon: Icons.cloud_sync_rounded,
-                        iconColor: const Color(0xFF38BDF8),
-                        title: _isCloudSyncing
-                            ? 'Syncing Cloud Widget...'
-                            : 'Sync Across Devices Now',
-                        subtitle: config.updatedAtMs > 0
-                            ? 'Shared across Android, macOS & Windows (${config.effectiveSlots.length} widget${config.effectiveSlots.length == 1 ? '' : 's'})'
-                            : 'Pull & push widget slots & rotation settings via cloud',
-                        onTap: _isCloudSyncing ? null : _syncCloudNow,
-                      ),
-                    ]),
-                    const SizedBox(height: 22),
-                    SettingsScreen.buildSectionTitle('BIRTHDAY PREFERENCES'),
-                    const SizedBox(height: 10),
-                    SettingsScreen.buildCard([
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Celebrant Filter',
-                              style: TextStyle(
-                                color: Colors.grey[300],
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: const [
-                                ('all', 'All Birthdays'),
-                                ('pooja', 'Queen Pooja'),
-                                ('rashmika', 'Queen Rashmika'),
-                              ].map((opt) {
-                                final selected =
-                                    activeSlot.birthdayFilter == opt.$1;
-                                return ChoiceChip(
-                                  label: Text(opt.$2),
-                                  selected: selected,
-                                  showCheckmark: false,
-                                  selectedColor:
-                                      tabColor.withValues(alpha: 0.25),
-                                  backgroundColor: const Color(0xFF0F0E17),
-                                  side: BorderSide(
-                                    color: selected
-                                        ? tabColor
-                                        : Colors.white.withValues(alpha: 0.12),
-                                  ),
-                                  labelStyle: TextStyle(
-                                    color:
-                                        selected ? Colors.white : Colors.grey[400],
-                                    fontSize: 12,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                  ),
-                                  onSelected: (_) async {
-                                    await HomeWidgetService.instance
-                                        .updateBirthdayPreferences(
-                                      slotId: activeSlot.slotId,
-                                      birthdayFilter: opt.$1,
-                                    );
-                                    if (mounted &&
-                                        Firebase.apps.isNotEmpty) {
-                                      unawaited(_refreshBirthdaySlot(
-                                        HomeWidgetService.instance.currentConfig
-                                            .slotById(activeSlot.slotId),
-                                      ));
-                                    }
-                                  },
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Divider(
-                        height: 1,
-                        indent: 14,
-                        endIndent: 14,
-                        color: Colors.white.withValues(alpha: 0.07),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Show Upcoming Birthdays List',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Display the next 2 upcoming celebrations below today\'s card',
-                                    style: TextStyle(
-                                      color: Colors.grey[400],
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Switch(
-                              value: activeSlot.showUpcomingList,
-                              activeTrackColor:
-                                  tabColor.withValues(alpha: 0.55),
-                              activeThumbColor: tabColor,
-                              onChanged: (v) => HomeWidgetService.instance
-                                  .updateBirthdayPreferences(
-                                slotId: activeSlot.slotId,
-                                showUpcomingList: v,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ]),
-                    if (activeSlot.birthdays.isNotEmpty) ...[
-                      const SizedBox(height: 22),
-                      SettingsScreen.buildSectionTitle(
-                        'BIRTHDAY QUEUE (${activeSlot.birthdays.length})',
-                      ),
-                      const SizedBox(height: 8),
-                      _buildBirthdayQueueList(activeSlot),
-                    ],
-                  ] else ...[
-                  SettingsScreen.buildSectionTitle('SYNC SOURCE'),
-                  const SizedBox(height: 10),
-                  SettingsScreen.buildCard([
-                    SettingsScreen.buildRow(
-                      icon: Icons.add_to_photos_rounded,
-                      iconColor: const Color(0xFF00E676),
-                      title: 'Add Photos & Videos from Gallery',
-                      subtitle:
-                          'Pick individual photos and videos to add to ${activeSlot.name}',
-                      onTap: _isSyncing ? null : _pickIndividualMediaFromGallery,
-                    ),
-                    Divider(
-                      height: 1,
-                      indent: 62,
-                      endIndent: 14,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                    SettingsScreen.buildRow(
-                      icon: Icons.collections_bookmark_rounded,
-                      iconColor: const Color(0xFFFFD700),
-                      title: 'Sync Bookmark Collection',
-                      subtitle:
-                          'Rotate photos from any saved Bookmark collection on ${activeSlot.name}',
-                      onTap: _isSyncing ? null : _pickCollectionToSync,
-                    ),
-                    Divider(
-                      height: 1,
-                      indent: 62,
-                      endIndent: 14,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                    SettingsScreen.buildRow(
-                      icon: Icons.photo_library_rounded,
-                      iconColor: tabColor,
-                      title: 'Sync Group Gallery',
-                      subtitle:
-                          'Use the latest 24 photos from any Queendom gallery on ${activeSlot.name}',
-                      onTap: _isSyncing ? null : _pickGroupGalleryToSync,
-                    ),
-                    Divider(
-                      height: 1,
-                      indent: 62,
-                      endIndent: 14,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                    SettingsScreen.buildRow(
-                      icon: Icons.cloud_sync_rounded,
-                      iconColor: const Color(0xFF38BDF8),
-                      title: _isCloudSyncing
-                          ? 'Syncing Cloud Widget...'
-                          : 'Sync Across Devices Now',
-                      subtitle: config.updatedAtMs > 0
-                          ? 'Shared across Android, macOS & Windows (${config.effectiveSlots.length} widget${config.effectiveSlots.length == 1 ? '' : 's'})'
-                          : 'Pull & push widget slots & rotation settings via cloud',
-                      onTap: _isCloudSyncing ? null : _syncCloudNow,
-                    ),
-                  ]),
-                  const SizedBox(height: 22),
-                  SettingsScreen.buildSectionTitle('WIDGET PREFERENCES'),
-                  const SizedBox(height: 10),
-                  SettingsScreen.buildCard([
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Auto-Rotation Interval',
-                            style: TextStyle(
-                              color: Colors.grey[300],
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _intervalOptions.map((opt) {
-                              final selected =
-                                  activeSlot.intervalMinutes == opt.$1;
-                              return ChoiceChip(
-                                label: Text(opt.$2),
-                                selected: selected,
-                                showCheckmark: false,
-                                selectedColor:
-                                    tabColor.withValues(alpha: 0.25),
-                                backgroundColor: const Color(0xFF0F0E17),
-                                side: BorderSide(
-                                  color: selected
-                                      ? tabColor
-                                      : Colors.white.withValues(alpha: 0.12),
-                                ),
-                                labelStyle: TextStyle(
-                                  color: selected ? Colors.white : Colors.grey[400],
-                                  fontSize: 12,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                                onSelected: (_) => HomeWidgetService.instance
-                                    .updatePreferences(
-                                      slotId: activeSlot.slotId,
-                                      intervalMinutes: opt.$1,
-                                    ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(
-                      height: 1,
-                      indent: 14,
-                      endIndent: 14,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Show Photo Caption',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  'Display label and photo counter on widget',
-                                  style: TextStyle(
-                                    color: Colors.grey[400],
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Switch(
-                            value: activeSlot.showTitle,
-                            activeTrackColor: tabColor.withValues(alpha: 0.55),
-                            activeThumbColor: tabColor,
-                            onChanged: (v) => HomeWidgetService.instance
-                                .updatePreferences(
-                                  slotId: activeSlot.slotId,
-                                  showTitle: v,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(
-                      height: 1,
-                      indent: 14,
-                      endIndent: 14,
-                      color: Colors.white.withValues(alpha: 0.07),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Shuffle Rotation Order',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  'Pick a random photo instead of strict sequence',
-                                  style: TextStyle(
-                                    color: Colors.grey[400],
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Switch(
-                            value: activeSlot.shuffleOrder,
-                            activeTrackColor: tabColor.withValues(alpha: 0.55),
-                            activeThumbColor: tabColor,
-                            onChanged: (v) => HomeWidgetService.instance
-                                .updatePreferences(
-                                  slotId: activeSlot.slotId,
-                                  shuffleOrder: v,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ]),
-                  if (activeSlot.photos.isNotEmpty) ...[
-                    const SizedBox(height: 22),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        SettingsScreen.buildSectionTitle(
-                          'WIDGET PLAYLIST (${activeSlot.photos.length})',
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton.icon(
-                              onPressed: _isSyncing
-                                  ? null
-                                  : _pickIndividualMediaFromGallery,
-                              icon: const Icon(
-                                Icons.add_rounded,
-                                size: 15,
-                                color: Color(0xFF00E676),
-                              ),
-                              label: const Text(
-                                'Add Media',
-                                style: TextStyle(
-                                  color: Color(0xFF00E676),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  HomeWidgetService.instance.clearAll(
-                                slotId: activeSlot.slotId,
-                              ),
-                              child: const Text(
-                                'Clear All',
-                                style: TextStyle(
-                                  color: Colors.redAccent,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    _buildPlaylistGrid(activeSlot),
-                  ],
-                  ],
-                ],
-              ),
-            ),
+            child: isWide
+                ? _buildWideStudio(config, activeSlot)
+                : _buildNarrowStudio(config, activeSlot),
           );
         },
       ),
     );
   }
 
-  Widget _buildBirthdayPreviewCard(HomeWidgetSlot slot) {
-    final active = slot.birthdays.isEmpty
-        ? null
-        : slot.birthdays[slot.currentIndex.clamp(0, slot.birthdays.length - 1)];
-    final hasAvatar = active != null &&
-        active.localAvatarPath.isNotEmpty &&
-        File(active.localAvatarPath).existsSync();
-    final days = active?.computeDaysUntil() ?? -1;
-    final badgeText = days == 0
-        ? 'TODAY 🎂'
-        : (days == 1 ? 'TOMORROW' : (days > 1 ? 'IN $days DAYS' : 'BIRTHDAYS'));
-
-    return Center(
-      child: Container(
-        width: 244,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF211734), Color(0xFF161426)],
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: const Color(0xFFFF4D8D).withValues(alpha: 0.5),
-            width: 1.3,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFFF4D8D).withValues(alpha: 0.16),
-              blurRadius: 20,
-              offset: const Offset(0, 6),
+  Widget _buildWideStudio(HomeWidgetConfig config, HomeWidgetSlot activeSlot) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          width: 356,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 10, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildWidgetDeck(config, activeSlot, vertical: true),
+                const SizedBox(height: 16),
+                _buildLivePreviewSection(activeSlot),
+                const SizedBox(height: 14),
+                _buildPlacementCard(config, activeSlot),
+              ],
             ),
-          ],
+          ),
         ),
-        child: active == null
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.cake_rounded,
-                    color: Color(0xFFFF4D8D),
-                    size: 36,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'No Birthdays Synced',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Tap "Refresh Birthdays from Calendar" below to populate ${slot.name}.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey[400], fontSize: 11),
-                  ),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: (days == 0
-                                  ? const Color(0xFFFF2D78)
-                                  : const Color(0xFFFFD700))
-                              .withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          badgeText,
-                          style: TextStyle(
-                            color: days == 0
-                                ? const Color(0xFFFF6B9D)
-                                : const Color(0xFFFFD700),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      if (slot.birthdays.length > 1) ...[
-                        _buildPreviewControlButton(
-                          icon: Icons.chevron_left_rounded,
-                          tooltip: 'Previous birthday',
-                          onTap: () => HomeWidgetService.instance
-                              .previousPhoto(slotId: slot.slotId),
-                        ),
-                        const SizedBox(width: 5),
-                        _buildPreviewControlButton(
-                          icon: Icons.chevron_right_rounded,
-                          tooltip: 'Next birthday',
-                          onTap: () => HomeWidgetService.instance
-                              .nextPhoto(slotId: slot.slotId),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFFFFD700),
-                        width: 2,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: hasAvatar
-                        ? Image.file(
-                            File(active.localAvatarPath),
-                            fit: BoxFit.cover,
-                          )
-                        : Container(
-                            color: const Color(0xFF282040),
-                            child: const Icon(
-                              Icons.cake_rounded,
-                              color: Color(0xFFFFD700),
-                              size: 28,
-                            ),
-                          ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    active.celebrantName,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    days == 0
-                        ? '${active.dateLabel()} • Celebrating Today 🎉'
-                        : active.dateLabel(),
-                    style: const TextStyle(
-                      color: Color(0xFFFF6B9D),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (slot.showUpcomingList && slot.birthdays.length > 1) ...[
-                    const SizedBox(height: 10),
-                    Divider(
-                      height: 1,
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                    const SizedBox(height: 8),
-                    for (int off = 1; off <= 2; off++)
-                      if (slot.birthdays.length > off)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              () {
-                                final u = slot.birthdays[(slot.currentIndex + off) %
-                                    slot.birthdays.length];
-                                return '• ${u.celebrantName} — ${u.dateLabel()} (${u.countdownLabel()})';
-                              }(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.grey[300],
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ),
-                  ],
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildBirthdayQueueList(HomeWidgetSlot slot) {
-    return SettingsScreen.buildCard([
-      for (int i = 0; i < slot.birthdays.length; i++) ...[
-        if (i > 0)
-          Divider(
-            height: 1,
-            indent: 58,
-            endIndent: 14,
-            color: Colors.white.withValues(alpha: 0.06),
-          ),
-        Material(
-          type: MaterialType.transparency,
-          child: ListTile(
-            selected: i == slot.currentIndex,
-            selectedTileColor: tabColor.withValues(alpha: 0.14),
-            leading: CircleAvatar(
-              radius: 18,
-              backgroundColor: const Color(0xFF282040),
-              backgroundImage: slot.birthdays[i].localAvatarPath.isNotEmpty &&
-                      File(slot.birthdays[i].localAvatarPath).existsSync()
-                  ? FileImage(File(slot.birthdays[i].localAvatarPath))
-                  : null,
-              child: slot.birthdays[i].localAvatarPath.isEmpty ||
-                      !File(slot.birthdays[i].localAvatarPath).existsSync()
-                  ? const Icon(
-                      Icons.cake_rounded,
-                      color: Color(0xFFFFD700),
-                      size: 16,
-                    )
-                  : null,
-            ),
-            title: Text(
-              slot.birthdays[i].celebrantName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              '${slot.birthdays[i].dateLabel()} • ${slot.birthdays[i].countdownLabel()}',
-              style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
-            ),
-            trailing: i == slot.currentIndex
-                ? const Text(
-                    'Showing',
-                    style: TextStyle(
-                      color: Color(0xFFFFD700),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-                : null,
-            onTap: () => HomeWidgetService.instance.selectIndex(
-              i,
-              slotId: slot.slotId,
+        VerticalDivider(
+          width: 1,
+          color: Colors.white.withValues(alpha: 0.08),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildStudioHeaderRow(activeSlot),
+                const SizedBox(height: 14),
+                _buildStudioTabBar(activeSlot),
+                if (_isSyncing) _buildSyncBanner(),
+                const SizedBox(height: 16),
+                _buildActiveTabBody(config, activeSlot),
+              ],
             ),
           ),
         ),
       ],
-    ]);
+    );
   }
 
-  Widget _buildPreviewCard(HomeWidgetSlot slot) {
-    final activePhoto = slot.photos.isEmpty
-        ? null
-        : slot.photos[slot.currentIndex.clamp(0, slot.photos.length - 1)];
-    final hasFile =
-        activePhoto != null && File(activePhoto.localPath).existsSync();
-
-    return Center(
-      child: Container(
-        width: 188,
-        height: 236,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161426),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: tabColor.withValues(alpha: 0.4),
-            width: 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: tabColor.withValues(alpha: 0.16),
-              blurRadius: 20,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (hasFile)
-              Image.file(
-                File(activePhoto.localPath),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  color: const Color(0xFF161426),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    activePhoto.isVideo
-                        ? Icons.videocam_rounded
-                        : Icons.broken_image_outlined,
-                    color: Colors.white38,
-                    size: 32,
-                  ),
-                ),
-              )
-            else
-              Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.widgets_rounded,
-                        color: tabColor.withValues(alpha: 0.8),
-                        size: 34,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'No Photos Pinned',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Sync a collection below or pin photos/videos from any viewer for ${slot.name}',
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.grey[400],
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (activePhoto != null && activePhoto.isVideo)
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xCC0F0E17),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: const Color(0x80FFD700),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.play_arrow_rounded,
-                        color: Color(0xFFFFD700),
-                        size: 13,
-                      ),
-                      SizedBox(width: 2),
-                      Text(
-                        'VIDEO',
-                        style: TextStyle(
-                          color: Color(0xFFFFD700),
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (activePhoto != null &&
-                (slot.showTitle || slot.photos.length > 1))
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(12, 22, 10, 10),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Color(0xBB0F0E17),
-                        Color(0xEE0F0E17),
-                      ],
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: slot.showTitle
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    activePhoto.title.isNotEmpty
-                                        ? activePhoto.title
-                                        : slot.sourceLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  if (slot.photos.length > 1)
-                                    Text(
-                                      '${slot.currentIndex + 1} / ${slot.photos.length}',
-                                      style: const TextStyle(
-                                        color: Color(0xFFFFD700),
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                ],
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      if (slot.photos.length > 1)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildPreviewControlButton(
-                              icon: Icons.chevron_left_rounded,
-                              tooltip: 'Previous photo',
-                              onTap: () => HomeWidgetService.instance
-                                  .previousPhoto(slotId: slot.slotId),
-                            ),
-                            const SizedBox(width: 6),
-                            _buildPreviewControlButton(
-                              icon: Icons.shuffle_rounded,
-                              tooltip: 'Shuffle photo',
-                              onTap: () => HomeWidgetService.instance
-                                  .shuffleNextPhoto(slotId: slot.slotId),
-                            ),
-                            const SizedBox(width: 6),
-                            _buildPreviewControlButton(
-                              icon: Icons.chevron_right_rounded,
-                              tooltip: 'Next photo',
-                              onTap: () => HomeWidgetService.instance
-                                  .nextPhoto(slotId: slot.slotId),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
+  Widget _buildNarrowStudio(HomeWidgetConfig config, HomeWidgetSlot activeSlot) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildWidgetDeck(config, activeSlot, vertical: false),
+          const SizedBox(height: 16),
+          _buildLivePreviewSection(activeSlot),
+          const SizedBox(height: 14),
+          _buildPlacementCard(config, activeSlot),
+          if (_isSyncing) _buildSyncBanner(),
+          const SizedBox(height: 18),
+          _buildStudioHeaderRow(activeSlot),
+          const SizedBox(height: 10),
+          _buildStudioTabBar(activeSlot),
+          const SizedBox(height: 16),
+          _buildActiveTabBody(config, activeSlot),
+        ],
       ),
     );
   }
 
-  Widget _buildPreviewControlButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
+  Widget _buildSyncBanner() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SettingsScreen.buildCard([
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: tabColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  _syncStatusText ?? 'Updating widget...',
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _buildWidgetDeck(
+    HomeWidgetConfig config,
+    HomeWidgetSlot activeSlot, {
+    required bool vertical,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 30,
-          height: 30,
+    final slots = config.effectiveSlots;
+    final isDesktop =
+        HomeWidgetService.instance.isDesktopPlatform ||
+        _nativeStatus.desktopSupported;
+
+    Widget buildTile(HomeWidgetSlot slot) {
+      final selected = slot.slotId == activeSlot.slotId;
+      final isLive = isDesktop
+          ? (_nativeStatus.slotDesktopVisible[slot.slotId] ??
+              slot.desktopWidgetVisible)
+          : _nativeStatus.isSlotPlacedOnAndroid(slot.slotId);
+      final countLabel = slot.isBirthdayWidget
+          ? (slot.birthdays.isEmpty
+              ? 'No birthdays'
+              : '${slot.birthdays.length} birthday${slot.birthdays.length == 1 ? '' : 's'}')
+          : (slot.photos.isEmpty
+              ? 'Empty'
+              : '${slot.photos.length} item${slot.photos.length == 1 ? '' : 's'}');
+
+      return GestureDetector(
+        onTap: () => HomeWidgetService.instance.selectSlot(slot.slotId),
+        onLongPress: () => _promptRenameSlot(slot),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            color: const Color(0x90161426),
-            shape: BoxShape.circle,
+            color: selected
+                ? tabColor.withValues(alpha: 0.2)
+                : const Color(0xFF161426),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: const Color(0x90FFD700),
+              color: selected
+                  ? tabColor
+                  : Colors.white.withValues(alpha: 0.12),
+              width: selected ? 1.4 : 0.9,
             ),
           ),
-          child: Icon(
-            icon,
-            color: Colors.white,
-            size: 16,
+          child: Row(
+            mainAxisSize: vertical ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isLive ? const Color(0xFF00E676) : Colors.white24,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                slot.isBirthdayWidget
+                    ? Icons.cake_rounded
+                    : Icons.widgets_rounded,
+                size: 16,
+                color: slot.isBirthdayWidget
+                    ? const Color(0xFFFF4D8D)
+                    : homeWidgetColorFromHex(slot.accentColorHex),
+              ),
+              const SizedBox(width: 8),
+              if (vertical)
+                Expanded(
+                  child: _SlotLabelCol(
+                    slot: slot,
+                    countLabel: countLabel,
+                    selected: selected,
+                  ),
+                )
+              else
+                _SlotLabelCol(
+                  slot: slot,
+                  countLabel: countLabel,
+                  selected: selected,
+                ),
+              const SizedBox(width: 6),
+              if (isDesktop)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: isLive ? 'Hide desktop frame' : 'Show desktop frame',
+                  onPressed: () => _updateDesktopOptions(
+                    slotId: slot.slotId,
+                    visible: !isLive,
+                  ),
+                  icon: Icon(
+                    isLive
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    size: 16,
+                    color: isLive ? const Color(0xFF00E676) : Colors.white38,
+                  ),
+                ),
+              if (selected)
+                _buildSlotPopupMenu(slot, canDelete: slots.length > 1),
+            ],
           ),
         ),
-      ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingsScreen.buildSectionTitle('YOUR WIDGETS (${slots.length})'),
+        const SizedBox(height: 8),
+        if (vertical)
+          Column(
+            children: [
+              for (final s in slots) ...[
+                buildTile(s),
+                const SizedBox(height: 8),
+              ],
+            ],
+          )
+        else
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final s in slots)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: buildTile(s),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _buildPinBanner(HomeWidgetConfig config, HomeWidgetSlot slot) {
+  Widget _buildSlotPopupMenu(
+    HomeWidgetSlot slot, {
+    required bool canDelete,
+  }) {
+    return PopupMenuButton<String>(
+      padding: EdgeInsets.zero,
+      icon: const Icon(Icons.more_vert_rounded, size: 17, color: Colors.white70),
+      color: const Color(0xFF1D1A30),
+      onSelected: (value) async {
+        switch (value) {
+          case 'rename':
+            await _promptRenameSlot(slot);
+            break;
+          case 'duplicate':
+            final cloned =
+                await HomeWidgetService.instance.duplicateWidgetSlot(slot.slotId);
+            if (mounted && cloned != null) {
+              AppSnackBar.success(
+                context,
+                'Duplicated "${slot.name}" as "${cloned.name}".',
+              );
+            }
+            break;
+          case 'reset':
+            await HomeWidgetService.instance.resetSlotPreferences(
+              slotId: slot.slotId,
+            );
+            if (mounted) {
+              AppSnackBar.info(context, 'Reset look & timing for "${slot.name}".');
+            }
+            break;
+          case 'delete':
+            await HomeWidgetService.instance.deleteWidgetSlot(slot.slotId);
+            break;
+        }
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: 'rename',
+          child: Text('Rename', style: TextStyle(color: Colors.white)),
+        ),
+        const PopupMenuItem(
+          value: 'duplicate',
+          child: Text('Duplicate Widget', style: TextStyle(color: Colors.white)),
+        ),
+        const PopupMenuItem(
+          value: 'reset',
+          child: Text('Reset Style', style: TextStyle(color: Colors.white)),
+        ),
+        if (canDelete)
+          const PopupMenuItem(
+            value: 'delete',
+            child: Text('Delete', style: TextStyle(color: Colors.redAccent)),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLivePreviewSection(HomeWidgetSlot slot) {
+    final isDesktop =
+        HomeWidgetService.instance.isDesktopPlatform ||
+        _nativeStatus.desktopSupported;
+    return Column(
+      children: [
+        HomeWidgetPreviewCard(slot: slot),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            _MiniMetaBadge(
+              icon: slot.syncToCloud
+                  ? Icons.cloud_done_rounded
+                  : Icons.phonelink_lock_rounded,
+              color: slot.syncToCloud
+                  ? const Color(0xFF38BDF8)
+                  : const Color(0xFFFFD700),
+              label: slot.syncToCloud ? 'Synced' : 'Local Only',
+            ),
+            _MiniMetaBadge(
+              icon: Icons.timer_outlined,
+              color: Colors.white70,
+              label: formatWidgetIntervalLabel(slot.intervalSeconds),
+            ),
+            if (isDesktop)
+              _MiniMetaBadge(
+                icon: Icons.aspect_ratio_rounded,
+                color: Colors.white70,
+                label: '${slot.frameWidth.round()}×${slot.frameHeight.round()}',
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPlacementCard(HomeWidgetConfig config, HomeWidgetSlot slot) {
     final isDesktop =
         HomeWidgetService.instance.isDesktopPlatform ||
         _nativeStatus.desktopSupported;
     if (isDesktop) {
-      final isMac = AppCapabilities.current.platform == TargetPlatform.macOS;
       final isVisible = _nativeStatus.desktopSupported
           ? (_nativeStatus.slotDesktopVisible[slot.slotId] ??
               slot.desktopWidgetVisible)
@@ -2316,146 +1042,54 @@ class _HomeWidgetSettingsScreenState
               slot.desktopAlwaysOnTop)
           : slot.desktopAlwaysOnTop;
       return SettingsScreen.buildCard([
+        _cardSwitchRow(
+          value: isVisible,
+          title: 'Show Floating Desktop Frame',
+          subtitle: isVisible ? 'Visible on desktop now' : 'Hidden from desktop',
+          onChanged: (v) => _updateDesktopOptions(
+            slotId: slot.slotId,
+            visible: v,
+          ),
+        ),
+        Divider(height: 1, color: Colors.white.withValues(alpha: 0.07)),
+        _cardSwitchRow(
+          value: isTopMost,
+          title: 'Keep Above Other Windows',
+          subtitle: 'Turn off to rest on your wallpaper layer',
+          onChanged: (v) => _updateDesktopOptions(
+            slotId: slot.slotId,
+            alwaysOnTop: v,
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    isVisible
-                        ? Icons.picture_in_picture_alt_rounded
-                        : Icons.desktop_windows_rounded,
-                    color: isVisible ? const Color(0xFF00E676) : tabColor,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isMac
-                          ? 'Floating Desktop Frame & macOS Menu Bar'
-                          : 'Floating Desktop Frame & Windows Tray',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Show Floating Desktop Frame',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          isMac
-                              ? 'Always quick-accessible in your menu bar even when hidden'
-                              : 'Always quick-accessible from the Windows tray icon',
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    value: isVisible,
-                    activeTrackColor: tabColor.withValues(alpha: 0.55),
-                    activeThumbColor: tabColor,
-                    onChanged: (v) => _updateDesktopOptions(
-                      slotId: slot.slotId,
-                      visible: v,
-                    ),
-                  ),
-                ],
-              ),
-              Divider(
-                height: 14,
-                color: Colors.white.withValues(alpha: 0.07),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Keep Above Other Windows',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Turn off to rest on the desktop layer behind open windows',
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    value: isTopMost,
-                    activeTrackColor: tabColor.withValues(alpha: 0.55),
-                    activeThumbColor: tabColor,
-                    onChanged: (v) => _updateDesktopOptions(
-                      slotId: slot.slotId,
-                      alwaysOnTop: v,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tabColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () => _pinToHomeScreen(slotId: slot.slotId),
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: Text(
-                  isVisible
-                      ? 'Bring ${slot.name} Frame to Front'
-                      : 'Show Floating Desktop Frame',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: tabColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ],
+              onPressed: () => _pinToHomeScreen(slotId: slot.slotId),
+              icon: const Icon(Icons.open_in_new_rounded, size: 17),
+              label: Text(
+                isVisible
+                    ? 'Bring ${slot.name} to Front'
+                    : 'Show ${slot.name} on Desktop',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
           ),
         ),
       ]);
     }
 
-    final placedCount = slot.isBirthdayWidget
-        ? _nativeStatus.birthdayInstalledCount
-        : _nativeStatus.installedCount;
-    final slotPlacedCount = slot.isBirthdayWidget
-        ? _nativeStatus.birthdayInstalledCount
-        : _nativeStatus.androidCountForSlot(slot.slotId);
-    final isSlotPlaced = slot.isBirthdayWidget
-        ? _nativeStatus.isBirthdayPlacedOnAndroid
-        : _nativeStatus.isSlotPlacedOnAndroid(slot.slotId);
+    final placedForSlot = _nativeStatus.androidCountForSlot(slot.slotId);
+    final isPlaced = _nativeStatus.isSlotPlacedOnAndroid(slot.slotId);
     return SettingsScreen.buildCard([
       Padding(
         padding: const EdgeInsets.all(14),
@@ -2465,20 +1099,20 @@ class _HomeWidgetSettingsScreenState
             Row(
               children: [
                 Icon(
-                  isSlotPlaced
+                  isPlaced
                       ? Icons.check_circle_rounded
                       : (slot.isBirthdayWidget
                           ? Icons.cake_rounded
                           : Icons.add_to_home_screen_rounded),
-                  color: isSlotPlaced ? const Color(0xFF00E676) : tabColor,
+                  color: isPlaced ? const Color(0xFF00E676) : tabColor,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isSlotPlaced
-                        ? '${slot.name} active on Home Screen ($placedCount total widget${placedCount == 1 ? '' : 's'})'
-                        : 'Place ${slot.name} on your Android Home Screen',
+                    isPlaced
+                        ? '${slot.name} active ($placedForSlot placed on Home Screen)'
+                        : 'Add ${slot.name} to your Android Home Screen',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13,
@@ -2487,18 +1121,6 @@ class _HomeWidgetSettingsScreenState
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              slot.isBirthdayWidget
-                  ? 'Shows today\'s birthday celebrations and live countdowns to upcoming mistress birthdays.'
-                  : (slotPlacedCount > 0
-                      ? 'Changes to ${slot.name} update independently without affecting your other widgets.'
-                      : 'Each widget slot displays its own photo, video, bookmark, or collection independently.'),
-              style: TextStyle(
-                color: Colors.grey[400],
-                fontSize: 11.5,
-              ),
             ),
             const SizedBox(height: 10),
             ElevatedButton.icon(
@@ -2530,13 +1152,968 @@ class _HomeWidgetSettingsScreenState
     ]);
   }
 
+  Widget _buildStudioHeaderRow(HomeWidgetSlot slot) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Customize "${slot.name}"',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: () => _promptRenameSlot(slot),
+          icon: const Icon(Icons.edit_rounded, size: 15, color: Colors.white70),
+          label: const Text(
+            'Rename',
+            style: TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStudioTabBar(HomeWidgetSlot slot) {
+    final accent = homeWidgetColorFromHex(slot.accentColorHex);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF161426),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        children: [
+          for (final entry in const [
+            (_WidgetStudioTab.content, 'Content', Icons.collections_rounded),
+            (_WidgetStudioTab.look, 'Look & Feel', Icons.palette_rounded),
+            (_WidgetStudioTab.behavior, 'Behavior', Icons.tune_rounded),
+          ])
+            Expanded(
+              child: GestureDetector(
+                onTap: () => setState(() => _activeTab = entry.$1),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: _activeTab == entry.$1
+                        ? accent.withValues(alpha: 0.22)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: _activeTab == entry.$1
+                        ? Border.all(color: accent.withValues(alpha: 0.7))
+                        : null,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          entry.$3,
+                          size: 15,
+                          color: _activeTab == entry.$1
+                              ? Colors.white
+                              : Colors.grey[400],
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          entry.$2,
+                          style: TextStyle(
+                            color: _activeTab == entry.$1
+                                ? Colors.white
+                                : Colors.grey[400],
+                            fontSize: 12.5,
+                            fontWeight: _activeTab == entry.$1
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveTabBody(
+    HomeWidgetConfig config,
+    HomeWidgetSlot activeSlot,
+  ) {
+    switch (_activeTab) {
+      case _WidgetStudioTab.content:
+        return activeSlot.isBirthdayWidget
+            ? _buildBirthdayContentTab(activeSlot)
+            : _buildMediaContentTab(activeSlot);
+      case _WidgetStudioTab.look:
+        return _buildLookTab(activeSlot);
+      case _WidgetStudioTab.behavior:
+        return _buildBehaviorTab(config, activeSlot);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // TAB 1: CONTENT
+  // ---------------------------------------------------------------------------
+
+  Widget _buildMediaContentTab(HomeWidgetSlot slot) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsScreen.buildSectionTitle('ADD TO ${slot.name.toUpperCase()}'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          SettingsScreen.buildRow(
+            icon: Icons.add_to_photos_rounded,
+            iconColor: const Color(0xFF00E676),
+            title: 'Add Photos & Videos from Gallery',
+            subtitle: 'Browse Queendom galleries, filter videos & multi-select',
+            onTap: _isSyncing ? null : () => _addFromGallery(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.collections_bookmark_rounded,
+            iconColor: const Color(0xFFFFD700),
+            title: 'Sync Bookmark Collection',
+            subtitle: 'Replace playlist with any saved Bookmark collection',
+            onTap: _isSyncing ? null : () => _pickBookmarkCollection(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.photo_library_rounded,
+            iconColor: tabColor,
+            title: 'Sync Group Gallery',
+            subtitle: 'Load latest photos from any Queendom / Group',
+            onTap: _isSyncing ? null : () => _pickGroupGallery(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.folder_open_rounded,
+            iconColor: const Color(0xFF38BDF8),
+            title: 'Pick from This Device',
+            subtitle: 'Add local photos or videos stored on this device',
+            onTap: _isSyncing ? null : () => _pickLocalDeviceMedia(slot),
+          ),
+        ]),
+        if (slot.photos.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SettingsScreen.buildSectionTitle(
+                'PLAYLIST (${slot.photos.length})',
+              ),
+              TextButton(
+                onPressed: () => HomeWidgetService.instance.clearAll(
+                  slotId: slot.slotId,
+                ),
+                child: const Text(
+                  'Clear All',
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _buildPlaylistGrid(slot),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBirthdayContentTab(HomeWidgetSlot slot) {
+    final filterDesc = switch (slot.birthdayFilter) {
+      'selected' =>
+        '${slot.selectedBirthdayIds.length} picked celebrant${slot.selectedBirthdayIds.length == 1 ? '' : 's'}',
+      'queendom' =>
+        slot.selectedQueendomFilter.isNotEmpty
+            ? 'Queendom: ${slot.selectedQueendomFilter}'
+            : 'Filtered by Queendom',
+      'all' => 'All upcoming calendar birthdays',
+      _ => 'Filter: ${slot.birthdayFilter}',
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsScreen.buildSectionTitle('BIRTHDAY SOURCE'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          SettingsScreen.buildRow(
+            icon: Icons.filter_alt_rounded,
+            iconColor: const Color(0xFFFFD700),
+            title: 'Choose Queendom or Celebrants',
+            subtitle: filterDesc,
+            onTap: _isSyncing ? null : () => _openDynamicBirthdayFilter(slot),
+          ),
+          _rowDivider(),
+          SettingsScreen.buildRow(
+            icon: Icons.cake_rounded,
+            iconColor: const Color(0xFFFF4D8D),
+            title: 'Refresh Birthdays from Calendar',
+            subtitle: 'Update countdowns & portraits for ${slot.name}',
+            onTap: _isSyncing ? null : () => _refreshBirthdaySlot(slot),
+          ),
+          _rowDivider(),
+          _cardSwitchRow(
+            value: slot.showUpcomingList,
+            title: 'Show Upcoming Birthdays List',
+            subtitle: 'Display next 2 celebrations below the main card',
+            onChanged: (v) =>
+                HomeWidgetService.instance.updateBirthdayPreferences(
+              slotId: slot.slotId,
+              showUpcomingList: v,
+            ),
+          ),
+        ]),
+        if (slot.birthdays.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          SettingsScreen.buildSectionTitle(
+            'BIRTHDAY QUEUE (${slot.birthdays.length})',
+          ),
+          const SizedBox(height: 8),
+          SettingsScreen.buildCard([
+            for (int i = 0; i < slot.birthdays.length; i++) ...[
+              if (i > 0) _rowDivider(indent: 58),
+              Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  selected: i == slot.currentIndex,
+                  selectedTileColor: tabColor.withValues(alpha: 0.14),
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: const Color(0xFF282040),
+                    backgroundImage:
+                        slot.birthdays[i].localAvatarPath.isNotEmpty &&
+                                File(slot.birthdays[i].localAvatarPath)
+                                    .existsSync()
+                            ? FileImage(File(slot.birthdays[i].localAvatarPath))
+                            : null,
+                    child: slot.birthdays[i].localAvatarPath.isEmpty ||
+                            !File(slot.birthdays[i].localAvatarPath)
+                                .existsSync()
+                        ? const Icon(
+                            Icons.cake_rounded,
+                            color: Color(0xFFFFD700),
+                            size: 16,
+                          )
+                        : null,
+                  ),
+                  title: Text(
+                    slot.birthdays[i].celebrantName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${slot.birthdays[i].dateLabel()} • ${slot.birthdays[i].countdownLabel()}',
+                    style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+                  ),
+                  trailing: i == slot.currentIndex
+                      ? const Text(
+                          'Showing',
+                          style: TextStyle(
+                            color: Color(0xFFFFD700),
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        )
+                      : null,
+                  onTap: () => HomeWidgetService.instance.selectIndex(
+                    i,
+                    slotId: slot.slotId,
+                  ),
+                ),
+              ),
+            ],
+          ]),
+        ],
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // TAB 2: LOOK & FEEL
+  // ---------------------------------------------------------------------------
+
+  Widget _buildLookTab(HomeWidgetSlot slot) {
+    final accent = homeWidgetColorFromHex(slot.accentColorHex);
+    final isDesktop =
+        HomeWidgetService.instance.isDesktopPlatform ||
+        _nativeStatus.desktopSupported;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsScreen.buildSectionTitle('THEME & ACCENT'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Frame Style',
+                  style: TextStyle(
+                    color: Colors.grey[300],
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: HomeWidgetThemePreset.all.map((preset) {
+                    final selected = slot.themePreset == preset;
+                    return ChoiceChip(
+                      label: Text(homeWidgetThemeLabel(preset)),
+                      selected: selected,
+                      showCheckmark: false,
+                      selectedColor: accent.withValues(alpha: 0.24),
+                      backgroundColor: const Color(0xFF0F0E17),
+                      side: BorderSide(
+                        color: selected ? accent : Colors.white12,
+                      ),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.white : Colors.grey[400],
+                        fontSize: 12,
+                        fontWeight:
+                            selected ? FontWeight.bold : FontWeight.w500,
+                      ),
+                      onSelected: (_) =>
+                          HomeWidgetService.instance.updatePreferences(
+                        slotId: slot.slotId,
+                        themePreset: preset,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Accent & Border Color',
+                  style: TextStyle(
+                    color: Colors.grey[300],
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final c in _accentSwatches)
+                      GestureDetector(
+                        onTap: () =>
+                            HomeWidgetService.instance.updatePreferences(
+                          slotId: slot.slotId,
+                          accentColorHex: homeWidgetColorToHex(c),
+                        ),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: c.toARGB32() == accent.toARGB32()
+                                  ? Colors.white
+                                  : Colors.white24,
+                              width: c.toARGB32() == accent.toARGB32()
+                                  ? 2.4
+                                  : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.colorize_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      label: const Text('Custom'),
+                      backgroundColor: const Color(0xFF0F0E17),
+                      side: const BorderSide(color: Colors.white24),
+                      labelStyle: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                      ),
+                      onPressed: () async {
+                        final picked =
+                            await QueendomColorPicker.showColorPickerDialog(
+                          context,
+                          currentColor: accent,
+                          title: 'Widget Accent Color',
+                        );
+                        if (picked != null) {
+                          await HomeWidgetService.instance.updatePreferences(
+                            slotId: slot.slotId,
+                            accentColorHex: homeWidgetColorToHex(picked),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        SettingsScreen.buildSectionTitle('LAYOUT & SHAPE'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          if (!slot.isBirthdayWidget) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Image Framing',
+                    style: TextStyle(
+                      color: Colors.grey[300],
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final opt in const [
+                        (HomeWidgetFitMode.cover, 'Fill (Crop)'),
+                        (HomeWidgetFitMode.contain, 'Fit Full Image'),
+                      ])
+                        ChoiceChip(
+                          label: Text(opt.$2),
+                          selected: slot.fitMode == opt.$1,
+                          showCheckmark: false,
+                          selectedColor: accent.withValues(alpha: 0.24),
+                          backgroundColor: const Color(0xFF0F0E17),
+                          side: BorderSide(
+                            color: slot.fitMode == opt.$1
+                                ? accent
+                                : Colors.white12,
+                          ),
+                          labelStyle: TextStyle(
+                            color: slot.fitMode == opt.$1
+                                ? Colors.white
+                                : Colors.grey[400],
+                            fontSize: 12,
+                          ),
+                          onSelected: (_) =>
+                              HomeWidgetService.instance.updatePreferences(
+                            slotId: slot.slotId,
+                            fitMode: opt.$1,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            _rowDivider(indent: 14),
+          ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isDesktop
+                      ? 'Desktop Frame Size (${slot.frameWidth.round()}×${slot.frameHeight.round()})'
+                      : 'Preview Aspect Ratio (${slot.frameWidth.round()}×${slot.frameHeight.round()})',
+                  style: TextStyle(
+                    color: Colors.grey[300],
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _sizePresets.map((preset) {
+                    final matched =
+                        (slot.frameWidth - preset.w).abs() < 2 &&
+                        (slot.frameHeight - preset.h).abs() < 2;
+                    return ChoiceChip(
+                      label: Text(preset.label),
+                      selected: matched,
+                      showCheckmark: false,
+                      selectedColor: accent.withValues(alpha: 0.24),
+                      backgroundColor: const Color(0xFF0F0E17),
+                      side: BorderSide(
+                        color: matched ? accent : Colors.white12,
+                      ),
+                      labelStyle: TextStyle(
+                        color: matched ? Colors.white : Colors.grey[400],
+                        fontSize: 11.5,
+                      ),
+                      onSelected: (_) =>
+                          HomeWidgetService.instance.updatePreferences(
+                        slotId: slot.slotId,
+                        frameWidth: preset.w,
+                        frameHeight: preset.h,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 6),
+                _LabeledSlider(
+                  label: 'Width',
+                  valueText: '${slot.frameWidth.round()} px',
+                  value: slot.frameWidth,
+                  min: 160,
+                  max: 520,
+                  accent: accent,
+                  onChanged: (v) =>
+                      HomeWidgetService.instance.updatePreferences(
+                    slotId: slot.slotId,
+                    frameWidth: v.roundToDouble(),
+                  ),
+                ),
+                _LabeledSlider(
+                  label: 'Height',
+                  valueText: '${slot.frameHeight.round()} px',
+                  value: slot.frameHeight,
+                  min: 160,
+                  max: 520,
+                  accent: accent,
+                  onChanged: (v) =>
+                      HomeWidgetService.instance.updatePreferences(
+                    slotId: slot.slotId,
+                    frameHeight: v.roundToDouble(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _rowDivider(indent: 14),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(
+              children: [
+                _LabeledSlider(
+                  label: 'Corner Radius',
+                  valueText: '${slot.cornerRadius.round()} px',
+                  value: slot.cornerRadius,
+                  min: 0,
+                  max: 36,
+                  accent: accent,
+                  onChanged: (v) =>
+                      HomeWidgetService.instance.updatePreferences(
+                    slotId: slot.slotId,
+                    cornerRadius: v.roundToDouble(),
+                  ),
+                ),
+                _LabeledSlider(
+                  label: 'Border Width',
+                  valueText: slot.borderWidth <= 0.05
+                      ? 'Off'
+                      : '${slot.borderWidth.toStringAsFixed(1)} px',
+                  value: slot.borderWidth,
+                  min: 0,
+                  max: 3.5,
+                  accent: accent,
+                  onChanged: (v) =>
+                      HomeWidgetService.instance.updatePreferences(
+                    slotId: slot.slotId,
+                    borderWidth: (v * 10).round() / 10.0,
+                  ),
+                ),
+                _LabeledSlider(
+                  label: 'Background Opacity',
+                  valueText: '${(slot.backgroundOpacity * 100).round()}%',
+                  value: slot.backgroundOpacity,
+                  min: 0.25,
+                  max: 1.0,
+                  accent: accent,
+                  onChanged: (v) =>
+                      HomeWidgetService.instance.updatePreferences(
+                    slotId: slot.slotId,
+                    backgroundOpacity: (v * 20).round() / 20.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        SettingsScreen.buildSectionTitle('VISIBLE OVERLAYS'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          _cardSwitchRow(
+            value: slot.showTitle,
+            title: slot.isBirthdayWidget
+                ? 'Show Widget Header'
+                : 'Show Photo Caption',
+            subtitle: 'Display label or source title on ${slot.name}',
+            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+              slotId: slot.slotId,
+              showTitle: v,
+            ),
+          ),
+          _rowDivider(indent: 14),
+          _cardSwitchRow(
+            value: slot.showCounter,
+            title: 'Show Item Counter',
+            subtitle: 'Show "1 / N" position when playlist has multiple items',
+            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+              slotId: slot.slotId,
+              showCounter: v,
+            ),
+          ),
+          _rowDivider(indent: 14),
+          _cardSwitchRow(
+            value: slot.showControls,
+            title: 'Show Prev / Shuffle / Next Buttons',
+            subtitle: 'Turn off for a clean minimal photo frame',
+            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+              slotId: slot.slotId,
+              showControls: v,
+            ),
+          ),
+          if (!slot.isBirthdayWidget) ...[
+            _rowDivider(indent: 14),
+            _cardSwitchRow(
+              value: slot.showVideoBadge,
+              title: 'Show Video Badge',
+              subtitle: 'Display ▶ VIDEO pill on video items',
+              onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+                slotId: slot.slotId,
+                showVideoBadge: v,
+              ),
+            ),
+          ],
+        ]),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // TAB 3: BEHAVIOR & INDEPENDENCE
+  // ---------------------------------------------------------------------------
+
+  Widget _buildBehaviorTab(HomeWidgetConfig config, HomeWidgetSlot slot) {
+    final accent = homeWidgetColorFromHex(slot.accentColorHex);
+    final matchesPreset =
+        _intervalPresets.any((p) => p.$1 == slot.intervalSeconds);
+    final placedAndroidIds = _nativeStatus.appWidgetIdsForSlot(
+      slot.slotId,
+      birthday: slot.isBirthdayWidget,
+    );
+    final allCompatibleAndroidIds =
+        (slot.isBirthdayWidget
+                ? _nativeStatus.birthdayBindings
+                : _nativeStatus.bindings)
+            .keys
+            .toList()
+          ..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsScreen.buildSectionTitle('AUTO-ROTATION & ORDER'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Slide Timer',
+                  style: TextStyle(
+                    color: Colors.grey[300],
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final opt in _intervalPresets)
+                      ChoiceChip(
+                        label: Text(opt.$2),
+                        selected: slot.intervalSeconds == opt.$1,
+                        showCheckmark: false,
+                        selectedColor: accent.withValues(alpha: 0.25),
+                        backgroundColor: const Color(0xFF0F0E17),
+                        side: BorderSide(
+                          color: slot.intervalSeconds == opt.$1
+                              ? accent
+                              : Colors.white12,
+                        ),
+                        labelStyle: TextStyle(
+                          color: slot.intervalSeconds == opt.$1
+                              ? Colors.white
+                              : Colors.grey[400],
+                          fontSize: 12,
+                          fontWeight: slot.intervalSeconds == opt.$1
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                        onSelected: (_) =>
+                            HomeWidgetService.instance.updatePreferences(
+                          slotId: slot.slotId,
+                          intervalSeconds: opt.$1,
+                        ),
+                      ),
+                    ActionChip(
+                      avatar: Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: !matchesPreset ? accent : Colors.white70,
+                      ),
+                      label: Text(
+                        !matchesPreset
+                            ? formatWidgetIntervalLabel(slot.intervalSeconds)
+                            : 'Custom...',
+                      ),
+                      backgroundColor: !matchesPreset
+                          ? accent.withValues(alpha: 0.22)
+                          : const Color(0xFF0F0E17),
+                      side: BorderSide(
+                        color: !matchesPreset ? accent : Colors.white24,
+                      ),
+                      labelStyle: TextStyle(
+                        color: !matchesPreset ? Colors.white : Colors.grey[300],
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      onPressed: () async {
+                        final customSec = await showCustomIntervalDialog(
+                          context,
+                          currentSeconds: slot.intervalSeconds,
+                        );
+                        if (customSec != null) {
+                          await HomeWidgetService.instance.updatePreferences(
+                            slotId: slot.slotId,
+                            intervalSeconds: customSec,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          _rowDivider(indent: 14),
+          _cardSwitchRow(
+            value: slot.shuffleOrder,
+            title: 'Shuffle Rotation Order',
+            subtitle: 'Pick a random item instead of sequential order',
+            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+              slotId: slot.slotId,
+              shuffleOrder: v,
+            ),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        SettingsScreen.buildSectionTitle('TAP / CLICK ACTION'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'When tapping ${slot.name} on your home screen or desktop',
+                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: HomeWidgetTapAction.all.map((action) {
+                    final selected = slot.tapAction == action;
+                    return ChoiceChip(
+                      label: Text(widgetTapActionLabel(action)),
+                      selected: selected,
+                      showCheckmark: false,
+                      selectedColor: accent.withValues(alpha: 0.25),
+                      backgroundColor: const Color(0xFF0F0E17),
+                      side: BorderSide(
+                        color: selected ? accent : Colors.white12,
+                      ),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.white : Colors.grey[400],
+                        fontSize: 12,
+                        fontWeight:
+                            selected ? FontWeight.bold : FontWeight.w500,
+                      ),
+                      onSelected: (_) =>
+                          HomeWidgetService.instance.updatePreferences(
+                        slotId: slot.slotId,
+                        tapAction: action,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        SettingsScreen.buildSectionTitle('INDEPENDENCE & DEVICE SYNC'),
+        const SizedBox(height: 10),
+        SettingsScreen.buildCard([
+          _cardSwitchRow(
+            value: slot.syncToCloud,
+            activeColor: const Color(0xFF38BDF8),
+            title: 'Sync This Widget Across Devices',
+            subtitle: slot.syncToCloud
+                ? 'Playlist, theme & settings sync to your signed-in devices (current slide stays independent)'
+                : 'Local-only on this device — completely isolated from other devices',
+            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
+              slotId: slot.slotId,
+              syncToCloud: v,
+            ),
+          ),
+          _rowDivider(indent: 14),
+          SettingsScreen.buildRow(
+            icon: Icons.cloud_sync_rounded,
+            iconColor: const Color(0xFF38BDF8),
+            title: _isCloudSyncing
+                ? 'Syncing Cloud Widget...'
+                : 'Sync Across Devices Now',
+            subtitle:
+                '${config.effectiveSlots.where((s) => s.syncToCloud).length} cloud-synced • ${config.effectiveSlots.where((s) => !s.syncToCloud).length} local-only',
+            onTap: _isCloudSyncing ? null : _syncCloudNow,
+          ),
+          _rowDivider(indent: 14),
+          SettingsScreen.buildRow(
+            icon: Icons.copy_rounded,
+            iconColor: const Color(0xFFFFD700),
+            title: 'Duplicate Widget',
+            subtitle: 'Clone "${slot.name}" as a separate independent widget',
+            onTap: () async {
+              final cloned =
+                  await HomeWidgetService.instance.duplicateWidgetSlot(
+                slot.slotId,
+              );
+              if (mounted && cloned != null) {
+                AppSnackBar.success(
+                  context,
+                  'Created "${cloned.name}".',
+                );
+              }
+            },
+          ),
+        ]),
+        if (allCompatibleAndroidIds.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          SettingsScreen.buildSectionTitle('ANDROID HOME SCREEN BINDINGS'),
+          const SizedBox(height: 10),
+          SettingsScreen.buildCard([
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+              child: Text(
+                placedAndroidIds.isEmpty
+                    ? 'Tap an active launcher widget below to assign it to "${slot.name}":'
+                    : 'Reassign which slot each placed Android Home Screen widget displays:',
+                style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+              ),
+            ),
+            for (final appWidgetId in allCompatibleAndroidIds) ...[
+              _rowDivider(indent: 14),
+              Builder(
+                builder: (_) {
+                  final map = slot.isBirthdayWidget
+                      ? _nativeStatus.birthdayBindings
+                      : _nativeStatus.bindings;
+                  final currentSlotId = map[appWidgetId] ?? '';
+                  final matchingSlots = config.effectiveSlots
+                      .where((s) => s.kind == slot.kind)
+                      .toList();
+                  return Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.widgets_outlined,
+                        color: currentSlotId == slot.slotId
+                            ? const Color(0xFF00E676)
+                            : Colors.white54,
+                      ),
+                      title: Text(
+                        'Home Widget #$appWidgetId',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: DropdownButton<String>(
+                        value: matchingSlots.any((s) => s.slotId == currentSlotId)
+                            ? currentSlotId
+                            : matchingSlots.first.slotId,
+                        dropdownColor: const Color(0xFF1D1A30),
+                        underline: const SizedBox.shrink(),
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 12),
+                        items: matchingSlots
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s.slotId,
+                                child: Text(s.name),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (nextId) async {
+                          if (nextId == null) return;
+                          await HomeWidgetService.instance.bindAndroidAppWidget(
+                            appWidgetId: appWidgetId,
+                            slotId: nextId,
+                            isBirthday: slot.isBirthdayWidget,
+                          );
+                          final st = await HomeWidgetService.instance
+                              .getNativeStatus();
+                          if (mounted) setState(() => _nativeStatus = st);
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ]),
+        ],
+      ],
+    );
+  }
+
   Widget _buildPlaylistGrid(HomeWidgetSlot slot) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final cols = DesktopLayout.isWideViewport(context, minWidth: 720)
             ? DesktopLayout.gridColumnsForWidth(
                 constraints.maxWidth,
-                targetTileWidth: 150,
+                targetTileWidth: 140,
                 minCount: 3,
                 maxCount: 6,
               )
@@ -2565,109 +2142,291 @@ class _HomeWidgetSettingsScreenState
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isActive ? const Color(0xFFFFD700) : Colors.white12,
-                width: isActive ? 2.0 : 0.8,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (exists)
-                  Image.file(
-                    File(photo.localPath),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        Container(color: const Color(0xFF161426)),
-                  )
-                else
-                  Container(color: const Color(0xFF161426)),
-                if (photo.isVideo)
-                  Positioned(
-                    top: 4,
-                    left: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC000000),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.play_arrow_rounded,
-                            color: Color(0xFFFFD700),
-                            size: 11,
+                    width: isActive ? 2.0 : 0.8,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (exists)
+                      Image.file(
+                        File(photo.localPath),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            Container(color: const Color(0xFF161426)),
+                      )
+                    else
+                      Container(color: const Color(0xFF161426)),
+                    if (photo.isVideo)
+                      Positioned(
+                        top: 4,
+                        left: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
                           ),
-                          SizedBox(width: 1),
-                          Text(
-                            'VID',
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC000000),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            '▶ VID',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: Color(0xFFFFD700),
                               fontSize: 8.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: GestureDetector(
-                    onTap: () => HomeWidgetService.instance.removePhoto(
-                      photo.id,
-                      slotId: slot.slotId,
-                    ),
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: const BoxDecoration(
-                        color: Colors.black54,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        color: Colors.white,
-                        size: 14,
-                      ),
-                    ),
-                  ),
-                ),
-                if (isActive)
-                  Positioned(
-                    bottom: 4,
-                    left: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC000000),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Showing',
-                        style: TextStyle(
-                          color: Color(0xFFFFD700),
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: GestureDetector(
+                        onTap: () => HomeWidgetService.instance.removePhoto(
+                          photo.id,
+                          slotId: slot.slotId,
+                        ),
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: const BoxDecoration(
+                            color: Colors.black54,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: 14,
+                          ),
                         ),
                       ),
                     ),
+                    if (isActive)
+                      Positioned(
+                        bottom: 4,
+                        left: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC000000),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Showing',
+                            style: TextStyle(
+                              color: Color(0xFFFFD700),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _cardSwitchRow({
+    required bool value,
+    required String title,
+    required String subtitle,
+    required ValueChanged<bool> onChanged,
+    Color activeColor = tabColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
                   ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+                ),
               ],
             ),
           ),
-        );
-      },
-        );
-      },
+          const SizedBox(width: 8),
+          Switch(
+            value: value,
+            activeTrackColor: activeColor.withValues(alpha: 0.55),
+            activeThumbColor: activeColor,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rowDivider({double indent = 62}) {
+    return Divider(
+      height: 1,
+      indent: indent,
+      endIndent: 14,
+      color: Colors.white.withValues(alpha: 0.07),
+    );
+  }
+}
+
+class _SlotLabelCol extends StatelessWidget {
+  final HomeWidgetSlot slot;
+  final String countLabel;
+  final bool selected;
+
+  const _SlotLabelCol({
+    required this.slot,
+    required this.countLabel,
+    required this.selected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          slot.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+          ),
+        ),
+        Text(
+          '$countLabel • ${slot.syncToCloud ? 'Synced' : 'Local'}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: selected ? const Color(0xFFFFD700) : Colors.grey[400],
+            fontSize: 10.5,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniMetaBadge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+
+  const _MiniMetaBadge({
+    required this.icon,
+    required this.color,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF161426),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LabeledSlider extends StatelessWidget {
+  final String label;
+  final String valueText;
+  final double value;
+  final double min;
+  final double max;
+  final Color accent;
+  final ValueChanged<double> onChanged;
+
+  const _LabeledSlider({
+    required this.label,
+    required this.valueText,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.accent,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: TextStyle(color: Colors.grey[300], fontSize: 12),
+            ),
+            Text(
+              valueText,
+              style: TextStyle(
+                color: accent,
+                fontSize: 11.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            activeTrackColor: accent,
+            inactiveTrackColor: Colors.white12,
+            thumbColor: accent,
+            overlayColor: accent.withValues(alpha: 0.18),
+            trackHeight: 2.5,
+          ),
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            onChanged: onChanged,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -62,7 +62,19 @@ struct DesktopWidgetSlotState {
   var showUpcomingList: Bool
   var currentIndex: Int
   var showTitle: Bool
+  var showCounter: Bool = true
+  var showControls: Bool = true
+  var showVideoBadge: Bool = true
   var sourceLabel: String
+  var themePreset: String = "obsidian"
+  var accentColorHex: String = "#FFFF2D78"
+  var fitMode: String = "cover"
+  var cornerRadius: Double = 20.0
+  var borderWidth: Double = 1.2
+  var backgroundOpacity: Double = 1.0
+  var frameWidth: Double = 260.0
+  var frameHeight: Double = 320.0
+  var tapAction: String = "open_gallery"
   var isFrameVisible: Bool
   var alwaysOnTop: Bool
 
@@ -84,6 +96,41 @@ struct DesktopWidgetSlotState {
     guard !birthdays.isEmpty else { return nil }
     let idx = max(0, min(currentIndex, birthdays.count - 1))
     return birthdays[idx]
+  }
+}
+
+private func parseDesktopHexColor(_ raw: String, fallback: NSColor) -> NSColor {
+  let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+  guard let value = UInt64(clean, radix: 16) else { return fallback }
+  if clean.count == 8 {
+    let a = CGFloat((value >> 24) & 0xFF) / 255.0
+    let r = CGFloat((value >> 16) & 0xFF) / 255.0
+    let g = CGFloat((value >> 8) & 0xFF) / 255.0
+    let b = CGFloat(value & 0xFF) / 255.0
+    return NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
+  }
+  if clean.count == 6 {
+    let r = CGFloat((value >> 16) & 0xFF) / 255.0
+    let g = CGFloat((value >> 8) & 0xFF) / 255.0
+    let b = CGFloat(value & 0xFF) / 255.0
+    return NSColor(calibratedRed: r, green: g, blue: b, alpha: 1.0)
+  }
+  return fallback
+}
+
+private func desktopThemeBackgroundColor(preset: String, opacity: Double) -> NSColor {
+  let alpha = CGFloat(max(0.15, min(1.0, opacity)))
+  switch preset.lowercased() {
+  case "glass":
+    return NSColor(calibratedRed: 0.09, green: 0.085, blue: 0.16, alpha: min(alpha, 0.72))
+  case "gold":
+    return NSColor(calibratedRed: 0.125, green: 0.094, blue: 0.055, alpha: alpha)
+  case "rose":
+    return NSColor(calibratedRed: 0.145, green: 0.065, blue: 0.125, alpha: alpha)
+  case "minimal":
+    return NSColor(calibratedRed: 0.05, green: 0.05, blue: 0.08, alpha: min(alpha, 0.28))
+  default:
+    return NSColor(calibratedRed: 0.086, green: 0.078, blue: 0.149, alpha: alpha)
   }
 }
 
@@ -230,9 +277,21 @@ final class DesktopPhotoWidgetManager: NSObject {
       let rawIndex = (rawSlot["currentIndex"] as? NSNumber)?.intValue ?? 0
       let safeIndex = count == 0 ? 0 : ((rawIndex % count) + count) % count
       let showTitle = (rawSlot["showTitle"] as? Bool) ?? true
+      let showCounter = (rawSlot["showCounter"] as? Bool) ?? true
+      let showControls = (rawSlot["showControls"] as? Bool) ?? true
+      let showVideoBadge = (rawSlot["showVideoBadge"] as? Bool) ?? true
       let showUpcomingList = (rawSlot["showUpcomingList"] as? Bool) ?? true
       let rawLabel = (rawSlot["sourceLabel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       let sourceLabel = rawLabel.isEmpty ? (kind == "birthday" ? "Birthdays" : "Worship Chat") : rawLabel
+      let themePreset = ((rawSlot["themePreset"] as? String) ?? "obsidian").lowercased()
+      let accentColorHex = (rawSlot["accentColorHex"] as? String) ?? "#FFFF2D78"
+      let fitMode = ((rawSlot["fitMode"] as? String) ?? "cover").lowercased()
+      let cornerRadius = max(0.0, min(36.0, (rawSlot["cornerRadius"] as? NSNumber)?.doubleValue ?? 20.0))
+      let borderWidth = max(0.0, min(4.0, (rawSlot["borderWidth"] as? NSNumber)?.doubleValue ?? 1.2))
+      let backgroundOpacity = max(0.25, min(1.0, (rawSlot["backgroundOpacity"] as? NSNumber)?.doubleValue ?? 1.0))
+      let frameWidth = max(160.0, min(560.0, (rawSlot["frameWidth"] as? NSNumber)?.doubleValue ?? 260.0))
+      let frameHeight = max(160.0, min(560.0, (rawSlot["frameHeight"] as? NSNumber)?.doubleValue ?? 320.0))
+      let tapAction = ((rawSlot["tapAction"] as? String) ?? (kind == "birthday" ? "open_birthdays" : "open_gallery")).lowercased()
       let visible = (rawSlot["desktopWidgetVisible"] as? Bool) ?? false
       let alwaysOnTop = (rawSlot["desktopAlwaysOnTop"] as? Bool) ?? true
 
@@ -246,7 +305,19 @@ final class DesktopPhotoWidgetManager: NSObject {
           showUpcomingList: showUpcomingList,
           currentIndex: safeIndex,
           showTitle: showTitle,
+          showCounter: showCounter,
+          showControls: showControls,
+          showVideoBadge: showVideoBadge,
           sourceLabel: sourceLabel,
+          themePreset: themePreset,
+          accentColorHex: accentColorHex,
+          fitMode: fitMode,
+          cornerRadius: cornerRadius,
+          borderWidth: borderWidth,
+          backgroundOpacity: backgroundOpacity,
+          frameWidth: frameWidth,
+          frameHeight: frameHeight,
+          tapAction: tapAction,
           isFrameVisible: visible,
           alwaysOnTop: alwaysOnTop
         )
@@ -367,7 +438,7 @@ final class DesktopPhotoWidgetManager: NSObject {
       args["action"] = "open_settings"
       args["openSettings"] = true
     }
-    if action == "open_gallery" || action == "open_settings" {
+    if action == "open_gallery" || action == "open_settings" || action == "open_birthdays" {
       popover?.performClose(nil)
       NSApp.activate(ignoringOtherApps: true)
       hostWindow?.makeKeyAndOrderFront(nil)
@@ -467,10 +538,26 @@ final class DesktopPhotoWidgetManager: NSObject {
   }
 
   private func ensurePanel(for slot: DesktopWidgetSlotState, slotIndex: Int) -> (panel: DesktopFloatingWidgetPanel, cardView: DesktopWidgetCardView) {
+    let targetSize = NSSize(
+      width: CGFloat(max(160.0, min(560.0, slot.frameWidth))),
+      height: CGFloat(max(160.0, min(560.0, slot.frameHeight)))
+    )
     if let existing = panelsBySlotId[slot.slotId] {
+      let currentFrame = existing.panel.frame
+      if abs(currentFrame.width - targetSize.width) > 0.5 || abs(currentFrame.height - targetSize.height) > 0.5 {
+        let topY = currentFrame.maxY
+        let nextFrame = NSRect(
+          x: currentFrame.origin.x,
+          y: topY - targetSize.height,
+          width: targetSize.width,
+          height: targetSize.height
+        )
+        existing.panel.setFrame(nextFrame, display: true)
+        existing.cardView.frame = NSRect(origin: .zero, size: targetSize)
+      }
       return existing
     }
-    let size = NSSize(width: 260, height: 320)
+    let size = targetSize
     let keys = originKeys(for: slot.slotId)
     let savedX = UserDefaults.standard.object(forKey: keys.xKey) as? Double
     let savedY = UserDefaults.standard.object(forKey: keys.yKey) as? Double
@@ -511,6 +598,7 @@ final class DesktopPhotoWidgetManager: NSObject {
       slotId: slotId,
       isPopoverMode: false
     )
+    view.autoresizingMask = [.width, .height]
     p.contentView = view
     let entry = (panel: p, cardView: view)
     panelsBySlotId[slotId] = entry
@@ -605,6 +693,8 @@ private final class DesktopWidgetCardView: NSView {
   private weak var manager: DesktopPhotoWidgetManager?
   private let isPopoverMode: Bool
   private var currentSlotId: String
+  private var currentFitMode: String = "cover"
+  private var currentTapAction: String = "open_gallery"
 
   private let imageView = NSImageView()
   private let videoContainer = NSView()
@@ -677,13 +767,15 @@ private final class DesktopWidgetCardView: NSView {
     videoContainer.isHidden = true
   }
 
-  private func playVideoIfNeeded(path: String) {
+  private func playVideoIfNeeded(path: String, fitMode: String) {
     guard !isPopoverMode, !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
       stopVideo()
       return
     }
+    let gravity: AVLayerVideoGravity = fitMode == "contain" ? .resizeAspect : .resizeAspectFill
     if currentVideoPath == path && videoPlayer != nil {
       videoContainer.isHidden = false
+      videoLayer?.videoGravity = gravity
       videoPlayer?.play()
       return
     }
@@ -695,7 +787,7 @@ private final class DesktopWidgetCardView: NSView {
     queue.actionAtItemEnd = .none
     let looper = AVPlayerLooper(player: queue, templateItem: item)
     let pLayer = AVPlayerLayer(player: queue)
-    pLayer.videoGravity = .resizeAspectFill
+    pLayer.videoGravity = gravity
     pLayer.frame = videoContainer.bounds
     videoContainer.layer?.addSublayer(pLayer)
     videoContainer.isHidden = false
@@ -951,14 +1043,36 @@ private final class DesktopWidgetCardView: NSView {
     counterText: String
   ) {
     self.currentSlotId = slot.slotId
+    self.currentFitMode = slot.fitMode
+    self.currentTapAction = slot.tapAction
+
+    let accent = parseDesktopHexColor(
+      slot.accentColorHex,
+      fallback: NSColor(calibratedRed: 1.0, green: 0.176, blue: 0.471, alpha: 1.0)
+    )
+    let bgColor = desktopThemeBackgroundColor(preset: slot.themePreset, opacity: slot.backgroundOpacity)
+    layer?.backgroundColor = bgColor.cgColor
+    layer?.cornerRadius = isPopoverMode ? CGFloat(min(14.0, slot.cornerRadius)) : CGFloat(slot.cornerRadius)
+    layer?.borderWidth = isPopoverMode ? min(1.2, CGFloat(slot.borderWidth)) : CGFloat(slot.borderWidth)
+    layer?.borderColor = slot.borderWidth <= 0.05
+      ? NSColor.clear.cgColor
+      : accent.withAlphaComponent(0.65).cgColor
+    birthdayContainer.layer?.backgroundColor = bgColor.cgColor
+
+    for btn in [prevButton, nextButton, closeButton] {
+      btn.layer?.borderColor = accent.withAlphaComponent(0.55).cgColor
+    }
+    shuffleButton.contentTintColor = accent
+    shuffleButton.layer?.borderColor = accent.withAlphaComponent(0.65).cgColor
+    subtitleLabel.textColor = accent
+    birthdayAvatarView.layer?.borderColor = accent.withAlphaComponent(0.8).cgColor
+
     let alwaysOnTop = slot.alwaysOnTop
     if #available(macOS 11.0, *), !isPopoverMode {
       let sym = alwaysOnTop ? "pin.fill" : "pin.slash"
       let config = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
       pinButton.image = NSImage(systemSymbolName: sym, accessibilityDescription: "Pin Mode")?.withSymbolConfiguration(config)
-      pinButton.contentTintColor = alwaysOnTop
-        ? NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
-        : NSColor(white: 0.75, alpha: 1.0)
+      pinButton.contentTintColor = alwaysOnTop ? accent : NSColor(white: 0.75, alpha: 1.0)
       pinButton.toolTip = alwaysOnTop ? "Pinned Always on Top (click for Desktop layer)" : "Pinned to Desktop Layer (click for Always on Top)"
     }
 
@@ -986,10 +1100,10 @@ private final class DesktopWidgetCardView: NSView {
         birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.38, blue: 0.58, alpha: 1.0)
       } else if days == 1 {
         birthdayBadgeLabel.stringValue = "TOMORROW"
-        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+        birthdayBadgeLabel.textColor = accent
       } else {
         birthdayBadgeLabel.stringValue = "IN \(days) DAYS"
-        birthdayBadgeLabel.textColor = NSColor(calibratedRed: 1.0, green: 0.843, blue: 0.0, alpha: 1.0)
+        birthdayBadgeLabel.textColor = accent
       }
 
       if !active.avatarPath.isEmpty,
@@ -1021,33 +1135,35 @@ private final class DesktopWidgetCardView: NSView {
         }
       }
 
-      let hasMultiple = slot.birthdays.count > 1
+      let hasMultiple = slot.birthdays.count > 1 && slot.showControls
       shuffleButton.isHidden = true
       controlsRow.isHidden = !hasMultiple
-      scrimView.isHidden = !hasMultiple
-      if hasMultiple {
-        titleLabel.isHidden = false
+      let showBdayTitle = slot.showTitle
+      let showBdayCounter = slot.showCounter && slot.birthdays.count > 1
+      scrimView.isHidden = !hasMultiple && !showBdayTitle && !showBdayCounter
+      titleLabel.isHidden = !showBdayTitle
+      if showBdayTitle {
         titleLabel.stringValue = slot.name
-        subtitleLabel.isHidden = false
+      }
+      subtitleLabel.isHidden = !showBdayCounter
+      if showBdayCounter {
         subtitleLabel.stringValue = counterText
-      } else {
-        titleLabel.isHidden = true
-        subtitleLabel.isHidden = true
       }
       return
     }
 
     birthdayContainer.isHidden = true
     shuffleButton.isHidden = false
+    imageView.layer?.contentsGravity = (slot.fitMode == "contain") ? .resizeAspect : .resizeAspectFill
     let photo = slot.activePhoto()
     if let photo = photo, let img = NSImage(contentsOfFile: photo.path) {
       imageView.isHidden = false
       emptyLabel.isHidden = true
       imageView.image = img
       imageView.layer?.contents = img
-      videoBadgeContainer.isHidden = !photo.isVideo
+      videoBadgeContainer.isHidden = !(photo.isVideo && slot.showVideoBadge)
       if photo.isVideo && !photo.videoPath.isEmpty {
-        playVideoIfNeeded(path: photo.videoPath)
+        playVideoIfNeeded(path: photo.videoPath, fitMode: slot.fitMode)
       } else {
         stopVideo()
       }
@@ -1057,8 +1173,8 @@ private final class DesktopWidgetCardView: NSView {
       emptyLabel.isHidden = true
       imageView.image = nil
       imageView.layer?.contents = nil
-      videoBadgeContainer.isHidden = false
-      playVideoIfNeeded(path: photo.videoPath)
+      videoBadgeContainer.isHidden = !slot.showVideoBadge
+      playVideoIfNeeded(path: photo.videoPath, fitMode: slot.fitMode)
     } else {
       stopVideo()
       imageView.isHidden = true
@@ -1070,20 +1186,28 @@ private final class DesktopWidgetCardView: NSView {
     }
 
     let hasMultiple = slot.photos.count > 1
+    let showControls = slot.showControls && hasMultiple
     let showTitle = slot.showTitle
-    controlsRow.isHidden = !hasMultiple
+    let showCounter = slot.showCounter && !counterText.isEmpty
+    controlsRow.isHidden = !showControls
     let hasPhoto = photo != nil
-    scrimView.isHidden = !hasPhoto || (!showTitle && !hasMultiple)
+    scrimView.isHidden = !hasPhoto || (!showTitle && !showCounter && !showControls)
 
-    if showTitle, let photo = photo {
-      titleLabel.isHidden = false
-      titleLabel.stringValue = photo.title.isEmpty ? slot.sourceLabel : photo.title
-      var sub = photo.subtitle
-      if !sub.isEmpty && !counterText.isEmpty {
-        sub = "\(sub) • \(counterText)"
-      } else if !counterText.isEmpty {
-        sub = counterText
+    if let photo = photo {
+      if showTitle {
+        titleLabel.isHidden = false
+        titleLabel.stringValue = photo.title.isEmpty ? slot.sourceLabel : photo.title
+      } else {
+        titleLabel.isHidden = true
       }
+      var subParts: [String] = []
+      if showTitle && !photo.subtitle.isEmpty {
+        subParts.append(photo.subtitle)
+      }
+      if showCounter && !counterText.isEmpty {
+        subParts.append(counterText)
+      }
+      let sub = subParts.joined(separator: " • ")
       subtitleLabel.stringValue = sub
       subtitleLabel.isHidden = sub.isEmpty
     } else {
@@ -1093,7 +1217,18 @@ private final class DesktopWidgetCardView: NSView {
   }
 
   @objc private func handlePhotoClicked() {
-    manager?.emitAction("open_gallery", slotId: currentSlotId)
+    switch currentTapAction {
+    case "none":
+      return
+    case "next_item":
+      manager?.emitAction("next", slotId: currentSlotId)
+    case "open_settings":
+      manager?.emitAction("open_settings", slotId: currentSlotId)
+    case "open_birthdays":
+      manager?.emitAction("open_birthdays", slotId: currentSlotId)
+    default:
+      manager?.emitAction("open_gallery", slotId: currentSlotId)
+    }
   }
 
   @objc private func onPrev() {

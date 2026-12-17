@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_bday_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:background="@android:color/transparent">
+
+    <ImageView
+        android:id="@+id/widget_bday_card_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="Birthday widget background"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
 
     <!-- Top row: Countdown / Today badge + Prev / Next controls -->
     <LinearLayout
@@ -191,4 +203,5 @@
             android:textSize="10.5sp" />
     </LinearLayout>
 
-</LinearLayout>
+    </LinearLayout>
+</FrameLayout>

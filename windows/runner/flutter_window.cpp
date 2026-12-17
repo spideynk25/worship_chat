@@ -383,6 +383,21 @@ void FlutterWindow::SetupDeviceChannel() {
             }
             return fallback;
           };
+          auto read_double = [](const flutter::EncodableMap& map,
+                                const char* key, double fallback) {
+            auto it = map.find(flutter::EncodableValue(key));
+            if (it == map.end()) return fallback;
+            if (const auto* d = std::get_if<double>(&it->second)) {
+              return *d;
+            }
+            if (const auto* v = std::get_if<int32_t>(&it->second)) {
+              return static_cast<double>(*v);
+            }
+            if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
+              return static_cast<double>(*v64);
+            }
+            return fallback;
+          };
           auto parse_photos = [&](const flutter::EncodableMap& source) {
             std::vector<DesktopWidgetPhoto> out;
             auto photos_it = source.find(flutter::EncodableValue("photos"));
@@ -459,8 +474,24 @@ void FlutterWindow::SetupDeviceChannel() {
                       read_bool(*smap, "showUpcomingList", true);
                   slot.current_index = read_int(*smap, "currentIndex", 0);
                   slot.show_title = read_bool(*smap, "showTitle", true);
+                  slot.show_counter = read_bool(*smap, "showCounter", true);
+                  slot.show_controls = read_bool(*smap, "showControls", true);
+                  slot.show_video_badge = read_bool(*smap, "showVideoBadge", true);
                   slot.source_label =
                       read_string(*smap, "sourceLabel", "Worship Chat");
+                  slot.theme_preset =
+                      read_string(*smap, "themePreset", "obsidian");
+                  slot.accent_color_hex =
+                      read_string(*smap, "accentColorHex", "#FFFF2D78");
+                  slot.fit_mode = read_string(*smap, "fitMode", "cover");
+                  slot.corner_radius = read_double(*smap, "cornerRadius", 20.0);
+                  slot.border_width = read_double(*smap, "borderWidth", 1.2);
+                  slot.background_opacity =
+                      read_double(*smap, "backgroundOpacity", 1.0);
+                  slot.frame_width = read_double(*smap, "frameWidth", 260.0);
+                  slot.frame_height = read_double(*smap, "frameHeight", 320.0);
+                  slot.tap_action =
+                      read_string(*smap, "tapAction", "open_gallery");
                   slot.desktop_visible =
                       read_bool(*smap, "desktopWidgetVisible", false);
                   slot.always_on_top =

@@ -50,8 +50,35 @@ std::wstring ToWide(const std::string& utf8) {
   return out;
 }
 
+COLORREF ParseAccentColorRef(const std::string& raw, COLORREF fallback) {
+  std::string clean;
+  for (char c : raw) {
+    if (c != '#' && c != ' ') clean.push_back(c);
+  }
+  if (clean.size() == 8) clean = clean.substr(2);
+  if (clean.size() != 6) return fallback;
+  try {
+    const unsigned long val = std::stoul(clean, nullptr, 16);
+    const BYTE r = static_cast<BYTE>((val >> 16) & 0xFF);
+    const BYTE g = static_cast<BYTE>((val >> 8) & 0xFF);
+    const BYTE b = static_cast<BYTE>(val & 0xFF);
+    return RGB(r, g, b);
+  } catch (...) {
+    return fallback;
+  }
+}
+
+COLORREF ThemeBgColorRef(const std::string& preset) {
+  if (preset == "gold") return RGB(32, 24, 14);
+  if (preset == "rose") return RGB(37, 17, 32);
+  if (preset == "glass") return RGB(24, 22, 42);
+  if (preset == "minimal") return RGB(13, 13, 20);
+  return RGB(22, 20, 38);
+}
+
 HBITMAP DecodeAspectFillBitmapWic(const std::wstring& path, int target_w,
-                                    int target_h) {
+                                    int target_h, bool fit_contain = false,
+                                    COLORREF bg_color = RGB(22, 20, 38)) {
   if (path.empty() || target_w <= 0 || target_h <= 0) return nullptr;
 
   IWICImagingFactory* factory = nullptr;
@@ -127,17 +154,20 @@ HBITMAP DecodeAspectFillBitmapWic(const std::wstring& path, int target_w,
   uint8_t* dst = static_cast<uint8_t*>(dib_bits);
   const double scale_x = static_cast<double>(target_w) / static_cast<double>(src_w);
   const double scale_y = static_cast<double>(target_h) / static_cast<double>(src_h);
-  const double scale = (std::max)(scale_x, scale_y);
+  const double scale =
+      fit_contain ? (std::min)(scale_x, scale_y) : (std::max)(scale_x, scale_y);
   const double scaled_w = static_cast<double>(src_w) * scale;
   const double scaled_h = static_cast<double>(src_h) * scale;
   const double offset_x = (scaled_w - static_cast<double>(target_w)) * 0.5;
   const double offset_y = (scaled_h - static_cast<double>(target_h)) * 0.5;
+  const BYTE bg_r = GetRValue(bg_color);
+  const BYTE bg_g = GetGValue(bg_color);
+  const BYTE bg_b = GetBValue(bg_color);
 
   const int scrim_top = target_h - 92;
 
   for (int y = 0; y < target_h; ++y) {
-    int sy = static_cast<int>((static_cast<double>(y) + offset_y) / scale);
-    sy = (std::max)(0, (std::min)(static_cast<int>(src_h) - 1, sy));
+    const double raw_sy = (static_cast<double>(y) + offset_y) / scale;
 
     // Dark obsidian gradient fade at bottom of card for legibility.
     double scrim_alpha = 0.0;
@@ -149,21 +179,27 @@ HBITMAP DecodeAspectFillBitmapWic(const std::wstring& path, int target_w,
     const double inv_alpha = 1.0 - scrim_alpha;
 
     for (int x = 0; x < target_w; ++x) {
-      int sx = static_cast<int>((static_cast<double>(x) + offset_x) / scale);
-      sx = (std::max)(0, (std::min)(static_cast<int>(src_w) - 1, sx));
-      const size_t src_idx =
-          (static_cast<size_t>(sy) * src_w + static_cast<size_t>(sx)) * 4;
+      const double raw_sx = (static_cast<double>(x) + offset_x) / scale;
+      uint8_t pr = bg_r;
+      uint8_t pg = bg_g;
+      uint8_t pb = bg_b;
+      if (!fit_contain || (raw_sx >= 0.0 && raw_sx < src_w && raw_sy >= 0.0 && raw_sy < src_h)) {
+        const int sy = (std::max)(0, (std::min)(static_cast<int>(src_h) - 1, static_cast<int>(raw_sy)));
+        const int sx = (std::max)(0, (std::min)(static_cast<int>(src_w) - 1, static_cast<int>(raw_sx)));
+        const size_t src_idx =
+            (static_cast<size_t>(sy) * src_w + static_cast<size_t>(sx)) * 4;
+        pb = src_pixels[src_idx + 0];
+        pg = src_pixels[src_idx + 1];
+        pr = src_pixels[src_idx + 2];
+      }
       const size_t dst_idx =
           (static_cast<size_t>(y) * static_cast<size_t>(target_w) +
            static_cast<size_t>(x)) *
           4;
 
-      const uint8_t b = static_cast<uint8_t>(
-          src_pixels[src_idx + 0] * inv_alpha + 23.0 * scrim_alpha);
-      const uint8_t g = static_cast<uint8_t>(
-          src_pixels[src_idx + 1] * inv_alpha + 14.0 * scrim_alpha);
-      const uint8_t r = static_cast<uint8_t>(
-          src_pixels[src_idx + 2] * inv_alpha + 15.0 * scrim_alpha);
+      const uint8_t b = static_cast<uint8_t>(pb * inv_alpha + 23.0 * scrim_alpha);
+      const uint8_t g = static_cast<uint8_t>(pg * inv_alpha + 14.0 * scrim_alpha);
+      const uint8_t r = static_cast<uint8_t>(pr * inv_alpha + 15.0 * scrim_alpha);
 
       dst[dst_idx + 0] = b;
       dst[dst_idx + 1] = g;
@@ -331,6 +367,8 @@ void DesktopPhotoWidget::EnsureSlotWindowCreated(SlotWindow* slot,
     class_registered = true;
   }
 
+  const int w = slot->data.FrameWidthPx();
+  const int h = slot->data.FrameHeightPx();
   int pos_x = 120;
   int pos_y = 80;
   if (!LoadSavedSlotPosition(slot->data.slot_id, &pos_x, &pos_y)) {
@@ -338,9 +376,9 @@ void DesktopPhotoWidget::EnsureSlotWindowCreated(SlotWindow* slot,
     if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work_area, 0)) {
       const int stagger = (slot_index % 5) * 34;
       pos_x = (std::max)(static_cast<int>(work_area.left) + 16,
-                         static_cast<int>(work_area.right) - width_ - 28 -
+                         static_cast<int>(work_area.right) - w - 28 -
                              stagger);
-      pos_y = (std::min)(static_cast<int>(work_area.bottom) - height_ - 16,
+      pos_y = (std::min)(static_cast<int>(work_area.bottom) - h - 16,
                          static_cast<int>(work_area.top) + 32 + stagger);
     }
   }
@@ -349,20 +387,36 @@ void DesktopPhotoWidget::EnsureSlotWindowCreated(SlotWindow* slot,
   slot->widget_hwnd = CreateWindowExW(
       WS_EX_TOOLWINDOW, kWidgetClassName,
       wtitle.empty() ? L"Worship Chat Widget" : wtitle.c_str(),
-      WS_POPUP | WS_CLIPCHILDREN, pos_x, pos_y, width_, height_, nullptr,
+      WS_POPUP | WS_CLIPCHILDREN, pos_x, pos_y, w, h, nullptr,
       nullptr, instance, slot);
 
   if (slot->widget_hwnd != nullptr) {
     const DWORD corner_pref = 2;  // DWMWCP_ROUND on Windows 11
     DwmSetWindowAttribute(slot->widget_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
                           &corner_pref, sizeof(corner_pref));
+    SyncSlotGeometry(slot);
+  }
+}
 
-    slot->prev_rect = RECT{width_ - 94, height_ - 38, width_ - 68, height_ - 12};
-    slot->shuffle_rect =
-        RECT{width_ - 64, height_ - 38, width_ - 38, height_ - 12};
-    slot->next_rect = RECT{width_ - 34, height_ - 38, width_ - 8, height_ - 12};
-    slot->pin_rect = RECT{width_ - 64, 10, width_ - 38, 36};
-    slot->close_rect = RECT{width_ - 34, 10, width_ - 8, 36};
+void DesktopPhotoWidget::SyncSlotGeometry(SlotWindow* slot) {
+  if (slot == nullptr) return;
+  const int w = slot->data.FrameWidthPx();
+  const int h = slot->data.FrameHeightPx();
+  slot->prev_rect = RECT{w - 94, h - 38, w - 68, h - 12};
+  slot->shuffle_rect = RECT{w - 64, h - 38, w - 38, h - 12};
+  slot->next_rect = RECT{w - 34, h - 38, w - 8, h - 12};
+  slot->pin_rect = RECT{w - 64, 10, w - 38, 36};
+  slot->close_rect = RECT{w - 34, 10, w - 8, 36};
+  if (slot->widget_hwnd != nullptr) {
+    RECT rc{};
+    if (GetWindowRect(slot->widget_hwnd, &rc)) {
+      const int cur_w = rc.right - rc.left;
+      const int cur_h = rc.bottom - rc.top;
+      if (cur_w != w || cur_h != h) {
+        SetWindowPos(slot->widget_hwnd, nullptr, rc.left, rc.top, w, h,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+      }
+    }
   }
 }
 
@@ -520,6 +574,7 @@ void DesktopPhotoWidget::UpdateMultiConfig(
     if (sw->data.desktop_visible) {
       EnsureSlotWindowCreated(sw, static_cast<int>(i));
     }
+    SyncSlotGeometry(sw);
     RebuildSlotSurface(sw);
     RefreshSlotVisibility(sw);
   }
@@ -685,17 +740,20 @@ void DesktopPhotoWidget::RebuildSlotSurface(SlotWindow* slot) {
     DeleteObject(slot->cached_surface);
     slot->cached_surface = nullptr;
   }
+  const int w = slot->data.FrameWidthPx();
+  const int h = slot->data.FrameHeightPx();
+  const COLORREF bg_col = ThemeBgColorRef(slot->data.theme_preset);
   if (slot->data.IsBirthday()) {
     const DesktopWidgetBirthdayItem* active = ActiveBirthday(slot);
     if (active != nullptr && !active->avatar_path.empty()) {
       slot->cached_surface =
-          DecodeAspectFillBitmapWic(ToWide(active->avatar_path), 84, 84);
+          DecodeAspectFillBitmapWic(ToWide(active->avatar_path), 84, 84, false, bg_col);
     }
   } else {
     const DesktopWidgetPhoto* active = ActivePhoto(slot);
     if (active != nullptr) {
-      slot->cached_surface =
-          DecodeAspectFillBitmapWic(ToWide(active->path), width_, height_);
+      slot->cached_surface = DecodeAspectFillBitmapWic(
+          ToWide(active->path), w, h, slot->data.fit_mode == "contain", bg_col);
     }
   }
   if (slot->widget_hwnd != nullptr) {
@@ -777,7 +835,7 @@ int DesktopPhotoWidget::HitTestButton(const SlotWindow* slot, POINT pt) const {
   if (slot == nullptr) return kBtnNone;
   if (PtInRect(&slot->close_rect, pt)) return kBtnClose;
   if (PtInRect(&slot->pin_rect, pt)) return kBtnPin;
-  if (slot->data.ItemCount() > 1) {
+  if (slot->data.show_controls && slot->data.ItemCount() > 1) {
     if (PtInRect(&slot->prev_rect, pt)) return kBtnPrev;
     if (!slot->data.IsBirthday() && PtInRect(&slot->shuffle_rect, pt)) {
       return kBtnShuffle;
@@ -789,12 +847,18 @@ int DesktopPhotoWidget::HitTestButton(const SlotWindow* slot, POINT pt) const {
 
 void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
   if (slot == nullptr) return;
+  const int width = slot->data.FrameWidthPx();
+  const int height = slot->data.FrameHeightPx();
+  const COLORREF bg_color = ThemeBgColorRef(slot->data.theme_preset);
+  const COLORREF accent_color =
+      ParseAccentColorRef(slot->data.accent_color_hex, RGB(255, 45, 120));
+
   HDC mem_dc = CreateCompatibleDC(hdc);
-  HBITMAP frame_bmp = CreateCompatibleBitmap(hdc, width_, height_);
+  HBITMAP frame_bmp = CreateCompatibleBitmap(hdc, width, height);
   HGDIOBJ old_bmp = SelectObject(mem_dc, frame_bmp);
 
-  RECT full_rect{0, 0, width_, height_};
-  HBRUSH bg = CreateSolidBrush(RGB(22, 20, 38));
+  RECT full_rect{0, 0, width, height};
+  HBRUSH bg = CreateSolidBrush(bg_color);
   FillRect(mem_dc, &full_rect, bg);
   DeleteObject(bg);
 
@@ -802,8 +866,8 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
     const DesktopWidgetBirthdayItem* bday = ActiveBirthday(slot);
     if (bday == nullptr) {
       const std::wstring wname = ToWide(slot->data.name);
-      RECT title_rect{16, height_ / 2 - 22, width_ - 16, height_ / 2};
-      RECT hint_rect{16, height_ / 2 + 2, width_ - 16, height_ / 2 + 22};
+      RECT title_rect{16, height / 2 - 22, width - 16, height / 2};
+      RECT hint_rect{16, height / 2 + 2, width - 16, height / 2 + 22};
       DrawGlyphText(mem_dc, title_rect,
                     wname.empty() ? L"Birthdays" : wname.c_str(),
                     RGB(255, 255, 255), 14, true);
@@ -813,14 +877,14 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
       const int days = ComputeBirthdayDaysUntil(bday->month, bday->day,
                                                 bday->year, bday->is_recurring);
       std::string badge_str = "IN " + std::to_string(days) + " DAYS";
-      COLORREF badge_col = RGB(255, 215, 0);
+      COLORREF badge_col = accent_color;
       if (days == 0) {
         badge_str = "TODAY BIRTHDAY";
         badge_col = RGB(255, 77, 141);
       } else if (days == 1) {
         badge_str = "TOMORROW";
       }
-      RECT badge_rect{12, 12, width_ - 72, 32};
+      RECT badge_rect{12, 12, width - 72, 32};
       HFONT badge_font = CreateFontW(
           -11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -833,7 +897,7 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
       SelectObject(mem_dc, old_bfont);
       DeleteObject(badge_font);
 
-      const int avatar_x = (width_ - 84) / 2;
+      const int avatar_x = (width - 84) / 2;
       const int avatar_y = 42;
       if (slot->cached_surface != nullptr) {
         HDC src_dc = CreateCompatibleDC(hdc);
@@ -844,18 +908,18 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
       }
       RECT avatar_border{avatar_x - 1, avatar_y - 1, avatar_x + 85,
                          avatar_y + 85};
-      HBRUSH gold_brush = CreateSolidBrush(RGB(255, 215, 0));
-      FrameRect(mem_dc, &avatar_border, gold_brush);
-      DeleteObject(gold_brush);
+      HBRUSH accent_brush = CreateSolidBrush(accent_color);
+      FrameRect(mem_dc, &avatar_border, accent_brush);
+      DeleteObject(accent_brush);
 
-      RECT bname_rect{14, 134, width_ - 14, 174};
+      RECT bname_rect{14, 134, width - 14, 174};
       DrawGlyphText(mem_dc, bname_rect, ToWide(bday->celebrant_name).c_str(),
                     RGB(255, 255, 255), 14, true);
 
       const std::string date_text =
           days == 0 ? (FormatMonthDay(bday->month, bday->day) + " \u2022 Today")
                     : FormatMonthDay(bday->month, bday->day);
-      RECT bdate_rect{14, 174, width_ - 14, 194};
+      RECT bdate_rect{14, 174, width - 14, 194};
       DrawGlyphText(mem_dc, bdate_rect, ToWide(date_text).c_str(),
                     RGB(255, 107, 157), 12, true);
 
@@ -874,7 +938,7 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
                                    FormatMonthDay(up.month, up.day) + " (" +
                                    cd + ")";
           const int top_y = 204 + (off - 1) * 18;
-          RECT up_rect{14, top_y, width_ - 14, top_y + 18};
+          RECT up_rect{14, top_y, width - 14, top_y + 18};
           HFONT up_font = CreateFontW(
               -10, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -890,27 +954,28 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
         }
       }
 
-      if (slot->data.birthdays.size() > 1) {
+      if (slot->data.show_counter && slot->data.birthdays.size() > 1) {
         const std::string counter =
             std::to_string(slot->data.current_index + 1) + " / " +
             std::to_string(slot->data.birthdays.size());
-        RECT cnt_rect{12, height_ - 34, slot->prev_rect.left - 8, height_ - 14};
+        RECT cnt_rect{12, height - 34, slot->prev_rect.left - 8, height - 14};
         HFONT cnt_font = CreateFontW(
             -11, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
             DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         HGDIOBJ old_cfont = SelectObject(mem_dc, cnt_font);
         SetBkMode(mem_dc, TRANSPARENT);
-        SetTextColor(mem_dc, RGB(255, 215, 0));
+        SetTextColor(mem_dc, accent_color);
         DrawTextW(mem_dc, ToWide(counter).c_str(), -1, &cnt_rect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(mem_dc, old_cfont);
         DeleteObject(cnt_font);
-
-        DrawCircleButton(mem_dc, slot->prev_rect, RGB(255, 215, 0));
+      }
+      if (slot->data.show_controls && slot->data.birthdays.size() > 1) {
+        DrawCircleButton(mem_dc, slot->prev_rect, accent_color);
         DrawGlyphText(mem_dc, slot->prev_rect, L"\x2039", RGB(255, 255, 255),
                       16, true);
-        DrawCircleButton(mem_dc, slot->next_rect, RGB(255, 215, 0));
+        DrawCircleButton(mem_dc, slot->next_rect, accent_color);
         DrawGlyphText(mem_dc, slot->next_rect, L"\x203A", RGB(255, 255, 255),
                       16, true);
       }
@@ -918,21 +983,23 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
 
     DrawCircleButton(
         mem_dc, slot->pin_rect,
-        slot->data.always_on_top ? RGB(255, 215, 0) : RGB(150, 150, 175));
+        slot->data.always_on_top ? accent_color : RGB(150, 150, 175));
     DrawGlyphText(
         mem_dc, slot->pin_rect,
         slot->data.always_on_top ? L"\x2605" : L"\x25CB",
-        slot->data.always_on_top ? RGB(255, 215, 0) : RGB(210, 210, 225), 11,
+        slot->data.always_on_top ? accent_color : RGB(210, 210, 225), 11,
         true);
     DrawCircleButton(mem_dc, slot->close_rect, RGB(255, 110, 140));
     DrawGlyphText(mem_dc, slot->close_rect, L"\x2715", RGB(255, 255, 255), 11,
                   true);
 
-    HBRUSH border_brush = CreateSolidBrush(RGB(255, 45, 120));
-    FrameRect(mem_dc, &full_rect, border_brush);
-    DeleteObject(border_brush);
+    if (slot->data.border_width > 0.05) {
+      HBRUSH border_brush = CreateSolidBrush(accent_color);
+      FrameRect(mem_dc, &full_rect, border_brush);
+      DeleteObject(border_brush);
+    }
 
-    BitBlt(hdc, 0, 0, width_, height_, mem_dc, 0, 0, SRCCOPY);
+    BitBlt(hdc, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
     SelectObject(mem_dc, old_bmp);
     DeleteObject(frame_bmp);
     DeleteDC(mem_dc);
@@ -942,13 +1009,13 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
   if (slot->cached_surface != nullptr) {
     HDC src_dc = CreateCompatibleDC(hdc);
     HGDIOBJ old_src = SelectObject(src_dc, slot->cached_surface);
-    BitBlt(mem_dc, 0, 0, width_, height_, src_dc, 0, 0, SRCCOPY);
+    BitBlt(mem_dc, 0, 0, width, height, src_dc, 0, 0, SRCCOPY);
     SelectObject(src_dc, old_src);
     DeleteDC(src_dc);
   } else {
     const std::wstring wname = ToWide(slot->data.name);
-    RECT title_rect{16, height_ / 2 - 22, width_ - 16, height_ / 2};
-    RECT hint_rect{16, height_ / 2 + 2, width_ - 16, height_ / 2 + 22};
+    RECT title_rect{16, height / 2 - 22, width - 16, height / 2};
+    RECT hint_rect{16, height / 2 + 2, width - 16, height / 2 + 22};
     DrawGlyphText(mem_dc, title_rect,
                   wname.empty() ? L"Worship Chat" : wname.c_str(),
                   RGB(255, 255, 255), 14, true);
@@ -957,9 +1024,10 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
   }
 
   const DesktopWidgetPhoto* active = ActivePhoto(slot);
-  if (active != nullptr && active->media_type == "video") {
+  if (active != nullptr && active->media_type == "video" &&
+      slot->data.show_video_badge) {
     HBRUSH pill_bg = CreateSolidBrush(RGB(15, 14, 24));
-    HPEN pill_pen = CreatePen(PS_SOLID, 1, RGB(255, 215, 0));
+    HPEN pill_pen = CreatePen(PS_SOLID, 1, accent_color);
     HGDIOBJ old_pb = SelectObject(mem_dc, pill_bg);
     HGDIOBJ old_pp = SelectObject(mem_dc, pill_pen);
     RoundRect(mem_dc, 10, 10, 74, 30, 8, 8);
@@ -968,45 +1036,48 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
     DeleteObject(pill_bg);
     DeleteObject(pill_pen);
     RECT vrect{10, 10, 74, 30};
-    DrawGlyphText(mem_dc, vrect, L"\x25B6 VIDEO", RGB(255, 215, 0), 10, true);
+    DrawGlyphText(mem_dc, vrect, L"\x25B6 VIDEO", accent_color, 10, true);
   }
 
   // Top-right Pin and Close controls.
   DrawCircleButton(
       mem_dc, slot->pin_rect,
-      slot->data.always_on_top ? RGB(255, 215, 0) : RGB(150, 150, 175));
+      slot->data.always_on_top ? accent_color : RGB(150, 150, 175));
   DrawGlyphText(
       mem_dc, slot->pin_rect, slot->data.always_on_top ? L"\x2605" : L"\x25CB",
-      slot->data.always_on_top ? RGB(255, 215, 0) : RGB(210, 210, 225), 11,
+      slot->data.always_on_top ? accent_color : RGB(210, 210, 225), 11,
       true);
   DrawCircleButton(mem_dc, slot->close_rect, RGB(255, 110, 140));
   DrawGlyphText(mem_dc, slot->close_rect, L"\x2715", RGB(255, 255, 255), 11,
                 true);
 
   const bool has_multiple = slot->data.photos.size() > 1;
-  if (active != nullptr && slot->data.show_title) {
-    const std::string title =
-        active->title.empty() ? slot->data.source_label : active->title;
-    const std::wstring wtitle = ToWide(title);
+  if (active != nullptr && (slot->data.show_title || slot->data.show_counter)) {
     const int text_right =
-        has_multiple ? slot->prev_rect.left - 8 : width_ - 12;
+        (slot->data.show_controls && has_multiple) ? slot->prev_rect.left - 8
+                                                   : width - 12;
 
-    HFONT title_font = CreateFontW(
-        -13, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-        DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    HGDIOBJ old_font = SelectObject(mem_dc, title_font);
-    SetBkMode(mem_dc, TRANSPARENT);
-    SetTextColor(mem_dc, RGB(255, 255, 255));
-    RECT title_rect{12, height_ - 46, text_right, height_ - 26};
-    DrawTextW(mem_dc, wtitle.c_str(), -1, &title_rect,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
-                  DT_NOPREFIX);
-    SelectObject(mem_dc, old_font);
-    DeleteObject(title_font);
+    if (slot->data.show_title) {
+      const std::string title =
+          active->title.empty() ? slot->data.source_label : active->title;
+      const std::wstring wtitle = ToWide(title);
+      HFONT title_font = CreateFontW(
+          -13, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+          DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+      HGDIOBJ old_font = SelectObject(mem_dc, title_font);
+      SetBkMode(mem_dc, TRANSPARENT);
+      SetTextColor(mem_dc, RGB(255, 255, 255));
+      RECT title_rect{12, height - 46, text_right, height - 26};
+      DrawTextW(mem_dc, wtitle.c_str(), -1, &title_rect,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
+                    DT_NOPREFIX);
+      SelectObject(mem_dc, old_font);
+      DeleteObject(title_font);
+    }
 
-    std::string sub = active->subtitle;
-    if (has_multiple) {
+    std::string sub = slot->data.show_title ? active->subtitle : "";
+    if (slot->data.show_counter && has_multiple) {
       const std::string counter =
           std::to_string(slot->data.current_index + 1) + " / " +
           std::to_string(slot->data.photos.size());
@@ -1019,8 +1090,8 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
           DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
       HGDIOBJ old_sfont = SelectObject(mem_dc, sub_font);
-      SetTextColor(mem_dc, RGB(255, 215, 0));
-      RECT sub_rect{12, height_ - 27, text_right, height_ - 10};
+      SetTextColor(mem_dc, accent_color);
+      RECT sub_rect{12, height - 27, text_right, height - 10};
       DrawTextW(mem_dc, wsub.c_str(), -1, &sub_rect,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS |
                     DT_NOPREFIX);
@@ -1029,25 +1100,27 @@ void DesktopPhotoWidget::PaintSlotWindow(SlotWindow* slot, HDC hdc) {
     }
   }
 
-  if (active != nullptr && has_multiple) {
-    DrawCircleButton(mem_dc, slot->prev_rect, RGB(255, 215, 0));
+  if (active != nullptr && slot->data.show_controls && has_multiple) {
+    DrawCircleButton(mem_dc, slot->prev_rect, accent_color);
     DrawGlyphText(mem_dc, slot->prev_rect, L"\x2039", RGB(255, 255, 255), 16,
                   true);
 
-    DrawCircleButton(mem_dc, slot->shuffle_rect, RGB(255, 215, 0));
-    DrawGlyphText(mem_dc, slot->shuffle_rect, L"\x21C4", RGB(255, 215, 0), 12,
+    DrawCircleButton(mem_dc, slot->shuffle_rect, accent_color);
+    DrawGlyphText(mem_dc, slot->shuffle_rect, L"\x21C4", accent_color, 12,
                   true);
 
-    DrawCircleButton(mem_dc, slot->next_rect, RGB(255, 215, 0));
+    DrawCircleButton(mem_dc, slot->next_rect, accent_color);
     DrawGlyphText(mem_dc, slot->next_rect, L"\x203A", RGB(255, 255, 255), 16,
                   true);
   }
 
-  HBRUSH border_brush = CreateSolidBrush(RGB(255, 45, 120));
-  FrameRect(mem_dc, &full_rect, border_brush);
-  DeleteObject(border_brush);
+  if (slot->data.border_width > 0.05) {
+    HBRUSH border_brush = CreateSolidBrush(accent_color);
+    FrameRect(mem_dc, &full_rect, border_brush);
+    DeleteObject(border_brush);
+  }
 
-  BitBlt(hdc, 0, 0, width_, height_, mem_dc, 0, 0, SRCCOPY);
+  BitBlt(hdc, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
   SelectObject(mem_dc, old_bmp);
   DeleteObject(frame_bmp);
   DeleteDC(mem_dc);
@@ -1312,11 +1385,24 @@ LRESULT DesktopPhotoWidget::HandleSlotMessage(SlotWindow* slot, HWND hwnd,
       } else if (was_drag) {
         SaveSlotPosition(slot);
       } else {
-        if (host_window_ != nullptr) {
-          ShowWindow(host_window_, SW_RESTORE);
-          SetForegroundWindow(host_window_);
+        const std::string& tap = slot->data.tap_action;
+        if (tap == "none") {
+          // Intentionally no action on body tap.
+        } else if (tap == "next_item") {
+          DispatchSlotAction(slot, "next");
+        } else if (tap == "open_settings" || tap == "open_birthdays") {
+          if (host_window_ != nullptr) {
+            ShowWindow(host_window_, SW_RESTORE);
+            SetForegroundWindow(host_window_);
+          }
+          DispatchSlotAction(slot, tap);
+        } else {
+          if (host_window_ != nullptr) {
+            ShowWindow(host_window_, SW_RESTORE);
+            SetForegroundWindow(host_window_);
+          }
+          DispatchSlotAction(slot, "open_gallery");
         }
-        DispatchSlotAction(slot, "open_gallery");
       }
       slot->down_button_id = kBtnNone;
       return 0;

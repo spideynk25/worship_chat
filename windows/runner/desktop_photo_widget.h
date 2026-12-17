@@ -43,7 +43,19 @@ struct DesktopWidgetSlotData {
   bool show_upcoming_list = true;
   int current_index = 0;
   bool show_title = true;
+  bool show_counter = true;
+  bool show_controls = true;
+  bool show_video_badge = true;
   std::string source_label = "Worship Chat";
+  std::string theme_preset = "obsidian";
+  std::string accent_color_hex = "#FFFF2D78";
+  std::string fit_mode = "cover";
+  double corner_radius = 20.0;
+  double border_width = 1.2;
+  double background_opacity = 1.0;
+  double frame_width = 260.0;
+  double frame_height = 320.0;
+  std::string tap_action = "open_gallery";
   bool desktop_visible = false;
   bool always_on_top = true;
 
@@ -51,6 +63,14 @@ struct DesktopWidgetSlotData {
   int ItemCount() const {
     return IsBirthday() ? static_cast<int>(birthdays.size())
                         : static_cast<int>(photos.size());
+  }
+  int FrameWidthPx() const {
+    const int w = static_cast<int>(frame_width);
+    return w < 160 ? 160 : (w > 560 ? 560 : w);
+  }
+  int FrameHeightPx() const {
+    const int h = static_cast<int>(frame_height);
+    return h < 160 ? 160 : (h > 560 ? 560 : h);
   }
 };
 
@@ -103,6 +123,7 @@ class DesktopPhotoWidget {
   void ShowTrayContextMenu(const std::string& target_slot_id = "");
 
   void RefreshSlotVisibility(SlotWindow* slot);
+  void SyncSlotGeometry(SlotWindow* slot);
   void RebuildSlotSurface(SlotWindow* slot);
   void PaintSlotWindow(SlotWindow* slot, HDC hdc);
   void SaveSlotPosition(const SlotWindow* slot);

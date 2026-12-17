@@ -218,13 +218,30 @@ class MainActivity : FlutterActivity() {
                             false
                         }
                         val snapshot = WorshipPhotoWidgetProvider.getStatusSnapshot(applicationContext).toMutableMap()
+                        val bdaySnapshot = WorshipBirthdayWidgetProvider.getStatusSnapshot(applicationContext)
                         snapshot["canPin"] = canPin
                         snapshot["birthdayInstalledCount"] = WorshipBirthdayWidgetProvider.getInstalledCount(applicationContext)
+                        snapshot["birthdayBindings"] = bdaySnapshot["birthdayBindings"] ?: emptyMap<String, String>()
                         snapshot["birthdayCanPin"] = canPin
                         snapshot["desktopSupported"] = false
                         snapshot["desktopVisible"] = false
                         snapshot["desktopAlwaysOnTop"] = true
                         result.success(snapshot)
+                    }
+                    "bindAndroidWidgetSlot" -> {
+                        val appWidgetId = call.argument<Int>("appWidgetId") ?: AppWidgetManager.INVALID_APPWIDGET_ID
+                        val slotId = call.argument<String>("slotId")?.trim().orEmpty()
+                        val isBirthday = call.argument<Boolean>("isBirthday") ?: false
+                        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID || slotId.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            if (isBirthday) {
+                                WorshipBirthdayWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
+                            } else {
+                                WorshipPhotoWidgetProvider.bindAppWidgetToSlot(applicationContext, appWidgetId, slotId)
+                            }
+                            result.success(true)
+                        }
                     }
                     "extractVideoThumbnail" -> {
                         val videoPath = call.argument<String>("videoPath") ?: ""

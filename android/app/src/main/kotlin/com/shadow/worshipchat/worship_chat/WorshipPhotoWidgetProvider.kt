@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -43,6 +44,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
         const val ACTION_PREV_PHOTO = "com.shadow.worshipchat.WIDGET_PREV_PHOTO"
         const val ACTION_SHUFFLE_PHOTO = "com.shadow.worshipchat.WIDGET_SHUFFLE_PHOTO"
         const val ACTION_WIDGET_PINNED = "com.shadow.worshipchat.WIDGET_PINNED"
+        const val ACTION_NOOP = "com.shadow.worshipchat.WIDGET_NOOP"
 
         const val EXTRA_WIDGET_GROUP_ID = "widget_group_id"
         const val EXTRA_WIDGET_GROUP_NAME = "widget_group_name"
@@ -82,11 +84,89 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val showUpcomingList: Boolean = true,
             val currentIndex: Int,
             val showTitle: Boolean,
+            val showCounter: Boolean = true,
+            val showControls: Boolean = true,
+            val showVideoBadge: Boolean = true,
             val intervalMinutes: Int,
+            val intervalSeconds: Int = 3600,
             val sourceLabel: String,
             val shuffleOrder: Boolean,
+            val themePreset: String = "obsidian",
+            val accentColorHex: String = "#FFFF2D78",
+            val fitMode: String = "cover",
+            val cornerRadius: Float = 20f,
+            val borderWidth: Float = 1.2f,
+            val backgroundOpacity: Float = 1.0f,
+            val tapAction: String = "open_gallery",
             val lastRotatedMs: Long
         )
+
+        fun parseAccentColor(hex: String?, fallback: Int = Color.parseColor("#FF2D78")): Int {
+            val clean = hex?.trim()?.removePrefix("#").orEmpty()
+            if (clean.isEmpty()) return fallback
+            return try {
+                when (clean.length) {
+                    6 -> Color.parseColor("#FF$clean")
+                    8 -> Color.parseColor("#$clean")
+                    else -> fallback
+                }
+            } catch (_: Exception) {
+                fallback
+            }
+        }
+
+        fun createRoundedCardBackgroundBitmap(
+            widthPx: Int = 300,
+            heightPx: Int = 360,
+            themePreset: String = "obsidian",
+            accentColorHex: String = "#FFFF2D78",
+            cornerRadiusDp: Float = 20f,
+            borderWidthDp: Float = 1.2f,
+            backgroundOpacity: Float = 1.0f
+        ): Bitmap {
+            val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val alphaFrac = backgroundOpacity.coerceIn(0.25f, 1.0f)
+            val (baseR, baseG, baseB, baseAlphaFrac) = when (themePreset.lowercase()) {
+                "glass" -> arrayOf(24f, 22f, 42f, minOf(alphaFrac, 0.72f))
+                "gold" -> arrayOf(32f, 24f, 14f, alphaFrac)
+                "rose" -> arrayOf(37f, 17f, 32f, alphaFrac)
+                "minimal" -> arrayOf(13f, 13f, 20f, minOf(alphaFrac, 0.28f))
+                else -> arrayOf(22f, 20f, 38f, alphaFrac)
+            }
+            val bgColor = Color.argb(
+                (255f * baseAlphaFrac).toInt().coerceIn(0, 255),
+                baseR.toInt(),
+                baseG.toInt(),
+                baseB.toInt()
+            )
+            val strokeWidthPx = (borderWidthDp.coerceIn(0f, 4f) * 2.1f)
+            val radiusPx = (cornerRadiusDp.coerceIn(0f, 36f) * 1.9f)
+            val inset = strokeWidthPx / 2f
+            val rect = RectF(inset, inset, widthPx - inset, heightPx - inset)
+
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = bgColor
+            }
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint)
+
+            if (strokeWidthPx > 0.2f) {
+                val accent = parseAccentColor(accentColorHex)
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokeWidthPx
+                    color = Color.argb(
+                        170,
+                        Color.red(accent),
+                        Color.green(accent),
+                        Color.blue(accent)
+                    )
+                }
+                canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
+            }
+            return bmp
+        }
 
         fun saveConfig(
             context: Context,
@@ -138,6 +218,8 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 val rawIdx = (rawSlot["currentIndex"] as? Number)?.toInt() ?: 0
                 val safeIdx = if (count == 0) 0 else ((rawIdx % count) + count) % count
                 val prevLastRotated = existingSlots[slotId]?.lastRotatedMs ?: nowMs
+                val intMin = (rawSlot["intervalMinutes"] as? Number)?.toInt() ?: 60
+                val intSec = (rawSlot["intervalSeconds"] as? Number)?.toInt() ?: (if (intMin <= 0) 0 else intMin * 60)
                 parsedSlots.add(
                     WidgetSlotConfig(
                         slotId = slotId,
@@ -149,9 +231,22 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                         showUpcomingList = showUpcomingList,
                         currentIndex = safeIdx,
                         showTitle = (rawSlot["showTitle"] as? Boolean) ?: true,
-                        intervalMinutes = (rawSlot["intervalMinutes"] as? Number)?.toInt() ?: 60,
+                        showCounter = (rawSlot["showCounter"] as? Boolean) ?: true,
+                        showControls = (rawSlot["showControls"] as? Boolean) ?: true,
+                        showVideoBadge = (rawSlot["showVideoBadge"] as? Boolean) ?: true,
+                        intervalMinutes = intMin,
+                        intervalSeconds = intSec,
                         sourceLabel = rawSlot["sourceLabel"]?.toString()?.trim().orEmpty(),
                         shuffleOrder = (rawSlot["shuffleOrder"] as? Boolean) ?: false,
+                        themePreset = rawSlot["themePreset"]?.toString()?.trim()?.lowercase().orEmpty().ifEmpty { "obsidian" },
+                        accentColorHex = rawSlot["accentColorHex"]?.toString()?.trim().orEmpty().ifEmpty { "#FFFF2D78" },
+                        fitMode = rawSlot["fitMode"]?.toString()?.trim()?.lowercase().orEmpty().ifEmpty { "cover" },
+                        cornerRadius = ((rawSlot["cornerRadius"] as? Number)?.toFloat() ?: 20f).coerceIn(0f, 36f),
+                        borderWidth = ((rawSlot["borderWidth"] as? Number)?.toFloat() ?: 1.2f).coerceIn(0f, 4f),
+                        backgroundOpacity = ((rawSlot["backgroundOpacity"] as? Number)?.toFloat() ?: 1.0f).coerceIn(0.25f, 1.0f),
+                        tapAction = rawSlot["tapAction"]?.toString()?.trim()?.lowercase().orEmpty().ifEmpty {
+                            if (kind == "birthday") "open_birthdays" else "open_gallery"
+                        },
                         lastRotatedMs = prevLastRotated
                     )
                 )
@@ -329,8 +424,13 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 val now = System.currentTimeMillis()
                 for (i in slots.indices) {
                     val slot = slots[i]
-                    if (slot.photos.size > 1 && slot.intervalMinutes > 0) {
-                        if (slot.lastRotatedMs > 0L && (now - slot.lastRotatedMs) >= slot.intervalMinutes * 60_000L) {
+                    val intervalMs = if (slot.intervalSeconds > 0) {
+                        slot.intervalSeconds * 1000L
+                    } else {
+                        slot.intervalMinutes * 60_000L
+                    }
+                    if (slot.photos.size > 1 && intervalMs > 0L) {
+                        if (slot.lastRotatedMs > 0L && (now - slot.lastRotatedMs) >= intervalMs) {
                             val next = if (slot.shuffleOrder) {
                                 pickDifferentIndex(slot.currentIndex, slot.photos.size)
                             } else {
@@ -566,6 +666,8 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                         val itemCount = if (kind == "birthday") birthdaysJson.length() else photos.size
                         val rawIdx = obj.optInt("currentIndex", 0)
                         val safeIdx = if (itemCount == 0) 0 else ((rawIdx % itemCount) + itemCount) % itemCount
+                        val intMin = obj.optInt("intervalMinutes", 60)
+                        val intSec = if (obj.has("intervalSeconds")) obj.optInt("intervalSeconds", 3600) else (if (intMin <= 0) 0 else intMin * 60)
                         out.add(
                             WidgetSlotConfig(
                                 slotId = slotId,
@@ -577,9 +679,20 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                                 showUpcomingList = obj.optBoolean("showUpcomingList", true),
                                 currentIndex = safeIdx,
                                 showTitle = obj.optBoolean("showTitle", true),
-                                intervalMinutes = obj.optInt("intervalMinutes", 60),
+                                showCounter = obj.optBoolean("showCounter", true),
+                                showControls = obj.optBoolean("showControls", true),
+                                showVideoBadge = obj.optBoolean("showVideoBadge", true),
+                                intervalMinutes = intMin,
+                                intervalSeconds = intSec,
                                 sourceLabel = obj.optString("sourceLabel", ""),
                                 shuffleOrder = obj.optBoolean("shuffleOrder", false),
+                                themePreset = obj.optString("themePreset", "obsidian").trim().lowercase().ifEmpty { "obsidian" },
+                                accentColorHex = obj.optString("accentColorHex", "#FFFF2D78").trim().ifEmpty { "#FFFF2D78" },
+                                fitMode = obj.optString("fitMode", "cover").trim().lowercase().ifEmpty { "cover" },
+                                cornerRadius = obj.optDouble("cornerRadius", 20.0).toFloat().coerceIn(0f, 36f),
+                                borderWidth = obj.optDouble("borderWidth", 1.2).toFloat().coerceIn(0f, 4f),
+                                backgroundOpacity = obj.optDouble("backgroundOpacity", 1.0).toFloat().coerceIn(0.25f, 1.0f),
+                                tapAction = obj.optString("tapAction", if (kind == "birthday") "open_birthdays" else "open_gallery").trim().lowercase().ifEmpty { "open_gallery" },
                                 lastRotatedMs = obj.optLong("lastRotatedMs", System.currentTimeMillis())
                             )
                         )
@@ -635,9 +748,20 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     put("showUpcomingList", slot.showUpcomingList)
                     put("currentIndex", slot.currentIndex)
                     put("showTitle", slot.showTitle)
+                    put("showCounter", slot.showCounter)
+                    put("showControls", slot.showControls)
+                    put("showVideoBadge", slot.showVideoBadge)
                     put("intervalMinutes", slot.intervalMinutes)
+                    put("intervalSeconds", slot.intervalSeconds)
                     put("sourceLabel", slot.sourceLabel)
                     put("shuffleOrder", slot.shuffleOrder)
+                    put("themePreset", slot.themePreset)
+                    put("accentColorHex", slot.accentColorHex)
+                    put("fitMode", slot.fitMode)
+                    put("cornerRadius", slot.cornerRadius.toDouble())
+                    put("borderWidth", slot.borderWidth.toDouble())
+                    put("backgroundOpacity", slot.backgroundOpacity.toDouble())
+                    put("tapAction", slot.tapAction)
                     put("lastRotatedMs", slot.lastRotatedMs)
                 }
                 slotsArray.put(obj)
@@ -736,6 +860,16 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             slot: WidgetSlotConfig
         ) {
             val views = RemoteViews(context.packageName, R.layout.worship_photo_widget)
+            views.setImageViewBitmap(
+                R.id.widget_card_bg,
+                createRoundedCardBackgroundBitmap(
+                    themePreset = slot.themePreset,
+                    accentColorHex = slot.accentColorHex,
+                    cornerRadiusDp = slot.cornerRadius,
+                    borderWidthDp = slot.borderWidth,
+                    backgroundOpacity = slot.backgroundOpacity
+                )
+            )
 
             bindBroadcastControl(context, views, R.id.widget_prev_btn, ACTION_PREV_PHOTO, appWidgetId, 10_000 + appWidgetId)
             bindBroadcastControl(context, views, R.id.widget_shuffle_btn, ACTION_SHUFFLE_PHOTO, appWidgetId, 20_000 + appWidgetId)
@@ -761,6 +895,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_empty_subtitle, "Tap to pin photos, videos, or a bookmark")
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
+                views.setViewVisibility(R.id.widget_photo_fit, View.GONE)
                 views.setViewVisibility(R.id.widget_video_badge, View.GONE)
                 views.setViewVisibility(R.id.widget_footer, View.GONE)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -769,32 +904,44 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
 
             val safeIndex = ((slot.currentIndex % entries.size) + entries.size) % entries.size
             val entry = entries[safeIndex]
-            val launchIntent = (context.packageManager
-                .getLaunchIntentForPackage(context.packageName)
-                ?: Intent(context, MainActivity::class.java)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(EXTRA_WIDGET_SLOT_ID, slot.slotId)
-                putExtra(EXTRA_WIDGET_OPEN_SETTINGS, false)
-                putExtra(EXTRA_WIDGET_MEDIA_TYPE, entry.mediaType)
-                putExtra(EXTRA_WIDGET_GROUP_ID, entry.groupId)
-                putExtra(EXTRA_WIDGET_GROUP_NAME, entry.groupName)
-                putExtra(EXTRA_WIDGET_PHOTO_ID, entry.id)
-                putExtra(EXTRA_WIDGET_TITLE, entry.title)
+            when (slot.tapAction) {
+                "next_item" -> {
+                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NEXT_PHOTO, appWidgetId, 41_000 + appWidgetId)
+                }
+                "none" -> {
+                    bindBroadcastControl(context, views, R.id.widget_root, ACTION_NOOP, appWidgetId, 42_000 + appWidgetId)
+                }
+                else -> {
+                    val launchIntent = (context.packageManager
+                        .getLaunchIntentForPackage(context.packageName)
+                        ?: Intent(context, MainActivity::class.java)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(EXTRA_WIDGET_SLOT_ID, slot.slotId)
+                        putExtra(EXTRA_WIDGET_OPEN_SETTINGS, slot.tapAction == "open_settings")
+                        putExtra(EXTRA_WIDGET_OPEN_BIRTHDAYS, slot.tapAction == "open_birthdays")
+                        putExtra(EXTRA_WIDGET_MEDIA_TYPE, entry.mediaType)
+                        putExtra(EXTRA_WIDGET_GROUP_ID, entry.groupId)
+                        putExtra(EXTRA_WIDGET_GROUP_NAME, entry.groupName)
+                        putExtra(EXTRA_WIDGET_PHOTO_ID, entry.id)
+                        putExtra(EXTRA_WIDGET_TITLE, entry.title)
+                    }
+                    val launchPending = PendingIntent.getActivity(
+                        context,
+                        40_000 + appWidgetId,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    views.setOnClickPendingIntent(R.id.widget_root, launchPending)
+                }
             }
-            val launchPending = PendingIntent.getActivity(
-                context,
-                40_000 + appWidgetId,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, launchPending)
 
-            val roundedBitmap = decodeRoundedBitmap(entry.path)
-                ?: (if (entry.videoPath.isNotEmpty()) decodeRoundedVideoFrameBitmap(entry.videoPath) else null)
-                ?: (if (entry.mediaType == "video") decodeRoundedVideoFrameBitmap(entry.path) else null)
+            val roundedBitmap = decodeRoundedBitmap(entry.path, cornerRadiusDp = slot.cornerRadius)
+                ?: (if (entry.videoPath.isNotEmpty()) decodeRoundedVideoFrameBitmap(entry.videoPath, cornerRadiusDp = slot.cornerRadius) else null)
+                ?: (if (entry.mediaType == "video") decodeRoundedVideoFrameBitmap(entry.path, cornerRadiusDp = slot.cornerRadius) else null)
             if (roundedBitmap == null) {
                 views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_photo, View.GONE)
+                views.setViewVisibility(R.id.widget_photo_fit, View.GONE)
                 views.setViewVisibility(R.id.widget_video_badge, View.GONE)
                 views.setViewVisibility(R.id.widget_footer, View.GONE)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -802,48 +949,54 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
 
             views.setViewVisibility(R.id.widget_empty_container, View.GONE)
-            views.setViewVisibility(R.id.widget_photo, View.VISIBLE)
+            if (slot.fitMode == "contain") {
+                views.setViewVisibility(R.id.widget_photo, View.GONE)
+                views.setViewVisibility(R.id.widget_photo_fit, View.VISIBLE)
+                views.setImageViewBitmap(R.id.widget_photo_fit, roundedBitmap)
+            } else {
+                views.setViewVisibility(R.id.widget_photo_fit, View.GONE)
+                views.setViewVisibility(R.id.widget_photo, View.VISIBLE)
+                views.setImageViewBitmap(R.id.widget_photo, roundedBitmap)
+            }
             views.setViewVisibility(
                 R.id.widget_video_badge,
-                if (entry.mediaType == "video") View.VISIBLE else View.GONE
+                if (entry.mediaType == "video" && slot.showVideoBadge) View.VISIBLE else View.GONE
             )
-            views.setImageViewBitmap(R.id.widget_photo, roundedBitmap)
 
             val showTitle = slot.showTitle
+            val showCounter = slot.showCounter
             val sourceLabel = slot.sourceLabel.trim()
-            val showControls = entries.size > 1
+            val showControls = slot.showControls && entries.size > 1
             views.setViewVisibility(
                 R.id.widget_controls,
                 if (showControls) View.VISIBLE else View.GONE
             )
 
-            if (!showTitle && !showControls) {
+            val counter = if (showCounter && entries.size > 1) "${safeIndex + 1} / ${entries.size}" else ""
+            val primaryTitle = when {
+                !showTitle -> ""
+                entry.title.isNotBlank() -> entry.title
+                sourceLabel.isNotBlank() -> sourceLabel
+                else -> slot.name.ifBlank { "Worship Chat" }
+            }
+            val secondaryText = when {
+                showTitle && entry.subtitle.isNotBlank() && counter.isNotBlank() -> "${entry.subtitle} • $counter"
+                showTitle && entry.subtitle.isNotBlank() -> entry.subtitle
+                counter.isNotBlank() -> counter
+                else -> ""
+            }
+
+            if (primaryTitle.isEmpty() && secondaryText.isEmpty() && !showControls) {
                 views.setViewVisibility(R.id.widget_footer, View.GONE)
             } else {
                 views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                val primaryTitle = when {
-                    !showTitle -> ""
-                    entry.title.isNotBlank() -> entry.title
-                    sourceLabel.isNotBlank() -> sourceLabel
-                    else -> slot.name.ifBlank { "Worship Chat" }
-                }
-                val counter = if (entries.size > 1) "${safeIndex + 1} / ${entries.size}" else ""
-                val secondaryText = if (!showTitle) {
-                    ""
-                } else if (entry.subtitle.isNotBlank() && counter.isNotBlank()) {
-                    "${entry.subtitle} • $counter"
-                } else if (counter.isNotBlank()) {
-                    counter
-                } else {
-                    entry.subtitle
-                }
-
                 views.setTextViewText(R.id.widget_title, primaryTitle)
                 views.setViewVisibility(
                     R.id.widget_title,
                     if (primaryTitle.isNotEmpty()) View.VISIBLE else View.GONE
                 )
                 views.setTextViewText(R.id.widget_subtitle, secondaryText)
+                views.setTextColor(R.id.widget_subtitle, parseAccentColor(slot.accentColorHex, Color.parseColor("#FFD700")))
                 views.setViewVisibility(
                     R.id.widget_subtitle,
                     if (secondaryText.isNotEmpty()) View.VISIBLE else View.GONE
@@ -889,7 +1042,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun decodeRoundedVideoFrameBitmap(videoPath: String): Bitmap? {
+        private fun decodeRoundedVideoFrameBitmap(
+            videoPath: String,
+            cornerRadiusDp: Float = 20f
+        ): Bitmap? {
             if (videoPath.isBlank() || !File(videoPath).exists()) return null
             val retriever = MediaMetadataRetriever()
             return try {
@@ -897,7 +1053,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: return null
-                roundAndScaleBitmap(frame)
+                roundAndScaleBitmap(frame, cornerRadiusDp = cornerRadiusDp)
             } catch (e: Exception) {
                 android.util.Log.e("WorshipPhotoWidget", "Video frame decode failed: $e")
                 null
@@ -908,7 +1064,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun roundAndScaleBitmap(initialBitmap: Bitmap): Bitmap {
+        private fun roundAndScaleBitmap(
+            initialBitmap: Bitmap,
+            cornerRadiusDp: Float = 20f
+        ): Bitmap {
             var decoded = initialBitmap
             val maxSide = maxOf(decoded.width, decoded.height)
             if (maxSide > MAX_WIDGET_BITMAP_EDGE) {
@@ -930,7 +1089,12 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 decoded = shrunk
             }
 
-            val cornerPx = (minOf(decoded.width, decoded.height) * 0.055f).coerceIn(18f, 44f)
+            val baseRadius = (minOf(decoded.width, decoded.height) * 0.055f).coerceIn(18f, 44f)
+            val cornerPx = if (cornerRadiusDp <= 0.5f) {
+                0f
+            } else {
+                (baseRadius * (cornerRadiusDp / 20f)).coerceIn(2f, 80f)
+            }
             val out = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -942,7 +1106,10 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             return out
         }
 
-        fun decodeRoundedBitmap(path: String): Bitmap? {
+        fun decodeRoundedBitmap(
+            path: String,
+            cornerRadiusDp: Float = 20f
+        ): Bitmap? {
             return try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
@@ -977,7 +1144,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                roundAndScaleBitmap(decoded)
+                roundAndScaleBitmap(decoded, cornerRadiusDp = cornerRadiusDp)
             } catch (e: Exception) {
                 android.util.Log.e("WorshipPhotoWidget", "Bitmap decode failed: $e")
                 null
