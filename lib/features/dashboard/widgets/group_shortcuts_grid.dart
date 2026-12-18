@@ -619,19 +619,19 @@ class _GroupShortcutsGridState extends ConsumerState<GroupShortcutsGrid> {
     List<GroupModel> shortcuts,
     List<GroupModel> allGroups,
   ) {
-    const crossAxisCount = 4;
     const spacing = 12.0;
     final totalItems = shortcuts.length + 1; // +1 for the Add tile at the end
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final crossAxisCount = constraints.maxWidth >= 640 ? 6 : 4;
         final itemSize = (constraints.maxWidth - (spacing * (crossAxisCount - 1))) / crossAxisCount;
 
         return GridView.builder(
           physics: const NeverScrollableScrollPhysics(),
           shrinkWrap: true,
           itemCount: totalItems,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
             crossAxisSpacing: spacing,
             mainAxisSpacing: spacing,

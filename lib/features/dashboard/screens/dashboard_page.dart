@@ -313,157 +313,164 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   Widget build(BuildContext context) {
     final showDashboardSocialAndGallery = !AppCapabilities.current.chatEnabled;
     final isDesktop = AppCapabilities.current.isDesktop;
-    final width = MediaQuery.sizeOf(context).width;
-    final useWideBento = width >= 940;
 
-    final Widget scrollChild;
-    if (useWideBento) {
-      scrollChild = DesktopConstrainedBody(
-        maxWidth: 1400,
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 36),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _BannerSection(
-              imageLoadFailed: _imageLoadFailed,
-              currentUserId: currentUserId,
-              isDesktopHero: true,
-              onDesktopPasteTap: isDesktop ? () => _handleDesktopPaste() : null,
-              onDesktopBrowseTap: isDesktop
-                  ? () => FolderGalleryScreen.showPickerOptions(context)
-                  : null,
-            ),
-            const SizedBox(height: 22),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final useWideBento = width >= 940;
+
+        final Widget scrollChild;
+        if (useWideBento) {
+          scrollChild = DesktopConstrainedBody(
+            maxWidth: 1400,
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 36),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  flex: 7,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const TodayBirthdaysSlideshowWidget(),
-                      _RecentBookmarks(
-                        currentUserId: currentUserId,
-                        useGridLayout: true,
-                        bottomSpacing: showDashboardSocialAndGallery ? 20 : 0,
-                      ),
-                      if (showDashboardSocialAndGallery)
-                        _DesktopSectionShell(
-                          child: RecentGalleryPhotosSection(
-                            key: _recentGalleryKey,
-                            currentUserId: currentUserId,
-                            overrideGroups: widget.overrideGalleryGroups,
-                            overrideImages: widget.overrideGalleryImages,
-                            useGridLayout: true,
-                          ),
-                        ),
-                    ],
-                  ),
+                _BannerSection(
+                  imageLoadFailed: _imageLoadFailed,
+                  currentUserId: currentUserId,
+                  isDesktopHero: true,
+                  onDesktopPasteTap: isDesktop ? () => _handleDesktopPaste() : null,
+                  onDesktopBrowseTap: isDesktop
+                      ? () => FolderGalleryScreen.showPickerOptions(context)
+                      : null,
                 ),
-                const SizedBox(width: 22),
-                Expanded(
-                  flex: 5,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (showDashboardSocialAndGallery) ...[
-                        _DesktopSectionShell(
-                          padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
-                          child: StatusStoriesStrip(
-                            currentUserUid: currentUserId,
-                            showSectionHeader: true,
-                            showBottomDivider: false,
-                            overrideStatuses: widget.overrideStatuses,
+                const SizedBox(height: 22),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 7,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const TodayBirthdaysSlideshowWidget(),
+                          _RecentBookmarks(
+                            currentUserId: currentUserId,
+                            useGridLayout: true,
+                            bottomSpacing: showDashboardSocialAndGallery ? 20 : 0,
                           ),
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-                      const _DesktopSectionShell(
-                        padding: EdgeInsets.fromLTRB(0, 14, 0, 14),
-                        child: EventShortcutsWidget(),
+                          if (showDashboardSocialAndGallery)
+                            _DesktopSectionShell(
+                              child: RecentGalleryPhotosSection(
+                                key: _recentGalleryKey,
+                                currentUserId: currentUserId,
+                                overrideGroups: widget.overrideGalleryGroups,
+                                overrideImages: widget.overrideGalleryImages,
+                                useGridLayout: true,
+                              ),
+                            ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 22),
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showDashboardSocialAndGallery) ...[
+                            _DesktopSectionShell(
+                              padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
+                              child: StatusStoriesStrip(
+                                currentUserUid: currentUserId,
+                                showSectionHeader: true,
+                                showBottomDivider: false,
+                                overrideStatuses: widget.overrideStatuses,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
+                          const _DesktopSectionShell(
+                            padding: EdgeInsets.fromLTRB(0, 14, 0, 14),
+                            child: EventShortcutsWidget(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      );
-    } else {
-      scrollChild = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _BannerSection(
-            imageLoadFailed: _imageLoadFailed,
-            currentUserId: currentUserId,
-          ),
-          const TodayBirthdaysSlideshowWidget(),
-          if (showDashboardSocialAndGallery) ...[
-            const SizedBox(height: 20),
-            StatusStoriesStrip(
-              currentUserUid: currentUserId,
-              showSectionHeader: true,
-              showBottomDivider: false,
-              overrideStatuses: widget.overrideStatuses,
-            ),
-          ],
-          const SizedBox(height: 24),
-          const EventShortcutsWidget(),
-          if (showDashboardSocialAndGallery) ...[
-            const SizedBox(height: 24),
-            RecentGalleryPhotosSection(
-              key: _recentGalleryKey,
-              currentUserId: currentUserId,
-              overrideGroups: widget.overrideGalleryGroups,
-              overrideImages: widget.overrideGalleryImages,
-            ),
-          ],
-          const SizedBox(height: 24),
-          _RecentBookmarks(currentUserId: currentUserId),
-          const SizedBox(height: 36),
-        ],
-      );
-    }
+          );
+        } else {
+          scrollChild = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _BannerSection(
+                imageLoadFailed: _imageLoadFailed,
+                currentUserId: currentUserId,
+              ),
+              const TodayBirthdaysSlideshowWidget(),
+              if (showDashboardSocialAndGallery) ...[
+                const SizedBox(height: 20),
+                StatusStoriesStrip(
+                  currentUserUid: currentUserId,
+                  showSectionHeader: true,
+                  showBottomDivider: false,
+                  overrideStatuses: widget.overrideStatuses,
+                ),
+              ],
+              const SizedBox(height: 24),
+              const EventShortcutsWidget(),
+              if (showDashboardSocialAndGallery) ...[
+                const SizedBox(height: 24),
+                RecentGalleryPhotosSection(
+                  key: _recentGalleryKey,
+                  currentUserId: currentUserId,
+                  overrideGroups: widget.overrideGalleryGroups,
+                  overrideImages: widget.overrideGalleryImages,
+                ),
+              ],
+              const SizedBox(height: 24),
+              _RecentBookmarks(currentUserId: currentUserId),
+              const SizedBox(height: 36),
+            ],
+          );
+        }
 
-    Widget content = Stack(
-      children: [
-        RefreshIndicator(
-          color: tabColor,
-          backgroundColor: const Color(0xFF1B1528),
-          onRefresh: _handleRefresh,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+        Widget content = Stack(
+          children: [
+            RefreshIndicator(
+              color: tabColor,
+              backgroundColor: const Color(0xFF1B1528),
+              onRefresh: _handleRefresh,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                child: scrollChild,
+              ),
             ),
-            child: scrollChild,
-          ),
-        ),
-        if (_isDragHovering)
-          const DesktopDropOverlay(
-            accentColor: tabColor,
-            title: 'Drop photos, videos, or a folder',
-            subtitle: 'Upload to any Queendom gallery, post Status, or browse folder',
-          ),
-      ],
+            if (_isDragHovering)
+              const DesktopDropOverlay(
+                accentColor: tabColor,
+                title: 'Drop photos, videos, or a folder',
+                subtitle: 'Upload to any Queendom gallery, post Status, or browse folder',
+              ),
+          ],
+        );
+
+        if (isDesktop) {
+          final isApple = isAppleDesktopPlatform();
+          content = CallbackShortcuts(
+            bindings: {
+              SingleActivator(
+                LogicalKeyboardKey.keyV,
+                meta: isApple,
+                control: !isApple,
+              ): () => _handleDesktopPaste(isShortcut: true),
+            },
+            child: content,
+          );
+        }
+
+        return content;
+      },
     );
-
-    if (isDesktop) {
-      final isApple = isAppleDesktopPlatform();
-      content = CallbackShortcuts(
-        bindings: {
-          SingleActivator(
-            LogicalKeyboardKey.keyV,
-            meta: isApple,
-            control: !isApple,
-          ): () => _handleDesktopPaste(isShortcut: true),
-        },
-        child: content,
-      );
-    }
-
-    return content;
   }
 }
 
@@ -636,7 +643,8 @@ class _BannerSection extends ConsumerWidget {
       );
     }
 
-    const double bannerHeight = 250.0;
+    final double bannerHeight =
+        MediaQuery.sizeOf(context).height < 520 ? 185.0 : 250.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final useUncroppedContain = constraints.maxWidth > 460;

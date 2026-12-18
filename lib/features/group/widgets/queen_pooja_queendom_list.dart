@@ -165,8 +165,9 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
   Widget _buildNormalHeader(
     BuildContext context,
     _CategoryData selectedCategory,
-    List<GroupModel> filteredGroups,
-  ) {
+    List<GroupModel> filteredGroups, {
+    bool useWideSearchPill = false,
+  }) {
     final count = filteredGroups.length;
     return Container(
       key: const ValueKey('normal_header'),
@@ -327,7 +328,7 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
                     _isSearchOpen = true;
                   });
                 },
-                child: MediaQuery.sizeOf(context).width >= 820
+                child: useWideSearchPill
                     ? Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -499,16 +500,18 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
           return a.name.compareTo(b.name);
         });
 
-        final useExpandedCategorySidebar =
-            MediaQuery.sizeOf(context).width >= 820;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final useExpandedCategorySidebar = constraints.maxWidth >= 820;
 
-        final mainGroupsBody = Column(
-          children: [
-            _buildNormalHeader(
-              context,
-              selectedCategory,
-              filteredGroups,
-            ),
+            final mainGroupsBody = Column(
+              children: [
+                _buildNormalHeader(
+                  context,
+                  selectedCategory,
+                  filteredGroups,
+                  useWideSearchPill: useExpandedCategorySidebar,
+                ),
             Expanded(
               child: filteredGroups.isEmpty
                   ? Center(
@@ -714,6 +717,8 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
             ),
           ],
         );
+      },
+    );
   }
 }
 

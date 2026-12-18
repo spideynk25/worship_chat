@@ -90,11 +90,18 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
+  final GlobalKey _pageViewKey = GlobalKey();
+  final GlobalKey _pageViewExpandedKey = GlobalKey();
   late int _selectedIndex;
   late final PageController _pageController;
   StreamSubscription? _shareSubscription;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
   Stream<List<Event>>? _eventsStream;
+  Stream<List<ChatContact>>? _chatContactsStream;
+  Stream<List<GroupModel>>? _poojaGroupsStream;
+  Stream<List<GroupModel>>? _rashmikaGroupsStream;
+  Size? _lastViewportSize;
+  bool _isResizingViewport = false;
   bool _initialShareProcessed = false;
   bool _isShareScreenOpen = false;
   bool _isCommandPaletteOpen = false;
@@ -147,6 +154,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     if (AppCapabilities.current.chatEnabled) {
       _authController = ref.read(authControllerProvider);
+      _chatContactsStream =
+          ref.read(chatControllerProvider).chatContacts().asBroadcastStream();
+      _poojaGroupsStream =
+          ref.read(groupControllerProvider).getQueenPoojaStream().asBroadcastStream();
+      _rashmikaGroupsStream = ref
+          .read(groupControllerProvider)
+          .getQueenRashmikaStream()
+          .asBroadcastStream();
     }
     final uid = _safeGetCurrentUserUid();
     if (uid.isNotEmpty) {
@@ -500,6 +515,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   void _onPageChanged(int index) {
+    if (_isResizingViewport) return;
     if (_selectedIndex != index) {
       HapticFeedback.selectionClick();
       setState(() {
@@ -512,7 +528,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final currentUserUid = _safeGetCurrentUserUid();
-    final isWide = MediaQuery.of(context).size.width >= 720;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final widthChanged = _lastViewportSize != null &&
+        (_lastViewportSize!.width - viewportSize.width).abs() > 0.5;
+    if (widthChanged) {
+      _isResizingViewport = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _isResizingViewport = false;
+        if (!mounted || !_isActiveInTree || !_pageController.hasClients) return;
+        final page = _pageController.page;
+        if (page == null || (page - _selectedIndex).abs() > 0.01) {
+          _pageController.jumpToPage(_selectedIndex);
+        }
+      });
+    }
+    _lastViewportSize = viewportSize;
+
+    final isWide = viewportSize.width >= 720;
     final isChatEnabled = AppCapabilities.current.chatEnabled;
     final screens = _screens;
 
@@ -560,62 +592,70 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     subtitleMinHeight: headerMetrics.subtitleMinHeight,
                   ),
           ),
-          body: isWide
-              ? Row(
-                  children: [
-                    _HomeScreenNavHost(
-                      selectedIndex: _selectedIndex,
-                      onItemTapped: _onItemTapped,
-                      isWide: true,
-                      isExpandedDesktopSidebar:
-                          AppCapabilities.current.isDesktop &&
-                          MediaQuery.sizeOf(context).width >=
-                              DesktopLayout.fullSidebarBreakpoint &&
-                          !_isSidebarCollapsed,
-                      canToggleDesktopSidebar:
-                          AppCapabilities.current.isDesktop &&
-                          MediaQuery.sizeOf(context).width >=
-                              DesktopLayout.fullSidebarBreakpoint,
-                      onToggleSidebarCollapsed: () => setState(
-                        () => _isSidebarCollapsed = !_isSidebarCollapsed,
-                      ),
-                      onOpenCommandPalette: _openCommandPalette,
-                    ),
-                    VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                    Expanded(
-                      child: PageView.builder(
-                        controller: _pageController,
-                        onPageChanged: _onPageChanged,
-                        physics: AppCapabilities.current.isDesktop
-                            ? const NeverScrollableScrollPhysics()
-                            : const BouncingScrollPhysics(),
-                        itemCount: screens.length,
-                        itemBuilder: (context, index) {
-                          return _KeepAlivePage(child: screens[index]);
-                        },
-                      ),
-                    ),
-                  ],
-                )
-              : PageView.builder(
-                  controller: _pageController,
-                  onPageChanged: _onPageChanged,
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: screens.length,
-                  itemBuilder: (context, index) {
-                    return _KeepAlivePage(child: screens[index]);
-                  },
+          body: Row(
+            children: [
+              if (isWide) ...[
+                _HomeScreenNavHost(
+                  selectedIndex: _selectedIndex,
+                  onItemTapped: _onItemTapped,
+                  isWide: true,
+                  isExpandedDesktopSidebar:
+                      AppCapabilities.current.isDesktop &&
+                      viewportSize.width >= DesktopLayout.fullSidebarBreakpoint &&
+                      !_isSidebarCollapsed,
+                  canToggleDesktopSidebar:
+                      AppCapabilities.current.isDesktop &&
+                      viewportSize.width >= DesktopLayout.fullSidebarBreakpoint,
+                  onToggleSidebarCollapsed: () => setState(
+                    () => _isSidebarCollapsed = !_isSidebarCollapsed,
+                  ),
+                  onOpenCommandPalette: _openCommandPalette,
+                  chatContactsStream: _chatContactsStream,
+                  poojaGroupsStream: _poojaGroupsStream,
+                  rashmikaGroupsStream: _rashmikaGroupsStream,
                 ),
+                VerticalDivider(
+                  key: const ValueKey('home_nav_divider'),
+                  width: 1,
+                  thickness: 1,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+              ],
+              Expanded(
+                key: _pageViewExpandedKey,
+                child: SafeArea(
+                  top: false,
+                  left: !isWide,
+                  right: true,
+                  bottom: false,
+                  child: PageView.builder(
+                    key: _pageViewKey,
+                    controller: _pageController,
+                    onPageChanged: _onPageChanged,
+                    physics: AppCapabilities.current.isDesktop
+                        ? const NeverScrollableScrollPhysics()
+                        : const BouncingScrollPhysics(),
+                    itemCount: screens.length,
+                    itemBuilder: (context, index) {
+                      return _KeepAlivePage(
+                        key: ValueKey('home_keep_alive_$index'),
+                        child: screens[index],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
           bottomNavigationBar: isWide
               ? null
               : _HomeScreenNavHost(
                   selectedIndex: _selectedIndex,
                   onItemTapped: _onItemTapped,
                   isWide: false,
+                  chatContactsStream: _chatContactsStream,
+                  poojaGroupsStream: _poojaGroupsStream,
+                  rashmikaGroupsStream: _rashmikaGroupsStream,
                 ),
           floatingActionButton: (isChatEnabled && _selectedIndex == 1)
               ? FloatingActionButton(
@@ -779,6 +819,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     List<String> birthdayWishes, {
     required bool hasBirthdays,
   }) {
+    final isShortViewport = MediaQuery.sizeOf(context).height < 520;
     final textScaler = MediaQuery.textScalerOf(context);
     final lineCount =
         _shouldReserveTwoWishLines(context, birthdayWishes) ? 2 : 1;
@@ -790,8 +831,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       hasBirthdays ? 53.0 : 50.0,
       profileTextHeight.ceilToDouble(),
     );
+    final verticalPad = isShortViewport ? 6.0 : 14.0;
+    final minHeight = isShortViewport ? 78.0 : 92.0;
     return (
-      headerHeight: math.max(92.0, row1Height + 3.0 + subtitleHeight + 14.0),
+      headerHeight: math.max(minHeight, row1Height + 3.0 + subtitleHeight + verticalPad),
       subtitleMinHeight: subtitleHeight,
     );
   }
@@ -1344,7 +1387,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
 class _KeepAlivePage extends StatefulWidget {
   final Widget child;
-  const _KeepAlivePage({required this.child});
+  const _KeepAlivePage({super.key, required this.child});
 
   @override
   State<_KeepAlivePage> createState() => _KeepAlivePageState();
@@ -1374,6 +1417,9 @@ class _HomeScreenNavHost extends ConsumerStatefulWidget {
   final bool canToggleDesktopSidebar;
   final VoidCallback? onToggleSidebarCollapsed;
   final VoidCallback? onOpenCommandPalette;
+  final Stream<List<ChatContact>>? chatContactsStream;
+  final Stream<List<GroupModel>>? poojaGroupsStream;
+  final Stream<List<GroupModel>>? rashmikaGroupsStream;
 
   const _HomeScreenNavHost({
     required this.selectedIndex,
@@ -1383,6 +1429,9 @@ class _HomeScreenNavHost extends ConsumerStatefulWidget {
     this.canToggleDesktopSidebar = false,
     this.onToggleSidebarCollapsed,
     this.onOpenCommandPalette,
+    this.chatContactsStream,
+    this.poojaGroupsStream,
+    this.rashmikaGroupsStream,
   });
 
   @override
@@ -1397,16 +1446,33 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
   @override
   void initState() {
     super.initState();
-    if (AppCapabilities.current.chatEnabled) {
-      _chatContactsStream =
-          ref.read(chatControllerProvider).chatContacts().asBroadcastStream();
-      _poojaGroupsStream =
-          ref.read(groupControllerProvider).getQueenPoojaStream().asBroadcastStream();
-      _rashmikaGroupsStream = ref
-          .read(groupControllerProvider)
-          .getQueenRashmikaStream()
-          .asBroadcastStream();
+    _syncStreams();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeScreenNavHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chatContactsStream != widget.chatContactsStream ||
+        oldWidget.poojaGroupsStream != widget.poojaGroupsStream ||
+        oldWidget.rashmikaGroupsStream != widget.rashmikaGroupsStream) {
+      _syncStreams();
     }
+  }
+
+  void _syncStreams() {
+    if (!AppCapabilities.current.chatEnabled) return;
+    _chatContactsStream = widget.chatContactsStream ??
+        _chatContactsStream ??
+        ref.read(chatControllerProvider).chatContacts().asBroadcastStream();
+    _poojaGroupsStream = widget.poojaGroupsStream ??
+        _poojaGroupsStream ??
+        ref.read(groupControllerProvider).getQueenPoojaStream().asBroadcastStream();
+    _rashmikaGroupsStream = widget.rashmikaGroupsStream ??
+        _rashmikaGroupsStream ??
+        ref
+            .read(groupControllerProvider)
+            .getQueenRashmikaStream()
+            .asBroadcastStream();
   }
 
   int _getUnreadChatsCount(List<ChatContact> contacts) {
@@ -1817,8 +1883,10 @@ class _HomeScreenSideNavRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isShortLandscape = MediaQuery.sizeOf(context).height < 520;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
     return Container(
-      width: 96,
       decoration: BoxDecoration(
         color: const Color(0xFF14131B),
         border: Border(
@@ -1836,106 +1904,117 @@ class _HomeScreenSideNavRail extends StatelessWidget {
         ],
       ),
       child: SafeArea(
+        top: false,
+        bottom: false,
         right: false,
-        child: Column(
-          children: [
-            if (canExpand && onExpand != null) ...[
-              const SizedBox(height: 8),
-              Tooltip(
-                message: 'Expand sidebar',
-                child: IconButton(
-                  onPressed: onExpand,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    Icons.keyboard_double_arrow_right_rounded,
-                    size: 18,
-                    color: Colors.white.withValues(alpha: 0.65),
+        child: SizedBox(
+          width: isShortLandscape ? 84 : 96,
+          child: Column(
+            children: [
+              if (canExpand && onExpand != null) ...[
+                SizedBox(height: isShortLandscape ? 4 : 8),
+                Tooltip(
+                  message: 'Expand sidebar',
+                  child: IconButton(
+                    onPressed: onExpand,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.keyboard_double_arrow_right_rounded,
+                      size: 18,
+                      color: Colors.white.withValues(alpha: 0.65),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 4),
-            ] else
-              const SizedBox(height: 12),
-            Expanded(
-              child: ListView.separated(
-                itemCount: navItems.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                itemBuilder: (context, index) {
-                  final item = navItems[index];
-                  final isSelected = selectedIndex == index;
+                SizedBox(height: isShortLandscape ? 2 : 4),
+              ] else
+                SizedBox(height: isShortLandscape ? 6 : 12),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: navItems.length,
+                  separatorBuilder: (_, _) =>
+                      SizedBox(height: isShortLandscape ? 4 : 8),
+                  padding: EdgeInsets.fromLTRB(
+                    isShortLandscape ? 8 : 10,
+                    0,
+                    isShortLandscape ? 8 : 10,
+                    bottomInset + (isShortLandscape ? 6 : 10),
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = navItems[index];
+                    final isSelected = selectedIndex == index;
 
-                  return MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onItemTapped(index);
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeInOutCubic,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 10,
-                          horizontal: 4,
-                        ),
-                        decoration: isSelected
-                            ? BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    tabColor.withValues(alpha: 0.22),
-                                    accentOrange.withValues(alpha: 0.12),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: tabColor.withValues(alpha: 0.45),
-                                  width: 1,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: tabColor.withValues(alpha: 0.18),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 2),
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onItemTapped(index);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeInOutCubic,
+                          padding: EdgeInsets.symmetric(
+                            vertical: isShortLandscape ? 6 : 10,
+                            horizontal: 4,
+                          ),
+                          decoration: isSelected
+                              ? BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      tabColor.withValues(alpha: 0.22),
+                                      accentOrange.withValues(alpha: 0.12),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
                                   ),
-                                ],
-                              )
-                            : BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                color: Colors.transparent,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: tabColor.withValues(alpha: 0.45),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: tabColor.withValues(alpha: 0.18),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                )
+                              : BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  color: Colors.transparent,
+                                ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildRailNavIcon(item: item, isSelected: isSelected),
+                              SizedBox(height: isShortLandscape ? 3 : 5),
+                              Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isSelected
+                                      ? tabColor
+                                      : Colors.white.withValues(alpha: 0.6),
+                                  fontSize: isShortLandscape ? 10.5 : 11,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  letterSpacing: 0.2,
+                                ),
                               ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildRailNavIcon(item: item, isSelected: isSelected),
-                            const SizedBox(height: 5),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: isSelected
-                                    ? tabColor
-                                    : Colors.white.withValues(alpha: 0.6),
-                                fontSize: 11,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
