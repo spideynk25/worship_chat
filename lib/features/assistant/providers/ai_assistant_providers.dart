@@ -22,6 +22,9 @@ import 'package:worship_chat/features/home/screens/photo_count_screen.dart';
 import 'package:worship_chat/features/home/screens/profile_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
 
+export 'package:worship_chat/features/assistant/models/ai_assistant_models.dart'
+    show aiCompanionOutfitNotifier;
+
 const String _kAiMessagesPrefKey = 'worship_ai_assistant_messages_v1';
 
 /// Standalone fallback notifiers kept in sync with [aiAssistantSettingsProvider]
@@ -60,6 +63,7 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
         state = loaded;
         aiCompanionEnabledNotifier.value = loaded.enabled;
         aiCompanionCharacterNotifier.value = loaded.character;
+        aiCompanionOutfitNotifier.value = loaded.outfit;
       }
     } catch (_) {
       if (ref.mounted) {
@@ -72,6 +76,7 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
     state = updated;
     aiCompanionEnabledNotifier.value = updated.enabled;
     aiCompanionCharacterNotifier.value = updated.character;
+    aiCompanionOutfitNotifier.value = updated.outfit;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(kAiAssistantSettingsPrefKey, updated.toJson());
@@ -84,6 +89,10 @@ class AiAssistantSettingsNotifier extends Notifier<AiAssistantSettings> {
 
   Future<void> setCharacter(AiCharacterId character) async {
     await updateSettings(state.copyWith(character: character));
+  }
+
+  Future<void> setOutfit(AiAvatarOutfit outfit) async {
+    await updateSettings(state.copyWith(outfit: outfit));
   }
 
   Future<void> resetToDefaults() async {

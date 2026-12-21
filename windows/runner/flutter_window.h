@@ -33,6 +33,8 @@ class FlutterWindow : public Win32Window {
   void SetupDeviceChannel();
   void HandleDroppedFiles(HDROP hDrop);
   std::vector<std::string> ReadClipboardMediaPaths();
+  bool WriteClipboardImage(const std::string& utf8_path,
+                           const std::vector<uint8_t>& png_bytes);
   std::string WriteTempBytes(const void* data, size_t size,
                              const std::wstring& extension);
   static LRESULT CALLBACK DropSubclassProc(HWND hwnd, UINT message,

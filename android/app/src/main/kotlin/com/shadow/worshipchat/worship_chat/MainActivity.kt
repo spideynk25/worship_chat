@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Resources
@@ -188,6 +190,10 @@ class MainActivity : FlutterActivity() {
                         } else {
                             applyWallpaper(path, target, result)
                         }
+                    }
+                    "copyImageToClipboard" -> {
+                        val path = call.argument<String>("path")
+                        result.success(copyImageFileToClipboard(path))
                     }
                     "updatePhotoWidget" -> {
                         try {
@@ -696,6 +702,44 @@ class MainActivity : FlutterActivity() {
         }
 
         return false
+    }
+
+    private fun copyImageFileToClipboard(filePath: String?): Boolean {
+        if (filePath.isNullOrBlank()) return false
+        return try {
+            val cleanPath = filePath.removePrefix("file://").trim()
+            val sourceFile = File(cleanPath)
+            if (!sourceFile.exists() || !sourceFile.isFile || sourceFile.length() <= 0L) {
+                return false
+            }
+
+            var shareFile = sourceFile
+            var uri: Uri? = try {
+                FileProvider.getUriForFile(this, "${packageName}.fileprovider", shareFile)
+            } catch (_: Exception) {
+                null
+            }
+
+            if (uri == null) {
+                val ext = sourceFile.extension.ifBlank { "jpg" }
+                val cachedCopy = File(cacheDir, "clip_${System.currentTimeMillis()}.$ext")
+                sourceFile.inputStream().use { input ->
+                    cachedCopy.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                shareFile = cachedCopy
+                uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", shareFile)
+            }
+
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newUri(contentResolver, "Copied Image", uri)
+            clipboard.setPrimaryClip(clip)
+            true
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Failed to copy image to clipboard: $e")
+            false
+        }
     }
 
     private fun applyWallpaper(

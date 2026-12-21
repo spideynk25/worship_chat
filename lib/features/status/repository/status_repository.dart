@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
+import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 
@@ -22,9 +24,6 @@ class StatusRepository {
   final FirebaseFirestore firestore;
   final FirebaseAuth auth;
   final Ref ref;
-
-  static const _uploadPreset = 'ml_default'; // 👈 change this
-  static const _cloudName = 'djr22nlx9';
 
   StatusRepository({
     required this.firestore,
@@ -48,18 +47,12 @@ class StatusRepository {
     return sanitized;
   }
 
-  // ── Cloudinary URL optimiser ───────────────────────────────────────────────
-
+  // ── Cloudinary URL normalizer ──────────────────────────────────────────────
+  // Avoid injecting per-upload resize/transcode transforms (`w_1080`,
+  // `f_mp4,vc_h264,q_auto:good`) to prevent burning Cloudinary transformation
+  // credits on every status upload.
   static String _optimiseUrl(String raw, {bool isVideo = false}) {
-    var url = raw.replaceFirst('http://', 'https://');
-    const insertAfter = '/upload/';
-    final idx = url.indexOf(insertAfter);
-    if (idx != -1) {
-      final transform = isVideo ? 'f_mp4,vc_h264,q_auto:good' : 'f_auto,q_auto,w_1080';
-      url =
-          '${url.substring(0, idx + insertAfter.length)}$transform/${url.substring(idx + insertAfter.length)}';
-    }
-    return url;
+    return raw.replaceFirst('http://', 'https://');
   }
 
   // ── Upload multiple statuses ───────────────────────────────────────────────
@@ -296,15 +289,19 @@ class StatusRepository {
   // ── Cloudinary image upload ────────────────────────────────────────────────
 
   Future<String?> _uploadImageToCloudinary(File file) async {
-    final clouds = ['debeuo9x0', _cloudName];
+    final clouds = CloudinaryStorageService.instance.orderedCloudNames;
     for (final cloud in clouds) {
       try {
         log('Uploading image to Cloudinary ($cloud)...');
         final dio = Dio();
-        final url = 'https://api.cloudinary.com/v1_1/$cloud/image/upload';
+        final preset = CloudinaryStorageConfig.accountFor(cloud).uploadPreset;
+        final url = CloudinaryStorageService.instance.uploadUrl(
+          'image/upload',
+          cloudName: cloud,
+        );
         final formData = FormData.fromMap({
           'file': await MultipartFile.fromFile(file.path),
-          'upload_preset': _uploadPreset,
+          'upload_preset': preset,
         });
         final response = await dio.post(
           url,
@@ -324,6 +321,7 @@ class StatusRepository {
           final raw =
               response.data['secure_url'] as String? ??
               response.data['url'] as String;
+          unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
           return _optimiseUrl(raw, isVideo: false);
         }
       } on DioException catch (e) {
@@ -338,15 +336,19 @@ class StatusRepository {
   // ── Cloudinary video upload ────────────────────────────────────────────────
 
   Future<String?> _uploadVideoToCloudinary(File file) async {
-    final clouds = ['debeuo9x0', _cloudName];
+    final clouds = CloudinaryStorageService.instance.orderedCloudNames;
     for (final cloud in clouds) {
       try {
         log('Uploading video to Cloudinary ($cloud)...');
         final dio = Dio();
-        final url = 'https://api.cloudinary.com/v1_1/$cloud/auto/upload';
+        final preset = CloudinaryStorageConfig.accountFor(cloud).uploadPreset;
+        final url = CloudinaryStorageService.instance.uploadUrl(
+          'auto/upload',
+          cloudName: cloud,
+        );
         final formData = FormData.fromMap({
           'file': await MultipartFile.fromFile(file.path),
-          'upload_preset': _uploadPreset,
+          'upload_preset': preset,
           'resource_type': 'video',
         });
         final response = await dio.post(
@@ -367,6 +369,7 @@ class StatusRepository {
           final raw =
               response.data['secure_url'] as String? ??
               response.data['url'] as String;
+          unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
           return _optimiseUrl(raw, isVideo: true);
         }
       } on DioException catch (e) {

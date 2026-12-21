@@ -3362,8 +3362,7 @@ class _GalleryGrid extends ConsumerWidget {
                   final isTileSelected =
                       isSelectionMode && selectedIds.contains(img.imageId);
                   final tileImageUrl = img.isVideo
-                      ? (getCloudinaryVideoThumbnailUrl(img.imageUrl,
-                              width: 420) ??
+                      ? (getCloudinaryVideoThumbnailUrl(img.imageUrl) ??
                           img.imageUrl)
                       : img.imageUrl;
 

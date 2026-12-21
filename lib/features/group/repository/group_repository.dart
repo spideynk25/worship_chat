@@ -1132,6 +1132,7 @@ class GroupRepository {
     required List<String> fcmToken,
     required String groupName,
     String senderProfilePic = '',
+    bool sendNotification = true,
   }) async {
     final message = GroupChatMessageModel(
       senderId: senderId,
@@ -1169,24 +1170,26 @@ class GroupRepository {
 
       await saveGroupMessageToHive(groupId, message);
 
-      _sendGroupNotificationAsync(
-        fcmToken: fcmToken,
-        name: name,
-        groupName: groupName,
-        groupId: groupId,
-        messageType: messageType,
-        text: text,
-        messageReply: messageReply,
-        senderId: senderId,
-        messageId: messageId,
-        timeSent: timeSent,
-        fileMessageData: fileMessageData,
-        receiverIds: receiverIds,
-        senderUsername: senderUsername,
-        receiverUserName: receiverUserName,
-        messageReplyType: messageReplyType,
-        senderProfilePic: senderProfilePic,
-      );
+      if (sendNotification) {
+        _sendGroupNotificationAsync(
+          fcmToken: fcmToken,
+          name: name,
+          groupName: groupName,
+          groupId: groupId,
+          messageType: messageType,
+          text: text,
+          messageReply: messageReply,
+          senderId: senderId,
+          messageId: messageId,
+          timeSent: timeSent,
+          fileMessageData: fileMessageData,
+          receiverIds: receiverIds,
+          senderUsername: senderUsername,
+          receiverUserName: receiverUserName,
+          messageReplyType: messageReplyType,
+          senderProfilePic: senderProfilePic,
+        );
+      }
     } catch (e) {
       log('❌ Error saving message: $e');
     }
@@ -1474,6 +1477,7 @@ class GroupRepository {
     required String type,
     dynamic file,
     String? mediaGroupId,
+    bool sendNotification = true,
   }) async {
     try {
       String? fileData;
@@ -1626,14 +1630,17 @@ class GroupRepository {
           fileData = jsonEncode({'url': file.path, 'groupId': mediaGroupId});
         }
 
-        List<String> freshFcmTokens = await FCMTokenManager.getGroupMemberTokens(
-          groupId,
-        );
+        List<String> freshFcmTokens = const [];
+        if (sendNotification) {
+          freshFcmTokens = await FCMTokenManager.getGroupMemberTokens(
+            groupId,
+          );
 
-        // Fall back to passed fcmToken from widget if fresh lookup returned empty
-        if (freshFcmTokens.isEmpty && fcmToken.isNotEmpty) {
-          log('⚠️ freshFcmTokens was empty in sendTextMessage, using passed fcmToken (${fcmToken.length} tokens)');
-          freshFcmTokens = List<String>.from(fcmToken);
+          // Fall back to passed fcmToken from widget if fresh lookup returned empty
+          if (freshFcmTokens.isEmpty && fcmToken.isNotEmpty) {
+            log('⚠️ freshFcmTokens was empty in sendTextMessage, using passed fcmToken (${fcmToken.length} tokens)');
+            freshFcmTokens = List<String>.from(fcmToken);
+          }
         }
 
         updateProgress('Saving message...');
@@ -1667,6 +1674,7 @@ class GroupRepository {
             receiverIds: receiverIds,
             groupName: groupName,
             senderProfilePic: senderUser.profilePic ?? '',
+            sendNotification: sendNotification,
           ),
         ]);
       }

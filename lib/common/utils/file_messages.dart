@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 
 final Dio _uploadDio = Dio(
@@ -38,14 +40,16 @@ Future<String?> uploadImageToCloudinary(
     attempts++;
     try {
       log("reached image cloudinary (attempt $attempts)");
-      const url = 'https://api.cloudinary.com/v1_1/debeuo9x0/upload';
+      final cloud = CloudinaryStorageService.instance.activeCloudName;
+      final preset = CloudinaryStorageService.instance.activeUploadPreset;
+      final url = CloudinaryStorageService.instance.uploadUrl('upload', cloudName: cloud);
 
       final formData = FormData.fromMap({
         'file': await MultipartFile.fromFile(
           file.path,
           filename: _normalizedUploadFileName(file, fallbackExt: '.jpg'),
         ),
-        'upload_preset': 'ml_default',
+        'upload_preset': preset,
       });
 
       final response = await _uploadDio.post(
@@ -61,6 +65,7 @@ Future<String?> uploadImageToCloudinary(
         final cleanUrl = raw.startsWith('http://')
             ? raw.replaceFirst('http://', 'https://')
             : raw;
+        unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
         log("Image url $cleanUrl");
         return cleanUrl;
       } else {
@@ -88,14 +93,16 @@ Future<String?> uploadVideoToCloudinary(
   while (attempts < 3) {
     attempts++;
     try {
-      const url = 'https://api.cloudinary.com/v1_1/debeuo9x0/auto/upload';
+      final cloud = CloudinaryStorageService.instance.activeCloudName;
+      final preset = CloudinaryStorageService.instance.activeUploadPreset;
+      final url = CloudinaryStorageService.instance.uploadUrl('auto/upload', cloudName: cloud);
 
       final formData = FormData.fromMap({
         'file': await MultipartFile.fromFile(
           file.path,
           filename: _normalizedUploadFileName(file, fallbackExt: '.mp4'),
         ),
-        'upload_preset': 'ml_default',
+        'upload_preset': preset,
       });
 
       final response = await _uploadDio.post(
@@ -113,6 +120,7 @@ Future<String?> uploadVideoToCloudinary(
             response.data["url"] as String? ??
             '';
         final cleanUrl = sanitizeMediaUrl(raw) ?? raw;
+        unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
         log("Media URL: $cleanUrl");
         return cleanUrl;
       } else {
@@ -141,11 +149,15 @@ Future<String?> uploadRemoteUrlToCloudinary(
   while (attempts < 2) {
     attempts++;
     try {
-      final endpoint =
-          'https://api.cloudinary.com/v1_1/debeuo9x0/$resourceType/upload';
+      final cloud = CloudinaryStorageService.instance.activeCloudName;
+      final preset = CloudinaryStorageService.instance.activeUploadPreset;
+      final endpoint = CloudinaryStorageService.instance.uploadUrl(
+        '$resourceType/upload',
+        cloudName: cloud,
+      );
       final formData = FormData.fromMap({
         'file': clean,
-        'upload_preset': 'ml_default',
+        'upload_preset': preset,
       });
       final response = await _uploadDio.post(
         endpoint,
@@ -160,6 +172,7 @@ Future<String?> uploadRemoteUrlToCloudinary(
             response.data['url'] as String? ??
             '';
         if (raw.isEmpty) return null;
+        unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
         return sanitizeMediaUrl(raw) ??
             (raw.startsWith('http://') ? raw.replaceFirst('http://', 'https://') : raw);
       }
@@ -182,11 +195,13 @@ Future<String?> uploadDocumentToCloudinary(
   while (attempts < 3) {
     attempts++;
     try {
-      const url = 'https://api.cloudinary.com/v1_1/debeuo9x0/auto/upload';
+      final cloud = CloudinaryStorageService.instance.activeCloudName;
+      final preset = CloudinaryStorageService.instance.activeUploadPreset;
+      final url = CloudinaryStorageService.instance.uploadUrl('auto/upload', cloudName: cloud);
 
       final formData = FormData.fromMap({
         'file': await MultipartFile.fromFile(file.path),
-        'upload_preset': 'ml_default',
+        'upload_preset': preset,
       });
 
       final response = await _uploadDio.post(
@@ -202,6 +217,7 @@ Future<String?> uploadDocumentToCloudinary(
         final cleanUrl = raw.startsWith('http://')
             ? raw.replaceFirst('http://', 'https://')
             : raw;
+        unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
         log("Document URL: $cleanUrl");
         return cleanUrl;
       } else {

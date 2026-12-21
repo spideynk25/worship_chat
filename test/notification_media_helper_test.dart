@@ -143,19 +143,19 @@ void main() {
       );
     });
 
-    test('buildPreviewUrl and buildAvatarUrl apply Cloudinary transforms once', () {
+    test('buildPreviewUrl and buildAvatarUrl normalize URLs without adding Cloudinary transforms', () {
       expect(
         NotificationMediaHelper.buildPreviewUrl(
           'http://res.cloudinary.com/demo/image/upload/v123/pic.jpg',
         ),
-        'https://res.cloudinary.com/demo/image/upload/w_900,c_limit,q_auto,f_jpg/v123/pic.jpg',
+        'https://res.cloudinary.com/demo/image/upload/v123/pic.jpg',
       );
       expect(
         NotificationMediaHelper.buildPreviewUrl(
           'https://res.cloudinary.com/demo/image/upload/v123/anim.gif',
           isGif: true,
         ),
-        'https://res.cloudinary.com/demo/image/upload/w_900,c_limit,q_auto,f_jpg,pg_1/v123/anim.gif',
+        'https://res.cloudinary.com/demo/image/upload/v123/anim.gif',
       );
       expect(
         NotificationMediaHelper.buildPreviewUrl(
@@ -167,7 +167,7 @@ void main() {
         NotificationMediaHelper.buildAvatarUrl(
           'https://res.cloudinary.com/demo/image/upload/v123/avatar.jpg',
         ),
-        'https://res.cloudinary.com/demo/image/upload/w_256,h_256,c_fill,g_face,q_auto,f_png/v123/avatar.jpg',
+        'https://res.cloudinary.com/demo/image/upload/v123/avatar.jpg',
       );
       expect(
         NotificationMediaHelper.buildAvatarUrl(
@@ -260,12 +260,9 @@ void main() {
       expect(adapter.requestedUrls.length, 1);
     });
 
-    test('downloadCircularAvatar falls back to original URL when CDN crop fails', () async {
+    test('downloadCircularAvatar fetches original Cloudinary URL directly without transforms', () async {
       final pngBytes = _createSamplePngBytes(r: 20, g: 180, b: 90);
       final adapter = _FakeHttpClientAdapter((options) async {
-        if (options.uri.toString().contains('w_256,h_256')) {
-          return ResponseBody.fromString('bad transform', 404);
-        }
         return ResponseBody.fromBytes(pngBytes, 200);
       });
       final dio = Dio()..httpClientAdapter = adapter;
@@ -278,9 +275,9 @@ void main() {
       );
 
       expect(file, isNotNull);
-      expect(adapter.requestedUrls.length, 2);
+      expect(adapter.requestedUrls.length, 1);
       expect(
-        adapter.requestedUrls.last,
+        adapter.requestedUrls.single,
         'https://res.cloudinary.com/demo/image/upload/v1/user.png',
       );
     });

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
+import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/device_media_download_manager.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -12,6 +13,7 @@ import 'package:worship_chat/features/assistant/providers/ai_assistant_providers
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_avatar.dart';
 import 'package:worship_chat/features/group/screens/instagram_profile_downloader_screen.dart';
+import 'package:worship_chat/features/settings/screens/cloudinary_storage_screen.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -170,6 +172,52 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ]);
 
+                final cloudStorageCard = _buildSettingsCard([
+                  ValueListenableBuilder<CloudinaryStorageConfig>(
+                    valueListenable:
+                        CloudinaryStorageService.instance.configNotifier,
+                    builder: (context, config, _) {
+                      return _buildSettingsRow(
+                        icon: Icons.cloud_upload_rounded,
+                        iconColor: const Color(0xFF38BDF8),
+                        title: 'Cloudinary Storage',
+                        subtitle:
+                            'Active: ${config.activeAccount.label}',
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF38BDF8)
+                                .withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${formatCloudinaryFileCount(config.totalFiles)} files',
+                            style: const TextStyle(
+                              color: Color(0xFF7DD3FC),
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              settings: const RouteSettings(
+                                name: CloudinaryStorageScreen.routeName,
+                              ),
+                              builder: (_) => const CloudinaryStorageScreen(),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ]);
+
                 final updatesCard = _buildSettingsCard([
                   const _CheckForUpdatesRow(),
                 ]);
@@ -286,6 +334,10 @@ class SettingsScreen extends StatelessWidget {
                               const SizedBox(height: 10),
                               appearanceCard,
                               const SizedBox(height: 22),
+                              _buildSectionTitle('CLOUD STORAGE'),
+                              const SizedBox(height: 10),
+                              cloudStorageCard,
+                              const SizedBox(height: 22),
                               _buildSectionTitle('APP UPDATES'),
                               const SizedBox(height: 10),
                               updatesCard,
@@ -313,6 +365,10 @@ class SettingsScreen extends StatelessWidget {
                     _buildSectionTitle('PREFERENCES & APPEARANCE'),
                     const SizedBox(height: 10),
                     appearanceCard,
+                    const SizedBox(height: 24),
+                    _buildSectionTitle('CLOUD STORAGE'),
+                    const SizedBox(height: 10),
+                    cloudStorageCard,
                     const SizedBox(height: 24),
                     _buildSectionTitle('PERSONAL AI ASSISTANT'),
                     const SizedBox(height: 10),
@@ -676,8 +732,10 @@ class _AiCompanionSettingsCard extends StatelessWidget {
             context: context,
             enabled: settings.enabled,
             character: settings.character,
+            outfit: settings.outfit,
             onToggle: notifier.setEnabled,
             onSelectCharacter: notifier.setCharacter,
+            onSelectOutfit: notifier.setOutfit,
           );
         },
       );
@@ -687,12 +745,19 @@ class _AiCompanionSettingsCard extends StatelessWidget {
       valueListenable: aiCompanionEnabledNotifier,
       builder: (context, enabled, _) => ValueListenableBuilder<AiCharacterId>(
         valueListenable: aiCompanionCharacterNotifier,
-        builder: (context, character, _) => _buildCard(
-          context: context,
-          enabled: enabled,
-          character: character,
-          onToggle: (next) => aiCompanionEnabledNotifier.value = next,
-          onSelectCharacter: (next) => aiCompanionCharacterNotifier.value = next,
+        builder: (context, character, _) =>
+            ValueListenableBuilder<AiAvatarOutfit>(
+          valueListenable: aiCompanionOutfitNotifier,
+          builder: (context, outfit, _) => _buildCard(
+            context: context,
+            enabled: enabled,
+            character: character,
+            outfit: outfit,
+            onToggle: (next) => aiCompanionEnabledNotifier.value = next,
+            onSelectCharacter: (next) =>
+                aiCompanionCharacterNotifier.value = next,
+            onSelectOutfit: (next) => aiCompanionOutfitNotifier.value = next,
+          ),
         ),
       ),
     );
@@ -702,8 +767,10 @@ class _AiCompanionSettingsCard extends StatelessWidget {
     required BuildContext context,
     required bool enabled,
     required AiCharacterId character,
+    required AiAvatarOutfit outfit,
     required ValueChanged<bool> onToggle,
     required ValueChanged<AiCharacterId> onSelectCharacter,
+    required ValueChanged<AiAvatarOutfit> onSelectOutfit,
   }) {
     final profile = aiCharacterById(character);
     return SettingsScreen.buildCard([
@@ -786,6 +853,30 @@ class _AiCompanionSettingsCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                const SizedBox(height: 14),
+                Text(
+                  'AVATAR OUTFIT',
+                  style: TextStyle(
+                    color: Colors.grey[400],
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.85,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Applies live across chat, floating bubble, sheets & dialogs',
+                  style: TextStyle(
+                    color: Colors.grey[500],
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                AiOutfitSwitcherRow(
+                  character: character,
+                  activeOutfit: outfit,
+                  onSelect: onSelectOutfit,
+                ),
             ],
           ),
         ),

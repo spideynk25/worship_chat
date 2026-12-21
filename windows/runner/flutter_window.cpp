@@ -350,6 +350,32 @@ void FlutterWindow::SetupDeviceChannel() {
               reinterpret_cast<INT_PTR>(res) > 32));
           return;
         }
+        if (method == "copyImageToClipboard") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args == nullptr) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          std::string raw_path;
+          auto path_it = args->find(flutter::EncodableValue("path"));
+          if (path_it != args->end()) {
+            if (const auto* s = std::get_if<std::string>(&path_it->second)) {
+              raw_path = *s;
+            }
+          }
+          std::vector<uint8_t> png_bytes;
+          auto bytes_it = args->find(flutter::EncodableValue("pngBytes"));
+          if (bytes_it != args->end()) {
+            if (const auto* v =
+                    std::get_if<std::vector<uint8_t>>(&bytes_it->second)) {
+              png_bytes = *v;
+            }
+          }
+          const bool ok = WriteClipboardImage(raw_path, png_bytes);
+          result->Success(flutter::EncodableValue(ok));
+          return;
+        }
         if (method == "updatePhotoWidget") {
           const auto* args =
               std::get_if<flutter::EncodableMap>(call.arguments());
@@ -745,6 +771,71 @@ std::vector<std::string> FlutterWindow::ReadClipboardMediaPaths() {
   }
 
   return results;
+}
+
+bool FlutterWindow::WriteClipboardImage(
+    const std::string& utf8_path,
+    const std::vector<uint8_t>& png_bytes) {
+  if (!OpenClipboard(GetHandle())) {
+    return false;
+  }
+  struct ClipboardCloser {
+    ~ClipboardCloser() { CloseClipboard(); }
+  } closer;
+
+  EmptyClipboard();
+  bool wrote_any = false;
+
+  if (!png_bytes.empty()) {
+    static const UINT png_format = RegisterClipboardFormatW(L"PNG");
+    if (png_format != 0) {
+      HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, png_bytes.size());
+      if (hMem != nullptr) {
+        void* dst = GlobalLock(hMem);
+        if (dst != nullptr) {
+          std::memcpy(dst, png_bytes.data(), png_bytes.size());
+          GlobalUnlock(hMem);
+          if (SetClipboardData(png_format, hMem) != nullptr) {
+            wrote_any = true;
+            hMem = nullptr;
+          }
+        }
+        if (hMem != nullptr) {
+          GlobalFree(hMem);
+        }
+      }
+    }
+  }
+
+  const std::wstring wide_path = Utf16FromUtf8(utf8_path);
+  if (!wide_path.empty() &&
+      GetFileAttributesW(wide_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    const size_t path_bytes = (wide_path.size() + 2) * sizeof(wchar_t);
+    const size_t total_bytes = sizeof(DROPFILES) + path_bytes;
+    HGLOBAL hDrop = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total_bytes);
+    if (hDrop != nullptr) {
+      void* mem = GlobalLock(hDrop);
+      if (mem != nullptr) {
+        auto* df = reinterpret_cast<DROPFILES*>(mem);
+        df->pFiles = sizeof(DROPFILES);
+        df->fWide = TRUE;
+        wchar_t* dst_path = reinterpret_cast<wchar_t*>(
+            reinterpret_cast<uint8_t*>(mem) + sizeof(DROPFILES));
+        std::memcpy(dst_path, wide_path.c_str(),
+                    wide_path.size() * sizeof(wchar_t));
+        GlobalUnlock(hDrop);
+        if (SetClipboardData(CF_HDROP, hDrop) != nullptr) {
+          wrote_any = true;
+          hDrop = nullptr;
+        }
+      }
+      if (hDrop != nullptr) {
+        GlobalFree(hDrop);
+      }
+    }
+  }
+
+  return wrote_any;
 }
 
 LRESULT

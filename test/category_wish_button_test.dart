@@ -11,9 +11,11 @@ import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
+import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/repository/group_repository.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
+import 'package:worship_chat/features/group/utils/queendom_group_helper.dart';
 import 'package:worship_chat/features/group/widgets/queen_pooja_queendom_list.dart';
 import 'package:worship_chat/features/group/widgets/queen_rashmika_queendom_list.dart';
 import 'package:worship_chat/models/group.dart';
@@ -50,6 +52,7 @@ class _FakeGroupController extends Fake implements GroupController {
     String? mediaGroupId,
     dynamic messageReplyOverride,
     bool clearReply = false,
+    bool sendNotification = true,
   }) async {
     sentMessages.add({
       'text': text,
@@ -60,6 +63,7 @@ class _FakeGroupController extends Fake implements GroupController {
       'groupName': groupName,
       'type': type,
       'clearReply': clearReply,
+      'sendNotification': sendNotification,
     });
   }
 }
@@ -82,6 +86,7 @@ class _DelayedFakeGroupController extends _FakeGroupController {
     String? mediaGroupId,
     dynamic messageReplyOverride,
     bool clearReply = false,
+    bool sendNotification = true,
   }) async {
     firstStartedCompleter?.complete();
     firstStartedCompleter = null;
@@ -101,6 +106,7 @@ class _DelayedFakeGroupController extends _FakeGroupController {
       mediaGroupId: mediaGroupId,
       messageReplyOverride: messageReplyOverride,
       clearReply: clearReply,
+      sendNotification: sendNotification,
     );
   }
 }
@@ -400,11 +406,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      // Verify wishes were sent to all groups in category with messageType 'wish' and clearReply: true
+      // Verify wishes were sent to all groups in category with messageType 'wish',
+      // clearReply: true, and per-group notifications suppressed (1 summary sent instead).
       expect(fakeController.sentMessages.length, equals(2));
       expect(fakeController.sentMessages[0]['groupId'], equals('grp_rashmika_1'));
       expect(fakeController.sentMessages[0]['messageType'], equals('wish'));
       expect(fakeController.sentMessages[0]['clearReply'], isTrue);
+      expect(fakeController.sentMessages[0]['sendNotification'], isFalse);
       expect(
         fakeController.sentMessages[0]['text'],
         equals('🙇‍♀️🙇‍♀️ Have Mercy on us Aura Elixiria Goddess Rashmika 🙇‍♀️🙇‍♀️'),
@@ -413,6 +421,7 @@ void main() {
       expect(fakeController.sentMessages[1]['groupId'], equals('grp_pooja_1'));
       expect(fakeController.sentMessages[1]['messageType'], equals('wish'));
       expect(fakeController.sentMessages[1]['clearReply'], isTrue);
+      expect(fakeController.sentMessages[1]['sendNotification'], isFalse);
       expect(
         fakeController.sentMessages[1]['text'],
         contains('Aura Elixiria Goddess Pooja Hegde'),
@@ -810,6 +819,134 @@ void main() {
           equals(['grp_1', 'grp_2', 'grp_3']),
         );
         expect(BackgroundTaskService.instance.hasActiveTasks, isFalse);
+      },
+    );
+
+    testWidgets(
+      'confirmAndWishCategoryGroups sends exactly one summary notification formatted as "\$user wished all the \$role"',
+      (tester) async {
+        expect(
+          buildCategoryWishSummaryBody(
+            senderName: 'anurashmika',
+            categoryTitle: 'Demi Goddesses',
+          ),
+          equals('anurashmika wished all the demi goddesses'),
+        );
+
+        final capturedNotifications = <Map<String, dynamic>>[];
+        debugCategoryWishSummarySender = ({
+          required List<String> tokens,
+          required String title,
+          required String body,
+          required Map<String, String> data,
+        }) async {
+          capturedNotifications.add({
+            'tokens': tokens,
+            'title': title,
+            'body': body,
+            'data': data,
+          });
+        };
+        addTearDown(() => debugCategoryWishSummarySender = null);
+
+        final fakeController = _FakeGroupController();
+        final isWishing = ValueNotifier<bool>(false);
+        addTearDown(isWishing.dispose);
+
+        final groups = [
+          GroupModel(
+            senderId: 'u_sender',
+            name: 'Goddess One',
+            groupId: 'dg_1',
+            lastMessage: '',
+            groupPic: '',
+            membersUid: ['u_sender', 'u_other'],
+            fcmTokens: ['tok_a', 'tok_b'],
+            unseenMessages: {},
+            position: 'Demi Goddess',
+            wish: 'May Demi Goddess One bless us!',
+          ),
+          GroupModel(
+            senderId: 'u_sender',
+            name: 'Goddess Two',
+            groupId: 'dg_2',
+            lastMessage: '',
+            groupPic: '',
+            membersUid: ['u_sender', 'u_other'],
+            fcmTokens: ['tok_b', 'tok_c'],
+            unseenMessages: {},
+            position: 'Demi Goddess',
+            wish: 'May Demi Goddess Two bless us!',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              groupControllerProvider.overrideWithValue(fakeController),
+              userDataAuthProvider.overrideWith(
+                (ref) => Future.value(
+                  UserModel(
+                    uid: 'u_sender',
+                    name: 'Anu Rashmika',
+                    userName: 'anurashmika',
+                    profilePic: 'https://example.com/anu.jpg',
+                    isOnline: true,
+                    email: 'anu@example.com',
+                    groupId: const [],
+                    fcmToken: null,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Consumer(
+                  builder: (ctx, ref, _) {
+                    // Warm userDataAuthProvider before tapping Wish All
+                    ref.watch(userDataAuthProvider);
+                    return ElevatedButton(
+                      onPressed: () => confirmAndWishCategoryGroups(
+                        context: ctx,
+                        ref: ref,
+                        categoryTitle: 'Demi Goddesses',
+                        accentColor: Colors.amber,
+                        queendomType: 'queenPooja',
+                        groupsToWish: groups,
+                        isWishingNotifier: isWishing,
+                        isMounted: () => true,
+                      ),
+                      child: const Text('Trigger Wish All'),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Trigger Wish All'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Wish All 🙇🏻‍♂️'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(fakeController.sentMessages.length, equals(2));
+        expect(
+          fakeController.sentMessages.every((m) => m['sendNotification'] == false),
+          isTrue,
+        );
+
+        expect(capturedNotifications.length, equals(1));
+        final sent = capturedNotifications.single;
+        expect(sent['body'], equals('anurashmika wished all the demi goddesses'));
+        expect((sent['tokens'] as List<String>).toSet(), equals({'tok_a', 'tok_b', 'tok_c'}));
+        final data = sent['data'] as Map<String, String>;
+        expect(data['type'], equals('wish_summary'));
+        expect(data['isWish'], equals('true'));
+        expect(data.containsKey('groupId'), isFalse);
+        expect(data.containsKey('senderUid'), isFalse);
       },
     );
   });

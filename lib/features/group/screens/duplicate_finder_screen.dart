@@ -457,35 +457,39 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // ── Progress Header ──────────────────────────────────────────────
-          if (_isScanning)
-            _buildScanningHeader()
-          else
-            _buildSummaryHeader(),
+      body: SafeArea(
+        top: false,
+        bottom: _isScanning || _clusters.isEmpty,
+        child: Column(
+          children: [
+            // ── Progress Header ──────────────────────────────────────────────
+            if (_isScanning)
+              _buildScanningHeader()
+            else
+              _buildSummaryHeader(),
 
-          // ── Filter Chips Bar ─────────────────────────────────────────────
-          if (!_isScanning && _clusters.isNotEmpty)
-            _buildFilterBar(),
+            // ── Filter Chips Bar ─────────────────────────────────────────────
+            if (!_isScanning && _clusters.isNotEmpty)
+              _buildFilterBar(),
 
-          // ── Cluster List or Empty State ──────────────────────────────────
-          Expanded(
-            child: _isScanning && _clusters.isEmpty
-                ? const Center(
-                    child: CircularProgressIndicator(color: tabColor),
-                  )
-                : _filteredClusters.isEmpty
-                    ? _buildEmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
-                        itemCount: _filteredClusters.length,
-                        itemBuilder: (context, index) {
-                          return _buildClusterCard(_filteredClusters[index]);
-                        },
-                      ),
-          ),
-        ],
+            // ── Cluster List or Empty State ──────────────────────────────────
+            Expanded(
+              child: _isScanning && _clusters.isEmpty
+                  ? const Center(
+                      child: CircularProgressIndicator(color: tabColor),
+                    )
+                  : _filteredClusters.isEmpty
+                      ? _buildEmptyState()
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          itemCount: _filteredClusters.length,
+                          itemBuilder: (context, index) {
+                            return _buildClusterCard(_filteredClusters[index]);
+                          },
+                        ),
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: (!_isScanning && _clusters.isNotEmpty)
           ? _buildBottomActionBar()
@@ -576,27 +580,32 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
         ),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _buildStatItem(
-            label: 'Duplicate Sets',
-            val: '${_clusters.length}',
-            icon: Icons.copy_rounded,
-            color: widget.accentColor,
+          Expanded(
+            child: _buildStatItem(
+              label: 'Duplicate Sets',
+              val: '${_clusters.length}',
+              icon: Icons.copy_rounded,
+              color: widget.accentColor,
+            ),
           ),
           Container(width: 1, height: 32, color: Colors.white12),
-          _buildStatItem(
-            label: 'Exact (100%)',
-            val: '$_exactDuplicatesCount',
-            icon: Icons.check_circle_outline_rounded,
-            color: Colors.greenAccent,
+          Expanded(
+            child: _buildStatItem(
+              label: 'Exact (100%)',
+              val: '$_exactDuplicatesCount',
+              icon: Icons.check_circle_outline_rounded,
+              color: Colors.greenAccent,
+            ),
           ),
           Container(width: 1, height: 32, color: Colors.white12),
-          _buildStatItem(
-            label: 'Near (dHash)',
-            val: '$_nearDuplicatesCount',
-            icon: Icons.auto_awesome_rounded,
-            color: Colors.orangeAccent,
+          Expanded(
+            child: _buildStatItem(
+              label: 'Near (dHash)',
+              val: '$_nearDuplicatesCount',
+              icon: Icons.auto_awesome_rounded,
+              color: Colors.orangeAccent,
+            ),
           ),
         ],
       ),
@@ -627,9 +636,16 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
           ],
         ),
         const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white54, fontSize: 11),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+          ),
         ),
       ],
     );
@@ -640,12 +656,21 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          _buildFilterChip('All', _clusters.length),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildFilterChip('All', _clusters.length),
+                  const SizedBox(width: 8),
+                  _buildFilterChip('Exact', _clusters.where((c) => c.hasExactMatch).length),
+                  const SizedBox(width: 8),
+                  _buildFilterChip('Near', _clusters.where((c) => !c.hasExactMatch).length),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(width: 8),
-          _buildFilterChip('Exact', _clusters.where((c) => c.hasExactMatch).length),
-          const SizedBox(width: 8),
-          _buildFilterChip('Near', _clusters.where((c) => !c.hasExactMatch).length),
-          const Spacer(),
           TextButton.icon(
             onPressed: _toggleSelectAllDuplicates,
             icon: Icon(
@@ -742,19 +767,23 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                       : Colors.orangeAccent,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  cluster.hasExactMatch
-                      ? 'Exact Match (100%)'
-                      : 'Visual Match (${(cluster.highestSimilarity * 100).toStringAsFixed(0)}%)',
-                  style: TextStyle(
-                    color: cluster.hasExactMatch
-                        ? Colors.greenAccent
-                        : Colors.orangeAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    cluster.hasExactMatch
+                        ? 'Exact Match (100%)'
+                        : 'Visual Match (${(cluster.highestSimilarity * 100).toStringAsFixed(0)}%)',
+                    style: TextStyle(
+                      color: cluster.hasExactMatch
+                          ? Colors.greenAccent
+                          : Colors.orangeAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Text(
                   '${cluster.totalImages} photos',
                   style: const TextStyle(color: Colors.white54, fontSize: 11),
@@ -772,29 +801,31 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Stack(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: CachedNetworkImage(
-                            imageUrl: canonical.imageUrl,
-                            width: 72,
-                            height: 72,
-                            fit: BoxFit.cover,
-                            placeholder: (_, _) => Container(
-                              width: 72,
-                              height: 72,
-                              color: Colors.black26,
-                            ),
-                          ),
+                    ClipRRect(
+                      key: const ValueKey('keeper_photo_clip'),
+                      borderRadius: BorderRadius.circular(10),
+                      child: CachedNetworkImage(
+                        imageUrl: canonical.imageUrl,
+                        width: 72,
+                        height: 72,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => Container(
+                          width: 72,
+                          height: 72,
+                          color: Colors.black26,
                         ),
-                        Positioned(
-                          top: 4,
-                          left: 4,
-                          child: Container(
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            key: const ValueKey('keeper_badge'),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
+                              horizontal: 7,
+                              vertical: 2,
                             ),
                             decoration: BoxDecoration(
                               color: tabColor,
@@ -804,19 +835,12 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                               '👑 Keeper',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 9,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                          const SizedBox(height: 5),
                           Text(
                             cluster.canonicalGroupName ?? 'Original Photo',
                             style: const TextStyle(
@@ -948,25 +972,29 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: dup.isExact
-                              ? Colors.green.withValues(alpha: 0.15)
-                              : Colors.orange.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          dup.matchLabel,
-                          style: TextStyle(
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
                             color: dup.isExact
-                                ? Colors.greenAccent
-                                : Colors.orangeAccent,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                                ? Colors.green.withValues(alpha: 0.15)
+                                : Colors.orange.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            dup.matchLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: dup.isExact
+                                  ? Colors.greenAccent
+                                  : Colors.orangeAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
@@ -1037,53 +1065,58 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
     final count = _selectedImageIds.length;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       decoration: const BoxDecoration(
         color: Color(0xFF13111C),
         border: Border(top: BorderSide(color: Colors.white12, width: 0.8)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => _autoSelectDuplicates(onlyExact: false),
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: widget.accentColor.withValues(alpha: 0.4)),
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => _autoSelectDuplicates(onlyExact: false),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: widget.accentColor.withValues(alpha: 0.4)),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    'Auto-Select All',
+                    style: TextStyle(
+                      color: widget.accentColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
-              child: Text(
-                'Auto-Select All',
-                style: TextStyle(
-                  color: widget.accentColor,
-                  fontWeight: FontWeight.bold,
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: count > 0 ? _deleteSelectedDuplicates : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.redAccent.shade700,
+                    disabledBackgroundColor: Colors.white12,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+                  label: Text(
+                    count > 0 ? 'Delete ($count)' : 'Delete (0)',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: ElevatedButton.icon(
-              onPressed: count > 0 ? _deleteSelectedDuplicates : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent.shade700,
-                disabledBackgroundColor: Colors.white12,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.delete_sweep_rounded, size: 18),
-              label: Text(
-                count > 0 ? 'Delete ($count)' : 'Delete (0)',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

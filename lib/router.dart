@@ -20,6 +20,7 @@ import 'package:worship_chat/features/dashboard/widgets/todo_page.dart';
 import 'package:worship_chat/features/dashboard/screens/event_calender_page.dart';
 import 'package:worship_chat/features/assistant/screens/ai_assistant_screen.dart';
 import 'package:worship_chat/features/settings/screens/settings_screen.dart';
+import 'package:worship_chat/features/settings/screens/cloudinary_storage_screen.dart';
 import 'package:worship_chat/features/settings/screens/development_screen.dart';
 import 'package:worship_chat/features/settings/screens/display_settings_screen.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
@@ -102,6 +103,9 @@ Route<dynamic> generateRoute(RouteSettings settings) {
 
     case DisplaySettingsScreen.routeName:
       return page((context) => const DisplaySettingsScreen());
+
+    case CloudinaryStorageScreen.routeName:
+      return page((context) => const CloudinaryStorageScreen());
 
     case HomeWidgetSettingsScreen.routeName:
       return page((context) => const HomeWidgetSettingsScreen());

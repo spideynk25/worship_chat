@@ -255,29 +255,29 @@ void main() {
       expect(service.isRoleplayActive('test_grp_unique_123'), isFalse);
     });
 
-    test('getOptimizedRoleplayImageUrl optimizes Cloudinary URLs with f_auto,q_auto,w_800,c_limit', () {
-      // 1. Raw master photo with version tag
+    test('getOptimizedRoleplayImageUrl returns HTTPS original Cloudinary URLs without adding transforms', () {
+      // 1. Raw master photo with version tag stays untransformed
       const rawUrl = 'https://res.cloudinary.com/debeuo9x0/image/upload/v1742410000/gallery/sample.jpg';
       final optimized = getOptimizedRoleplayImageUrl(rawUrl);
       expect(
         optimized,
-        'https://res.cloudinary.com/debeuo9x0/image/upload/f_auto,q_auto,w_800,c_limit/v1742410000/gallery/sample.jpg',
+        'https://res.cloudinary.com/debeuo9x0/image/upload/v1742410000/gallery/sample.jpg',
       );
 
-      // 2. Insecure http is upgraded to https
+      // 2. Insecure http is upgraded to https without transforms
       const httpUrl = 'http://res.cloudinary.com/debeuo9x0/image/upload/v12345/pic.jpg';
       final optimizedHttp = getOptimizedRoleplayImageUrl(httpUrl);
       expect(
         optimizedHttp,
-        'https://res.cloudinary.com/debeuo9x0/image/upload/f_auto,q_auto,w_800,c_limit/v12345/pic.jpg',
+        'https://res.cloudinary.com/debeuo9x0/image/upload/v12345/pic.jpg',
       );
 
-      // 3. Existing transformations are replaced cleanly
+      // 3. Existing transformations are stripped cleanly
       const withOldTransform = 'https://res.cloudinary.com/debeuo9x0/image/upload/w_1200,c_scale/gallery/sample.png';
       final cleanOptimized = getOptimizedRoleplayImageUrl(withOldTransform);
       expect(
         cleanOptimized,
-        'https://res.cloudinary.com/debeuo9x0/image/upload/f_auto,q_auto,w_800,c_limit/gallery/sample.png',
+        'https://res.cloudinary.com/debeuo9x0/image/upload/gallery/sample.png',
       );
 
       // 4. Non-Cloudinary URLs are preserved safely

@@ -383,50 +383,60 @@ class AiCompanionMiniAvatar extends StatelessWidget {
   final double size;
   final AiCharacterId character;
   final AiCompanionAvatarMood mood;
+  final AiAvatarOutfit? outfit;
 
   const AiCompanionMiniAvatar({
     super.key,
     this.size = 24,
     this.character = AiCharacterId.sakura,
     this.mood = AiCompanionAvatarMood.idle,
+    this.outfit,
   });
 
   @override
   Widget build(BuildContext context) {
     final profile = aiCharacterById(character);
-    final activeAssetPath = profile.assetPathForMood(mood);
     final radius = (size * 0.24).clamp(4.0, 12.0);
 
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: const Color(0xFF140D26),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: profile.primaryColor.withValues(alpha: 0.85),
-          width: 1.2,
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(math.max(3.0, radius - 1.0)),
-        child: Image.asset(
-          activeAssetPath,
-          key: ValueKey('mini_$activeAssetPath'),
-          fit: BoxFit.contain,
-          alignment: Alignment.center,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => Container(
-            color: const Color(0xFF281934),
-            alignment: Alignment.center,
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              color: profile.softColor,
-              size: size * 0.58,
+    return ValueListenableBuilder<AiAvatarOutfit>(
+      valueListenable: aiCompanionOutfitNotifier,
+      builder: (context, activeOutfit, _) {
+        final activeAssetPath = profile.assetPathForMood(
+          mood,
+          outfit: outfit ?? activeOutfit,
+        );
+        return Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: const Color(0xFF140D26),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: profile.primaryColor.withValues(alpha: 0.85),
+              width: 1.2,
             ),
           ),
-        ),
-      ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(math.max(3.0, radius - 1.0)),
+            child: Image.asset(
+              activeAssetPath,
+              key: ValueKey('mini_$activeAssetPath'),
+              fit: BoxFit.contain,
+              alignment: Alignment.center,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => Container(
+                color: const Color(0xFF281934),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  color: profile.softColor,
+                  size: size * 0.58,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -529,6 +539,106 @@ class AiCompanionSwitcherRow extends StatelessWidget {
                   ),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact outfit selector showing live thumbnail previews for each outfit
+/// available on [character].
+class AiOutfitSwitcherRow extends StatelessWidget {
+  final AiCharacterId character;
+  final AiAvatarOutfit activeOutfit;
+  final ValueChanged<AiAvatarOutfit> onSelect;
+  final String keyPrefix;
+
+  const AiOutfitSwitcherRow({
+    super.key,
+    required this.character,
+    required this.activeOutfit,
+    required this.onSelect,
+    this.keyPrefix = 'ai_outfit_option',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = aiCharacterById(character);
+    final availableOutfits = [
+      for (final outfit in AiAvatarOutfit.values)
+        if (profile.hasOutfitArt(outfit)) outfit,
+    ];
+    final effectiveActive = profile.hasOutfitArt(activeOutfit)
+        ? activeOutfit
+        : AiAvatarOutfit.classic;
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final outfit in availableOutfits)
+          _buildChip(
+            profile: profile,
+            outfit: outfit,
+            selected: outfit == effectiveActive,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildChip({
+    required AiCharacterProfile profile,
+    required AiAvatarOutfit outfit,
+    required bool selected,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key('${keyPrefix}_${outfit.name}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => onSelect(outfit),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? profile.primaryColor.withValues(alpha: 0.2)
+                : const Color(0xFF1E1B33),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? profile.primaryColor.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.09),
+              width: selected ? 1.3 : 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AiCompanionMiniAvatar(
+                size: 26,
+                character: profile.id,
+                outfit: outfit,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                outfit.label,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white70,
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.check_circle_rounded,
+                  size: 13,
+                  color: profile.primaryColor,
+                ),
+              ],
             ],
           ),
         ),

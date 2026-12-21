@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/image_clipboard_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/flutter_material_bridge.dart';
 import 'package:worship_chat/common/widgets/skeleton_loader.dart';
@@ -129,6 +130,10 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _copySubtaskPhoto(String url) async {
+    await ImageClipboardService.copyImageWithFeedback(context, url);
   }
 
   void _showAddDialog() => _showSubtaskEditorDialog();
@@ -386,6 +391,7 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                   children: [
                     for (int i = 0; i < remoteUrls.length; i++)
                       _AttachedPhotoDraftTile(
+                        onCopy: () => _copySubtaskPhoto(remoteUrls[i]),
                         onRemove: isSaving
                             ? null
                             : () => setSheetState(
@@ -395,6 +401,7 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                       ),
                     for (int i = 0; i < localFiles.length; i++)
                       _AttachedPhotoDraftTile(
+                        onCopy: () => _copySubtaskPhoto(localFiles[i].path),
                         onRemove: isSaving
                             ? null
                             : () => setSheetState(
@@ -1281,34 +1288,17 @@ class _SubtasksPageState extends ConsumerState<SubtasksPage> {
                                                         subtask
                                                             .photoUrls.length;
                                                     pIdx++)
-                                                  GestureDetector(
+                                                  _SubtaskAttachedPhotoTile(
+                                                    url: subtask
+                                                        .photoUrls[pIdx],
                                                     onTap: () =>
                                                         _openPhotoViewer(
                                                       subtask,
                                                       pIdx,
                                                     ),
-                                                    child: Container(
-                                                      width: 76,
-                                                      height: 76,
-                                                      decoration: BoxDecoration(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(10),
-                                                        border: Border.all(
-                                                          color: tabColor
-                                                              .withValues(
-                                                            alpha: 0.35,
-                                                          ),
-                                                        ),
-                                                        color: backgroundColor,
-                                                      ),
-                                                      clipBehavior:
-                                                          Clip.antiAlias,
-                                                      child:
-                                                          _buildSubtaskPhotoImage(
-                                                        subtask
-                                                            .photoUrls[pIdx],
-                                                      ),
+                                                    onCopy: () =>
+                                                        _copySubtaskPhoto(
+                                                      subtask.photoUrls[pIdx],
                                                     ),
                                                   ),
                                               ],
@@ -1495,13 +1485,85 @@ Widget _buildSubtaskPhotoImage(String url, {BoxFit fit = BoxFit.cover}) {
   );
 }
 
+class _SubtaskAttachedPhotoTile extends StatelessWidget {
+  final String url;
+  final VoidCallback onTap;
+  final VoidCallback onCopy;
+
+  const _SubtaskAttachedPhotoTile({
+    required this.url,
+    required this.onTap,
+    required this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Container(
+        width: 76,
+        height: 76,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: tabColor.withValues(alpha: 0.35)),
+          color: backgroundColor,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              onLongPress: onCopy,
+              onSecondaryTap: onCopy,
+              child: _buildSubtaskPhotoImage(url),
+            ),
+            Positioned(
+              right: 3,
+              bottom: 3,
+              child: Tooltip(
+                message: 'Copy Photo',
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  shape: CircleBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.25),
+                      width: 0.8,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onCopy,
+                    child: const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Icon(
+                        Icons.copy_rounded,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AttachedPhotoDraftTile extends StatelessWidget {
   final Widget child;
   final VoidCallback? onRemove;
+  final VoidCallback? onCopy;
 
   const _AttachedPhotoDraftTile({
     required this.child,
     this.onRemove,
+    this.onCopy,
   });
 
   @override
@@ -1512,14 +1574,18 @@ class _AttachedPhotoDraftTile extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: dividerColor),
-              color: backgroundColor,
+          GestureDetector(
+            onLongPress: onCopy,
+            onSecondaryTap: onCopy,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: dividerColor),
+                color: backgroundColor,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: child,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: child,
           ),
           if (onRemove != null)
             Positioned(
@@ -1568,6 +1634,7 @@ class _SubtaskPhotoViewerScreenState extends State<_SubtaskPhotoViewerScreen> {
   late final PageController _pageController;
   late List<String> _urls;
   late int _index;
+  bool _isCopying = false;
 
   @override
   void initState() {
@@ -1583,6 +1650,21 @@ class _SubtaskPhotoViewerScreenState extends State<_SubtaskPhotoViewerScreen> {
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _copyCurrent() async {
+    if (_urls.isEmpty || _isCopying) return;
+    setState(() => _isCopying = true);
+    try {
+      await ImageClipboardService.copyImageWithFeedback(
+        context,
+        _urls[_index],
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCopying = false);
+      }
+    }
   }
 
   Future<void> _deleteCurrent() async {
@@ -1635,6 +1717,21 @@ class _SubtaskPhotoViewerScreenState extends State<_SubtaskPhotoViewerScreen> {
           ],
         ),
         actions: [
+          if (_urls.isNotEmpty)
+            IconButton(
+              tooltip: 'Copy Image',
+              icon: _isCopying
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.copy_rounded, color: Colors.white),
+              onPressed: _isCopying ? null : _copyCurrent,
+            ),
           if (widget.onDeletePhoto != null && _urls.isNotEmpty)
             IconButton(
               tooltip: 'Remove Photo',
@@ -1650,14 +1747,53 @@ class _SubtaskPhotoViewerScreenState extends State<_SubtaskPhotoViewerScreen> {
         controller: _pageController,
         itemCount: _urls.length,
         onPageChanged: (i) => setState(() => _index = i),
-        itemBuilder: (_, idx) => InteractiveViewer(
-          minScale: 0.8,
-          maxScale: 4.0,
-          child: Center(
-            child: _buildSubtaskPhotoImage(_urls[idx], fit: BoxFit.contain),
+        itemBuilder: (_, idx) => GestureDetector(
+          onLongPress: _copyCurrent,
+          onSecondaryTap: _copyCurrent,
+          child: InteractiveViewer(
+            minScale: 0.8,
+            maxScale: 4.0,
+            child: Center(
+              child: _buildSubtaskPhotoImage(_urls[idx], fit: BoxFit.contain),
+            ),
           ),
         ),
       ),
+      bottomNavigationBar: _urls.isEmpty
+          ? null
+          : Container(
+              color: Colors.black.withValues(alpha: 0.78),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Center(
+                    heightFactor: 1,
+                    child: OutlinedButton.icon(
+                      onPressed: _isCopying ? null : _copyCurrent,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.28),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 17),
+                      label: const Text(
+                        'Copy Image',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

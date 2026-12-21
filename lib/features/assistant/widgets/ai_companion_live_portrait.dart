@@ -318,6 +318,7 @@ class AiCompanionLivePortrait extends StatelessWidget {
   final bool animate;
   final double borderWidth;
   final Key? imageKey;
+  final AiAvatarOutfit? outfit;
   final Widget Function(BuildContext, Object, StackTrace?)? fallbackBuilder;
 
   const AiCompanionLivePortrait({
@@ -333,6 +334,7 @@ class AiCompanionLivePortrait extends StatelessWidget {
     this.animate = true,
     this.borderWidth = 2.1,
     this.imageKey,
+    this.outfit,
     this.fallbackBuilder,
   });
 
@@ -350,7 +352,6 @@ class AiCompanionLivePortrait extends StatelessWidget {
       forceRestPose: !animate,
     );
 
-    final activeAssetPath = profile.assetPathForMood(mood);
     final totalZoom = spec.cameraZoom * motion.scaleBoost;
     final panX = motion.offsetXFactor * size;
     final panY = (spec.cameraShiftY + motion.offsetYFactor) * portraitHeight;
@@ -414,23 +415,32 @@ class AiCompanionLivePortrait extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.asset(
-                        activeAssetPath,
-                        key: imageKey ?? ValueKey(activeAssetPath),
-                        fit: BoxFit.contain,
-                        alignment: Alignment.center,
-                        gaplessPlayback: true,
-                        cacheWidth: (size * 3.2).round().clamp(160, 720),
-                        errorBuilder: fallbackBuilder ??
-                            (_, _, _) => Container(
-                                  color: const Color(0xFF281934),
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    Icons.auto_awesome_rounded,
-                                    color: profile.softColor,
-                                    size: size * 0.45,
-                                  ),
-                                ),
+                      ValueListenableBuilder<AiAvatarOutfit>(
+                        valueListenable: aiCompanionOutfitNotifier,
+                        builder: (context, activeOutfit, _) {
+                          final activeAssetPath = profile.assetPathForMood(
+                            mood,
+                            outfit: outfit ?? activeOutfit,
+                          );
+                          return Image.asset(
+                            activeAssetPath,
+                            key: imageKey ?? ValueKey(activeAssetPath),
+                            fit: BoxFit.contain,
+                            alignment: Alignment.center,
+                            gaplessPlayback: true,
+                            cacheWidth: (size * 3.2).round().clamp(160, 720),
+                            errorBuilder: fallbackBuilder ??
+                                (_, _, _) => Container(
+                                      color: const Color(0xFF281934),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.auto_awesome_rounded,
+                                        color: profile.softColor,
+                                        size: size * 0.42,
+                                      ),
+                                    ),
+                          );
+                        },
                       ),
                       CustomPaint(
                         painter: _AiFacialExpressionPainter(

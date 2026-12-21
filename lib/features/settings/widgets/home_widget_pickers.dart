@@ -771,12 +771,10 @@ showUnifiedGalleryMediaSheet(
                               final thumbUrl = item.isVideo
                                   ? (getCloudinaryVideoThumbnailUrl(
                                         item.imageUrl,
-                                        width: 360,
                                       ) ??
                                       item.imageUrl)
                                   : getOptimizedRoleplayImageUrl(
                                       item.imageUrl,
-                                      width: 360,
                                     );
                               return GestureDetector(
                                 onTap: () => setSheetState(() {

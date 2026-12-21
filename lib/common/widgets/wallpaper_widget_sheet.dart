@@ -314,7 +314,7 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
     final previewThumbUrl = isVideo
         ? (widget.thumbnailUrl?.trim().isNotEmpty == true
             ? widget.thumbnailUrl!.trim()
-            : (getCloudinaryVideoThumbnailUrl(cleanUrl, width: 320) ?? ''))
+            : (getCloudinaryVideoThumbnailUrl(cleanUrl) ?? ''))
         : cleanUrl;
 
     return SingleChildScrollView(

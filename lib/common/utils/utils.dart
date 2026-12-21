@@ -775,9 +775,14 @@ bool looksLikeVideoPathOrUrl(String? value) {
       pathOnly.endsWith('.3gp');
 }
 
+/// Single shared width for Cloudinary video poster thumbnails so every screen
+/// reuses one cached derivative instead of multiplying billed transformations.
+const int kCloudinaryVideoThumbnailWidth = 420;
+
 /// Builds a fast JPEG video poster frame URL (`so_0,f_jpg`) for Cloudinary
-/// `/video/upload/` URLs, or returns `null` if [rawUrl] is not a Cloudinary video URL.
-String? getCloudinaryVideoThumbnailUrl(String rawUrl, {int width = 800}) {
+/// `/video/upload/` URLs using [kCloudinaryVideoThumbnailWidth], or returns
+/// `null` if [rawUrl] is not a Cloudinary video URL.
+String? getCloudinaryVideoThumbnailUrl(String rawUrl, {int width = kCloudinaryVideoThumbnailWidth}) {
   final clean = extractMediaUrlOrRaw(rawUrl) ?? rawUrl.trim();
   if (!clean.startsWith('https://') && !clean.startsWith('http://')) {
     return null;
@@ -812,7 +817,7 @@ String? getCloudinaryVideoThumbnailUrl(String rawUrl, {int width = 800}) {
   }
 
   final transformedPath =
-      '${uri.path.substring(0, uploadIdx + uploadToken.length)}so_0,f_jpg,q_auto,w_$width,c_limit/$afterUpload';
+      '${uri.path.substring(0, uploadIdx + uploadToken.length)}so_0,f_jpg,q_auto,w_$kCloudinaryVideoThumbnailWidth,c_limit/$afterUpload';
   return uri.replace(path: transformedPath).toString();
 }
 
@@ -869,27 +874,12 @@ String getOriginalHighQualityImageUrl(String url) {
   return cleaned;
 }
 
-/// Transforms a remote image URL (especially Cloudinary) to fetch an optimized,
-/// fast-loading edge asset (`f_auto,q_auto,w_$width,c_limit`).
-/// Reduces payload size by up to 95-99% for instantaneous loading in chat feeds.
+/// Returns an HTTPS-sanitized original image URL without injecting Cloudinary
+/// transformation parameters (avoiding per-width transformation and derived
+/// storage charges). Flutter widgets already downscale in memory via
+/// `memCacheWidth` and cache locally on disk.
 String getOptimizedRoleplayImageUrl(String url, {int width = 800}) {
-  final sanitized = sanitizeMediaUrl(url);
-  if (sanitized == null || sanitized.isEmpty) return url;
-  var cleaned = sanitized;
-
-  const uploadToken = '/upload/';
-  final uploadIdx = cleaned.indexOf(uploadToken);
-  if (uploadIdx != -1) {
-    // Strip existing lossy or conflicting transforms first to have a clean URL
-    final pristine = getOriginalHighQualityImageUrl(cleaned);
-    final pristineIdx = pristine.indexOf(uploadToken);
-    if (pristineIdx != -1) {
-      final afterUpload = pristine.substring(pristineIdx + uploadToken.length);
-      return '${pristine.substring(0, pristineIdx + uploadToken.length)}f_auto,q_auto,w_$width,c_limit/$afterUpload';
-    }
-  }
-
-  return cleaned;
+  return getOriginalHighQualityImageUrl(url);
 }
 
 /// Extracts a clean file extension from a media URL (e.g. 'jpg', 'png', 'webp', 'gif').

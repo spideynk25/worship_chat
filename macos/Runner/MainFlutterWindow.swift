@@ -108,6 +108,42 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           }
           result(true)
         }
+      case "copyImageToClipboard":
+        guard let args = call.arguments as? [String: Any],
+              let rawPath = args["path"] as? String else {
+          result(false)
+          return
+        }
+        let cleanPath = rawPath
+          .replacingOccurrences(of: "file://", with: "")
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanPath.isEmpty,
+              FileManager.default.fileExists(atPath: cleanPath),
+              let image = NSImage(contentsOfFile: cleanPath) else {
+          result(false)
+          return
+        }
+        var pngData: Data? = nil
+        if let tiffData = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiffData) {
+          pngData = rep.representation(using: .png, properties: [:])
+        }
+        DispatchQueue.main.async {
+          let pb = NSPasteboard.general
+          pb.clearContents()
+          let item = NSPasteboardItem()
+          var wroteAny = false
+          if let png = pngData, item.setData(png, forType: .png) {
+            wroteAny = true
+          }
+          if let tiff = image.tiffRepresentation, item.setData(tiff, forType: .tiff) {
+            wroteAny = true
+          }
+          let fileUrlString = URL(fileURLWithPath: cleanPath).absoluteString
+          item.setString(fileUrlString, forType: .fileURL)
+          let ok = wroteAny ? pb.writeObjects([item]) : pb.writeObjects([image])
+          result(ok)
+        }
       case "updatePhotoWidget":
         let args = call.arguments as? [String: Any] ?? [:]
         if let rawSlots = args["slots"] as? [[String: Any]], !rawSlots.isEmpty {

@@ -152,6 +152,7 @@ class _RecordingGroupController implements GroupController {
     String? mediaGroupId,
     dynamic messageReplyOverride,
     bool clearReply = false,
+    bool sendNotification = true,
   }) async {
     calls.add(_GroupMessageCall(
       text: text,

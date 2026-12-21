@@ -232,25 +232,30 @@ void main() {
       findsNothing,
     );
 
-    // All 6 birthday avatars render with AnimatedBirthdayDeityAvatar special effects.
+    // Paginated to 3 birthday avatars per appearance (never overflows across the AppBar).
     final birthdayAvatarFinder = find.descendant(
       of: appBarFinder,
       matching: find.byType(AnimatedBirthdayDeityAvatar),
     );
-    expect(birthdayAvatarFinder, findsNWidgets(6));
+    expect(birthdayAvatarFinder, findsNWidgets(3));
     expect(
       tester.widget<AnimatedBirthdayDeityAvatar>(birthdayAvatarFinder.first).radius,
-      23,
+      lessThanOrEqualTo(23),
     );
     expect(
       find.descendant(of: appBarFinder, matching: find.text('🎂')),
-      findsNWidgets(6),
+      findsNWidgets(3),
     );
     await tester.pump(const Duration(milliseconds: 800));
     expect(tester.takeException(), isNull);
     final countFinder =
         find.descendant(of: appBarFinder, matching: find.text('6'));
     expect(countFinder, findsOneWidget);
+
+    // Strip stays strictly to the left of the count dropdown button.
+    final stripRect = tester.getRect(find.byType(HomeBirthdayAvatarStrip));
+    final countRect = tester.getRect(countFinder);
+    expect(stripRect.right, lessThanOrEqualTo(countRect.left + 1));
 
     // Birthday profiles occupy Row 1 ABOVE DynamicTextWidget and flush-left.
     final dynamicTop = tester.getTopLeft(find.byType(DynamicTextWidget)).dy;
@@ -277,6 +282,11 @@ void main() {
       findsNothing,
     );
 
+    // After 5 seconds, both the wishing text and the 3-avatar birthday group rotate.
+    final firstPageFirstEvent = tester
+        .widget<AnimatedBirthdayDeityAvatar>(birthdayAvatarFinder.first)
+        .celebrant
+        .id;
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 800));
     expect(
@@ -286,6 +296,12 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(birthdayAvatarFinder, findsNWidgets(3));
+    final secondPageFirstEvent = tester
+        .widget<AnimatedBirthdayDeityAvatar>(birthdayAvatarFinder.first)
+        .celebrant
+        .id;
+    expect(secondPageFirstEvent, isNot(equals(firstPageFirstEvent)));
 
     // Tapping count button opens the full list of all 6 birthdays
     await tester.tap(countFinder);

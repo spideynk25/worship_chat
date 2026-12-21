@@ -191,6 +191,7 @@ class GroupController {
     String? mediaGroupId,
     MessageReply? messageReplyOverride,
     bool clearReply = false,
+    bool sendNotification = true,
   }) async {
     MediaSendTracker.clear();
     try {
@@ -250,6 +251,7 @@ class GroupController {
         groupName: groupName,
         type: type,
         mediaGroupId: mediaGroupId,
+        sendNotification: sendNotification,
       );
 
       // ✅ Use .notifier.state instead of deprecated .state provider

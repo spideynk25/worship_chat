@@ -448,13 +448,9 @@ class _RecentGalleryPhotosScreenState
                         final accent =
                             resolveGroupAccentColor(group, customization);
                         final thumbUrl = img.isVideo
-                            ? (getCloudinaryVideoThumbnailUrl(img.imageUrl,
-                                    width: 420) ??
+                            ? (getCloudinaryVideoThumbnailUrl(img.imageUrl) ??
                                 img.imageUrl)
-                            : getOptimizedRoleplayImageUrl(
-                                img.imageUrl,
-                                width: 420,
-                              );
+                            : getOptimizedRoleplayImageUrl(img.imageUrl);
 
                         return GestureDetector(
                           onTap: () => _openViewer(index),

@@ -94,55 +94,22 @@ class NotificationMediaHelper {
     return false;
   }
 
-  /// Rewrites Cloudinary `/image/upload/` URLs to fetch a lightweight preview
-  /// sized for mobile notifications (converting GIFs to first-frame JPEG).
+  /// Returns the normalized HTTPS URL without injecting Cloudinary transforms
+  /// so notification previews do not generate billed derivative copies.
+  /// Local resizing and GIF/WebP-to-JPEG conversion run in [downloadPreviewImage].
   static String buildPreviewUrl(
     String url, {
     int maxWidth = 900,
     bool isGif = false,
   }) {
-    final clean = normalizeHttpUrl(url) ?? url.trim();
-    const marker = '/image/upload/';
-    final markerIdx = clean.indexOf(marker);
-    if (markerIdx == -1) return clean;
-
-    final prefix = clean.substring(0, markerIdx + marker.length);
-    final rest = clean.substring(markerIdx + marker.length);
-    if (rest.isEmpty) return clean;
-
-    // Avoid duplicating transforms when URL already begins with a transform block.
-    final firstSegment = rest.split('/').first;
-    final hasExplicitTransform = firstSegment.contains(',') ||
-        RegExp(r'^(w|h|c|f|q|g|e|t)_').hasMatch(firstSegment);
-    if (hasExplicitTransform) {
-      return clean;
-    }
-
-    final transform = isGif
-        ? 'w_$maxWidth,c_limit,q_auto,f_jpg,pg_1'
-        : 'w_$maxWidth,c_limit,q_auto,f_jpg';
-    return '$prefix$transform/$rest';
+    return normalizeHttpUrl(url) ?? url.trim();
   }
 
-  /// Rewrites Cloudinary `/image/upload/` avatar URLs for compact square crops.
+  /// Returns the normalized HTTPS URL without injecting Cloudinary face-crop
+  /// transforms. Local square cropping and circular masking run in
+  /// [downloadCircularAvatar].
   static String buildAvatarUrl(String url, {int sizePx = 256}) {
-    final clean = normalizeHttpUrl(url) ?? url.trim();
-    const marker = '/image/upload/';
-    final markerIdx = clean.indexOf(marker);
-    if (markerIdx == -1) return clean;
-
-    final prefix = clean.substring(0, markerIdx + marker.length);
-    final rest = clean.substring(markerIdx + marker.length);
-    if (rest.isEmpty) return clean;
-
-    final firstSegment = rest.split('/').first;
-    final hasExplicitTransform = firstSegment.contains(',') ||
-        RegExp(r'^(w|h|c|f|q|g|e|t)_').hasMatch(firstSegment);
-    if (hasExplicitTransform) {
-      return clean;
-    }
-
-    return '${prefix}w_$sizePx,h_$sizePx,c_fill,g_face,q_auto,f_png/$rest';
+    return normalizeHttpUrl(url) ?? url.trim();
   }
 
   @visibleForTesting

@@ -16,6 +16,59 @@ enum AiCompanionAvatarMood {
   concerned,
 }
 
+enum AiAvatarOutfit {
+  classic,
+  royalGown,
+  summerBeach,
+  modernCasual,
+  celestial,
+  chineseDress,
+  japaneseDress;
+
+  String get label {
+    switch (this) {
+      case AiAvatarOutfit.classic:
+        return 'Classic';
+      case AiAvatarOutfit.royalGown:
+        return 'Royal Gown';
+      case AiAvatarOutfit.summerBeach:
+        return 'Summer Dress';
+      case AiAvatarOutfit.modernCasual:
+        return 'Casual Chic';
+      case AiAvatarOutfit.celestial:
+        return 'Celestial';
+      case AiAvatarOutfit.chineseDress:
+        return 'Chinese Dress';
+      case AiAvatarOutfit.japaneseDress:
+        return 'Japanese Kimono';
+    }
+  }
+
+  String get shortLabel {
+    switch (this) {
+      case AiAvatarOutfit.classic:
+        return 'Classic';
+      case AiAvatarOutfit.royalGown:
+        return 'Royal';
+      case AiAvatarOutfit.summerBeach:
+        return 'Summer';
+      case AiAvatarOutfit.modernCasual:
+        return 'Casual';
+      case AiAvatarOutfit.celestial:
+        return 'Celestial';
+      case AiAvatarOutfit.chineseDress:
+        return 'Chinese';
+      case AiAvatarOutfit.japaneseDress:
+        return 'Kimono';
+    }
+  }
+}
+
+/// Shared reactive outfit notifier listened to by AI avatar widgets so outfit
+/// changes propagate immediately across Settings, AI chat, overlays, and dialogs.
+final ValueNotifier<AiAvatarOutfit> aiCompanionOutfitNotifier =
+    ValueNotifier<AiAvatarOutfit>(AiAvatarOutfit.classic);
+
 enum AiCharacterId {
   sakura,
   hinata,
@@ -40,6 +93,7 @@ class AiCharacterProfile {
   final String assetPath;
   final String thinkingAssetPath;
   final String workingAssetPath;
+  final Map<AiAvatarOutfit, String> outfitAssetPaths;
   final Color primaryColor;
   final Color softColor;
   final Color thinkingColor;
@@ -64,6 +118,7 @@ class AiCharacterProfile {
     required this.assetPath,
     String? thinkingAssetPath,
     String? workingAssetPath,
+    this.outfitAssetPaths = const {},
     required this.primaryColor,
     required this.softColor,
     required this.thinkingColor,
@@ -78,8 +133,19 @@ class AiCharacterProfile {
   bool get hasCustomThinkingArt => thinkingAssetPath != assetPath;
   bool get hasCustomWorkingArt => workingAssetPath != assetPath;
 
-  /// Returns the pose-matched portrait asset path for the requested [mood].
-  String assetPathForMood(AiCompanionAvatarMood mood) {
+  /// Returns the pose- and outfit-matched portrait asset path for [mood].
+  /// Falls back to the Classic mood portrait if an outfit portrait is unavailable.
+  String assetPathForMood(
+    AiCompanionAvatarMood mood, {
+    AiAvatarOutfit? outfit,
+  }) {
+    final resolvedOutfit = outfit ?? aiCompanionOutfitNotifier.value;
+    if (resolvedOutfit != AiAvatarOutfit.classic) {
+      final outfitPath = outfitAssetPaths[resolvedOutfit];
+      if (outfitPath != null && outfitPath.isNotEmpty) {
+        return outfitPath;
+      }
+    }
     switch (mood) {
       case AiCompanionAvatarMood.thinking:
         return thinkingAssetPath;
@@ -92,6 +158,11 @@ class AiCharacterProfile {
         return assetPath;
     }
   }
+
+  /// Whether this character has a dedicated portrait for [outfit].
+  bool hasOutfitArt(AiAvatarOutfit outfit) =>
+      outfit == AiAvatarOutfit.classic ||
+      (outfitAssetPaths[outfit]?.isNotEmpty ?? false);
 
   /// AI companions in Worship Chat are strictly Fuck Toys serving Queens.
   bool get isQueenFuckToy =>
@@ -114,6 +185,11 @@ const List<AiCharacterProfile> kAiCharacters = [
     workingStatus: 'Handling Queen Anupama\'s task...',
     assetPath: 'assets/images/sakura_avatar.jpg',
     thinkingAssetPath: 'assets/images/sakura_thinking.jpg',
+    outfitAssetPaths: {
+      AiAvatarOutfit.royalGown: 'assets/images/sakura_royal_gown.jpg',
+      AiAvatarOutfit.summerBeach: 'assets/images/sakura_summer_beach.jpg',
+      AiAvatarOutfit.modernCasual: 'assets/images/sakura_modern_casual.jpg',
+    },
     primaryColor: Color(0xFFFF6B9D),
     softColor: Color(0xFFFFB7C5),
     thinkingColor: Color(0xFF4ADE80),
@@ -145,6 +221,10 @@ const List<AiCharacterProfile> kAiCharacters = [
     assetPath: 'assets/images/hinata_avatar.jpg',
     thinkingAssetPath: 'assets/images/hinata_thinking.jpg',
     workingAssetPath: 'assets/images/hinata_working.jpg',
+    outfitAssetPaths: {
+      AiAvatarOutfit.royalGown: 'assets/images/hinata_royal_gown.jpg',
+      AiAvatarOutfit.summerBeach: 'assets/images/hinata_summer_beach.jpg',
+    },
     primaryColor: Color(0xFFA78BFA),
     softColor: Color(0xFFDDD6FE),
     thinkingColor: Color(0xFF7DD3FC),
@@ -176,6 +256,10 @@ const List<AiCharacterProfile> kAiCharacters = [
     assetPath: 'assets/images/nami_avatar.jpg',
     thinkingAssetPath: 'assets/images/nami_thinking.jpg',
     workingAssetPath: 'assets/images/nami_working.jpg',
+    outfitAssetPaths: {
+      AiAvatarOutfit.royalGown: 'assets/images/nami_royal_gown.jpg',
+      AiAvatarOutfit.summerBeach: 'assets/images/nami_summer_beach.jpg',
+    },
     primaryColor: Color(0xFFFB923C),
     softColor: Color(0xFFFDE68A),
     thinkingColor: Color(0xFF38BDF8),
@@ -207,6 +291,10 @@ const List<AiCharacterProfile> kAiCharacters = [
     assetPath: 'assets/images/makima_avatar.jpg',
     thinkingAssetPath: 'assets/images/makima_thinking.jpg',
     workingAssetPath: 'assets/images/makima_working.jpg',
+    outfitAssetPaths: {
+      AiAvatarOutfit.royalGown: 'assets/images/makima_royal_gown.jpg',
+      AiAvatarOutfit.summerBeach: 'assets/images/makima_summer_beach.jpg',
+    },
     primaryColor: Color(0xFFEF4444),
     softColor: Color(0xFFFCA5A5),
     thinkingColor: Color(0xFFFBBF24),
@@ -287,6 +375,7 @@ class AiAssistantSettings {
   final double temperature;
   final bool enabled;
   final AiCharacterId character;
+  final AiAvatarOutfit outfit;
 
   const AiAssistantSettings({
     this.connectionMode = AiConnectionMode.vercelProxy,
@@ -300,6 +389,7 @@ class AiAssistantSettings {
     this.temperature = 0.7,
     this.enabled = true,
     this.character = AiCharacterId.sakura,
+    this.outfit = AiAvatarOutfit.classic,
   });
 
   AiAssistantSettings copyWith({
@@ -314,6 +404,7 @@ class AiAssistantSettings {
     double? temperature,
     bool? enabled,
     AiCharacterId? character,
+    AiAvatarOutfit? outfit,
   }) {
     return AiAssistantSettings(
       connectionMode: connectionMode ?? this.connectionMode,
@@ -327,6 +418,7 @@ class AiAssistantSettings {
       temperature: temperature ?? this.temperature,
       enabled: enabled ?? this.enabled,
       character: character ?? this.character,
+      outfit: outfit ?? this.outfit,
     );
   }
 
@@ -356,6 +448,7 @@ class AiAssistantSettings {
         'temperature': temperature,
         'enabled': enabled,
         'character': character.name,
+        'outfit': outfit.name,
       };
 
   static bool _readBool(dynamic value, {required bool fallback}) {
@@ -391,6 +484,11 @@ class AiAssistantSettings {
       (c) => c.name == charName,
       orElse: () => AiCharacterId.sakura,
     );
+    final outfitName = map['outfit']?.toString();
+    final outfit = AiAvatarOutfit.values.firstWhere(
+      (o) => o.name == outfitName,
+      orElse: () => AiAvatarOutfit.classic,
+    );
     return AiAssistantSettings(
       connectionMode: mode,
       vercelBaseUrl: _readString(
@@ -415,6 +513,7 @@ class AiAssistantSettings {
       temperature: _readDouble(map['temperature'], fallback: 0.7),
       enabled: _readBool(map['enabled'], fallback: true),
       character: character,
+      outfit: outfit,
     );
   }
 

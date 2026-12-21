@@ -1,16 +1,22 @@
 import 'dart:developer';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
+import 'package:worship_chat/common/utils/fcm_token_manager.dart';
+import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 import 'package:worship_chat/features/assistant/widgets/ai_companion_floating_overlay.dart';
+import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
 import 'package:worship_chat/features/group/screens/edit_group_screen.dart';
 import 'package:worship_chat/features/group/screens/group_chat_screen.dart';
@@ -18,6 +24,7 @@ import 'package:worship_chat/features/group/screens/group_gallery_screen.dart';
 import 'package:worship_chat/features/group/utils/group_template_helper.dart';
 import 'package:worship_chat/features/group/utils/queendom_emblem_helper.dart';
 import 'package:worship_chat/models/group.dart';
+import 'package:worship_chat/models/user_model.dart';
 
 /// Returns the normalized queendom category key expected by `EditGroupScreen`
 /// and `GroupRepository.updateGroup`.
@@ -758,6 +765,127 @@ String resolveQueendomGroupWish(GroupModel group) {
   return '🙇‍♀️🙇‍♀️ Praise $fullName 🙇‍♀️🙇‍♀️';
 }
 
+/// Builds the single summary notification body sent after a category "Wish All"
+/// run, e.g. `"anurashmika wished all the demi goddesses"`.
+String buildCategoryWishSummaryBody({
+  required String senderName,
+  required String categoryTitle,
+}) {
+  final cleanSender =
+      senderName.trim().isNotEmpty ? senderName.trim() : 'Someone';
+  final cleanRole = categoryTitle.trim().isNotEmpty
+      ? categoryTitle.trim().toLowerCase()
+      : 'mistresses';
+  return '$cleanSender wished all the $cleanRole';
+}
+
+/// Optional test hook capturing the single summary notification emitted by
+/// [confirmAndWishCategoryGroups].
+@visibleForTesting
+Future<void> Function({
+  required List<String> tokens,
+  required String title,
+  required String body,
+  required Map<String, String> data,
+})? debugCategoryWishSummarySender;
+
+Future<void> _sendCategoryWishSummaryNotification({
+  required String senderName,
+  required String senderUid,
+  required String senderProfilePic,
+  required String categoryTitle,
+  required int sentCount,
+  required List<GroupModel> wishedGroups,
+}) async {
+  final body = buildCategoryWishSummaryBody(
+    senderName: senderName,
+    categoryTitle: categoryTitle,
+  );
+  final slug = categoryTitle
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+  final safeSlug = slug.isEmpty ? 'all' : slug;
+  const title = '🙇🏻‍♂️ Royal Wishes';
+  final data = <String, String>{
+    'type': 'wish_summary',
+    'isWish': 'true',
+    'categoryTitle': categoryTitle,
+    'role': categoryTitle.trim().toLowerCase(),
+    'senderName': senderName,
+    if (senderUid.isNotEmpty) 'wishSenderUid': senderUid,
+    if (senderProfilePic.isNotEmpty) 'profilePic': senderProfilePic,
+    'count': '$sentCount',
+    'tag': 'wish_summary_$safeSlug',
+    'messageId': 'wish_summary_${DateTime.now().millisecondsSinceEpoch}_$safeSlug',
+  };
+
+  final candidateTokens = <String>{
+    for (final g in wishedGroups)
+      for (final token in g.fcmTokens)
+        if (token.trim().isNotEmpty) token.trim(),
+  };
+
+  final testSender = debugCategoryWishSummarySender;
+  if (testSender != null) {
+    await testSender(
+      tokens: candidateTokens.toList(),
+      title: title,
+      body: body,
+      data: data,
+    );
+    return;
+  }
+
+  if (!AppCapabilities.current.notificationsEnabled) return;
+
+  try {
+    final otherMemberIds = <String>{
+      for (final g in wishedGroups)
+        for (final uid in g.membersUid)
+          if (uid.trim().isNotEmpty && uid.trim() != senderUid) uid.trim(),
+    }.toList();
+
+    List<String> recipientTokens = const [];
+    if (Firebase.apps.isNotEmpty && otherMemberIds.isNotEmpty) {
+      recipientTokens = await FCMTokenManager.getFreshFCMTokens(otherMemberIds);
+    }
+
+    final mergedTokens = recipientTokens.isNotEmpty
+        ? recipientTokens
+        : candidateTokens.toList();
+
+    String? currentUserToken;
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        // ignore: deprecated_member_use
+        currentUserToken = await FirebaseMessaging.instance.getToken();
+      } catch (_) {}
+    }
+
+    final validTokens = mergedTokens
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty && t != currentUserToken)
+        .toSet()
+        .toList();
+
+    if (validTokens.isEmpty) {
+      log('⚠️ No recipient tokens found for wish summary ($categoryTitle)');
+      return;
+    }
+
+    await sendMultipleNotification(
+      validTokens,
+      title,
+      body,
+      data: data,
+    );
+  } catch (e) {
+    log('⚠️ Error sending category wish summary notification: $e');
+  }
+}
+
 /// Confirms and sends wishes to all [groupsToWish] inside [BackgroundTaskService],
 /// persisting finalized wish messages in local Hive storage and Firestore even if
 /// the user navigates away before completion.
@@ -842,9 +970,29 @@ Future<void> confirmAndWishCategoryGroups({
   HapticFeedback.mediumImpact();
   isWishingNotifier.value = true;
 
-  // Capture controller and snapshot list before running so background completion
-  // never touches a disposed WidgetRef or aborts when navigating away.
+  // Capture controller, sender metadata, and snapshot list before running so
+  // background completion never touches a disposed WidgetRef.
   final controller = ref.read(groupControllerProvider);
+  UserModel? cachedUser;
+  if (Hive.isBoxOpen('userBox')) {
+    cachedUser = Hive.box<UserModel>('userBox').get('currentUser');
+  }
+  cachedUser ??= ref.read(userDataAuthProvider).asData?.value;
+  final authUser =
+      Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
+  final senderUid = (cachedUser?.uid ?? authUser?.uid ?? '').trim();
+  final senderUserName = (cachedUser?.userName ?? '').trim();
+  final senderDisplayName = (cachedUser?.name ?? '').trim();
+  final senderLabel = senderUserName.isNotEmpty
+      ? senderUserName
+      : (senderDisplayName.isNotEmpty
+          ? senderDisplayName
+          : ((authUser?.displayName ?? '').trim().isNotEmpty
+              ? authUser!.displayName!.trim()
+              : 'Someone'));
+  final senderProfilePic = (cachedUser?.profilePic ?? authUser?.photoURL ?? '')
+      .trim();
+
   final wishEntries = <({GroupModel group, String wishText, String displayName})>[
     for (final g in groupsToWish)
       if (resolveQueendomGroupWish(g).isNotEmpty)
@@ -907,6 +1055,7 @@ Future<void> confirmAndWishCategoryGroups({
             entry.group.nameWithPosition,
             queendomType,
             clearReply: true,
+            sendNotification: false,
           );
           sent++;
 
@@ -918,6 +1067,16 @@ Future<void> confirmAndWishCategoryGroups({
             );
           }
           await Future<void>.delayed(Duration.zero);
+        }
+        if (sent > 0) {
+          await _sendCategoryWishSummaryNotification(
+            senderName: senderLabel,
+            senderUid: senderUid,
+            senderProfilePic: senderProfilePic,
+            categoryTitle: categoryTitle,
+            sentCount: sent,
+            wishedGroups: [for (final entry in wishEntries) entry.group],
+          );
         }
         return sent;
       },

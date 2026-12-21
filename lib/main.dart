@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/diagnostics_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -112,6 +113,7 @@ Future<void> main() async {
       }
 
       unawaited(DiagnosticsService.instance.initialize());
+      unawaited(CloudinaryStorageService.instance.initialize());
 
       if (AppCapabilities.current.notificationsEnabled) {
         await createDefaultNotificationChannels();

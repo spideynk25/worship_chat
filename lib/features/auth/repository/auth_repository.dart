@@ -12,6 +12,7 @@ import 'package:hive_ce_flutter/adapters.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/features/auth/screens/login_screen.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
@@ -683,11 +684,13 @@ class AuthRepository {
     try {
       log("reached image cloundinary");
       final dio = Dio();
-      const url = 'https://api.cloudinary.com/v1_1/djr22nlx9/upload';
+      final cloud = CloudinaryStorageService.instance.activeCloudName;
+      final preset = CloudinaryStorageService.instance.activeUploadPreset;
+      final url = CloudinaryStorageService.instance.uploadUrl('upload', cloudName: cloud);
 
       final formData = FormData.fromMap({
         'file': await MultipartFile.fromFile(file.path),
-        'upload_preset': 'ml_default',
+        'upload_preset': preset,
       });
 
       final response = await dio.post(url, data: formData);
@@ -699,6 +702,7 @@ class AuthRepository {
         final cleanUrl = raw.startsWith('http://')
             ? raw.replaceFirst('http://', 'https://')
             : raw;
+        unawaited(CloudinaryStorageService.instance.recordUploadSuccess(cloud));
         log("Cloudinary image URL: $cleanUrl");
         return cleanUrl;
       } else {

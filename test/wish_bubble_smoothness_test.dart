@@ -66,6 +66,7 @@ class _StubGroupController extends Fake implements GroupController {
     String? mediaGroupId,
     MessageReply? messageReplyOverride,
     bool clearReply = false,
+    bool sendNotification = true,
   }) async {
     wishedGroupIds.add(groupId);
   }

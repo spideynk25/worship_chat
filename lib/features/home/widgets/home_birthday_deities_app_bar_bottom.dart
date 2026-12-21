@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
@@ -961,5 +962,174 @@ class _BirthdaySparklePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _BirthdaySparklePainter oldDelegate) {
     return oldDelegate.t != t;
+  }
+}
+
+/// Rotating AppBar strip showing at most [pageSize] (default `3`) birthday
+/// avatars per appearance, matching [DynamicTextWidget]'s 5-second slide-and-fade
+/// cadence while clamping strictly to available width so avatars never overflow
+/// over the count badge or profile area.
+class HomeBirthdayAvatarStrip extends StatefulWidget {
+  final List<Event> celebrants;
+  final int pageSize;
+  final Duration rotationInterval;
+  final ValueChanged<Event>? onCelebrantTap;
+
+  const HomeBirthdayAvatarStrip({
+    super.key,
+    required this.celebrants,
+    this.pageSize = 3,
+    this.rotationInterval = const Duration(seconds: 5),
+    this.onCelebrantTap,
+  });
+
+  @override
+  State<HomeBirthdayAvatarStrip> createState() =>
+      _HomeBirthdayAvatarStripState();
+}
+
+class _HomeBirthdayAvatarStripState extends State<HomeBirthdayAvatarStrip> {
+  int _pageIndex = 0;
+  Timer? _timer;
+
+  int get _safePageSize => widget.pageSize < 1 ? 1 : widget.pageSize;
+
+  int get _pageCount {
+    if (widget.celebrants.isEmpty) return 0;
+    return (widget.celebrants.length / _safePageSize).ceil();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _restartTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeBirthdayAvatarStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameCelebrants(oldWidget.celebrants, widget.celebrants) ||
+        oldWidget.pageSize != widget.pageSize ||
+        oldWidget.rotationInterval != widget.rotationInterval) {
+      _pageIndex = 0;
+      _restartTimer();
+    }
+  }
+
+  static bool _sameCelebrants(List<Event> a, List<Event> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].title != b[i].title) return false;
+    }
+    return true;
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (_pageCount <= 1) return;
+    _timer = Timer.periodic(widget.rotationInterval, (_) {
+      if (!mounted || _pageCount <= 1) return;
+      setState(() {
+        _pageIndex = (_pageIndex + 1) % _pageCount;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.celebrants.length;
+    if (total == 0) return const SizedBox.shrink();
+
+    final pageCount = _pageCount;
+    final activePage = _pageIndex % pageCount;
+    final start = activePage * _safePageSize;
+    final end = math.min(start + _safePageSize, total);
+    final visible = widget.celebrants.sublist(start, end);
+    final slotCount = pageCount > 1 ? _safePageSize : visible.length;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.hasBoundedWidth && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : slotCount * 52.0 + math.max(0, slotCount - 1) * 8.0;
+        final double spacing = maxWidth < 155 ? 5.0 : 8.0;
+        final double availPerSlot =
+            (maxWidth - spacing * math.max(0, slotCount - 1)) / slotCount;
+        // Reserve ~6px for the gradient ring stroke + bezel gap around each avatar.
+        final double avatarRadius = ((availPerSlot - 6.0) / 2.0).clamp(11.0, 23.0);
+
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: AnimatedSwitcher(
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 700),
+              layoutBuilder:
+                  (Widget? currentChild, List<Widget> previousChildren) {
+                return Stack(
+                  alignment: Alignment.centerLeft,
+                  children: <Widget>[
+                    ...previousChildren,
+                    ?currentChild,
+                  ],
+                );
+              },
+              transitionBuilder: (Widget child, Animation<double> animation) {
+                final offsetAnimation = Tween<Offset>(
+                  begin: const Offset(0.0, 0.2),
+                  end: Offset.zero,
+                ).animate(
+                  CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.linearToEaseOut,
+                  ),
+                );
+                return SlideTransition(
+                  position: offsetAnimation,
+                  child: FadeTransition(opacity: animation, child: child),
+                );
+              },
+              child: Row(
+                key: ValueKey<String>(
+                  'bday_page_${activePage}_${visible.map((e) => e.id).join('_')}',
+                ),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < visible.length; i++) ...[
+                    AnimatedBirthdayDeityAvatar(
+                      celebrant: visible[i],
+                      radius: avatarRadius,
+                      phaseOffset: (start + i) * 0.23,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        if (widget.onCelebrantTap != null) {
+                          widget.onCelebrantTap!(visible[i]);
+                        } else {
+                          HomeBirthdayDeitiesAppBarBottom.openSlideshow(
+                            context,
+                            visible[i],
+                          );
+                        }
+                      },
+                    ),
+                    if (i < visible.length - 1) SizedBox(width: spacing),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }

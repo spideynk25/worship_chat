@@ -1238,7 +1238,7 @@ void main() {
           'https://res.cloudinary.com/demo/video/upload/v1/worship_chat/clip.mp4',
           width: 640,
         ),
-        'https://res.cloudinary.com/demo/video/upload/so_0,f_jpg,q_auto,w_640,c_limit/v1/worship_chat/clip.jpg',
+        'https://res.cloudinary.com/demo/video/upload/so_0,f_jpg,q_auto,w_420,c_limit/v1/worship_chat/clip.jpg',
       );
 
       final img = createSampleImageFile('mix_photo.jpg');

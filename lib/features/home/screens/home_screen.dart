@@ -682,32 +682,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       child: Row(
         children: [
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < todayBirthdays.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: AnimatedBirthdayDeityAvatar(
-                        celebrant: todayBirthdays[i],
-                        radius: 23,
-                        phaseOffset: i * 0.23,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          HomeBirthdayDeitiesAppBarBottom.openSlideshow(
-                            context,
-                            todayBirthdays[i],
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
+            child: HomeBirthdayAvatarStrip(
+              celebrants: todayBirthdays,
+              pageSize: 3,
+              onCelebrantTap: (event) {
+                HomeBirthdayDeitiesAppBarBottom.openSlideshow(context, event);
+              },
             ),
           ),
           if (hasMany) ...[

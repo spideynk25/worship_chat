@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:image/image.dart' as img;
+import 'package:worship_chat/features/group/screens/duplicate_finder_screen.dart';
 import 'package:worship_chat/features/group/services/duplicate_detection_service.dart';
 import 'package:worship_chat/features/group/widgets/duplicate_comparison_sheet.dart';
 import 'package:worship_chat/models/group_gallery_image.dart';
@@ -291,5 +293,80 @@ void main() {
       expect(deletePressed, isTrue);
       expect(keepBothPressed, isFalse);
     });
+  });
+
+  group('DuplicateFinderScreen Layout & SafeArea Tests', () {
+    testWidgets(
+      'Keeper badge does not obscure Keeper photo and bottom action bar respects SafeArea insets',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final images = [
+          GroupGalleryImage(
+            imageId: 'keeper_1',
+            groupId: 'grp_mystique',
+            imageUrl: 'https://example.com/same_photo.jpg',
+            uploadedBy: 'u1',
+            uploadedByName: 'Priyanka Pooja',
+            uploadedAt: DateTime(2026, 12, 15, 11, 23),
+          ),
+          GroupGalleryImage(
+            imageId: 'dup_1',
+            groupId: 'grp_mystique',
+            imageUrl: 'https://example.com/same_photo.jpg',
+            uploadedBy: 'u2',
+            uploadedByName: 'Priyanka Pooja',
+            uploadedAt: DateTime(2026, 12, 15, 11, 25),
+          ),
+        ];
+
+        const bottomNavInset = 48.0;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  padding: const EdgeInsets.only(bottom: bottomNavInset),
+                ),
+                child: child!,
+              ),
+              home: DuplicateFinderScreen(
+                initialImages: images,
+                groupId: 'grp_mystique',
+                groupName: 'Mystique Bhagyashree Limaye',
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        for (var i = 0; i < 15; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('keeper_photo_clip')), findsOneWidget);
+        expect(find.byKey(const ValueKey('keeper_badge')), findsOneWidget);
+        expect(find.text('👑 Keeper'), findsOneWidget);
+
+        final photoRect =
+            tester.getRect(find.byKey(const ValueKey('keeper_photo_clip')));
+        final badgeRect =
+            tester.getRect(find.byKey(const ValueKey('keeper_badge')));
+        // Badge sits in metadata column beside the photo, never overlapping it.
+        expect(badgeRect.overlaps(photoRect), isFalse);
+        expect(badgeRect.left, greaterThanOrEqualTo(photoRect.right));
+
+        // Bottom bar buttons sit cleanly above the Android system navigation bar.
+        final autoSelectRect = tester.getRect(find.text('Auto-Select All'));
+        final deleteRect = tester.getRect(find.text('Delete (1)'));
+        final safeMaxBottom = 844.0 - bottomNavInset;
+        expect(autoSelectRect.bottom, lessThanOrEqualTo(safeMaxBottom));
+        expect(deleteRect.bottom, lessThanOrEqualTo(safeMaxBottom));
+      },
+    );
   });
 }

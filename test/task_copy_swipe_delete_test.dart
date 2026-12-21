@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:worship_chat/common/utils/image_clipboard_service.dart';
 import 'package:worship_chat/features/dashboard/controller/todo_controller.dart';
 import 'package:worship_chat/features/dashboard/providers/todo_providers.dart';
 import 'package:worship_chat/features/dashboard/screens/subtask_page.dart';
@@ -412,10 +413,41 @@ void main() {
       ]);
       await tester.pumpAndSettle();
 
-      // 3. Tap thumbnail to open full-screen viewer & verify counter
+      // 3. Copy attached photo directly from thumbnail & from full-screen viewer
+      final copiedPaths = <String>[];
+      const deviceChannel = MethodChannel('worship_chat/device');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(deviceChannel, (call) async {
+        if (call.method == 'copyImageToClipboard') {
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          copiedPaths.add(args['path']?.toString() ?? '');
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(deviceChannel, null),
+      );
+
+      expect(find.byIcon(Icons.copy_rounded), findsNWidgets(2));
+      await tester.tap(find.byIcon(Icons.copy_rounded).first);
+      await tester.pumpAndSettle();
+      expect(copiedPaths, [sample1.path]);
+      expect(find.text('Image copied to clipboard'), findsOneWidget);
+
+      // Dismiss snackbar cleanly before testing viewer copy button
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      // 4. Tap thumbnail to open full-screen viewer, verify counter, & copy image
       await tester.tap(find.byType(Image).first);
       await tester.pumpAndSettle();
       expect(find.text('1 / 2'), findsOneWidget);
+
+      await tester.tap(find.text('Copy Image'));
+      await tester.pumpAndSettle();
+      expect(copiedPaths, [sample1.path, sample1.path]);
 
       await tester.tap(
         find.descendant(
@@ -425,7 +457,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 4. Open Edit sheet and remove one attached photo
+      // 5. Open Edit sheet and remove one attached photo
       await tester.tap(find.byIcon(Icons.more_vert_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit'));
@@ -438,6 +470,36 @@ void main() {
 
       expect(fakeController.updatedSubtasks.last.photoUrls, [sample2.path]);
       expect(tester.takeException(), isNull);
+    });
+
+    test('ImageClipboardService resolves remote image via resolver and invokes native clipboard', () async {
+      final tempDir = Directory.systemTemp.createTempSync('img_clip_unit_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final cachedFile = File('${tempDir.path}/remote_subtask.png')
+        ..writeAsBytesSync(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+      final invokedPaths = <String>[];
+      const deviceChannel = MethodChannel('worship_chat/device');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(deviceChannel, (call) async {
+        if (call.method == 'copyImageToClipboard') {
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          invokedPaths.add(args['path']?.toString() ?? '');
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(deviceChannel, null),
+      );
+
+      final ok = await ImageClipboardService.copyImage(
+        'https://res.cloudinary.com/demo/image/upload/sample.png',
+        pathResolverOverride: (_) async => cachedFile.path,
+      );
+      expect(ok, isTrue);
+      expect(invokedPaths, [cachedFile.path]);
     });
   });
 }
