@@ -66,11 +66,12 @@ void main() {
       // Un-generated outfits fall back cleanly to Classic
       final nami = aiCharacterById(AiCharacterId.nami);
       expect(nami.hasOutfitArt(AiAvatarOutfit.royalGown), isTrue);
-      expect(nami.hasOutfitArt(AiAvatarOutfit.modernCasual), isFalse);
+      expect(nami.hasOutfitArt(AiAvatarOutfit.modernCasual), isTrue);
+      expect(nami.hasOutfitArt(AiAvatarOutfit.japaneseDress), isFalse);
       expect(
         nami.assetPathForMood(
           AiCompanionAvatarMood.idle,
-          outfit: AiAvatarOutfit.modernCasual,
+          outfit: AiAvatarOutfit.japaneseDress,
         ),
         'assets/images/nami_avatar.jpg',
       );
