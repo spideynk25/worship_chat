@@ -27,6 +27,21 @@ import io.flutter.plugin.common.MethodChannel
 // ✅ Missing imports
 import android.net.Uri
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.ExifInterface
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.print.pdf.PrintedPdfDocument
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -194,6 +209,11 @@ class MainActivity : FlutterActivity() {
                     "copyImageToClipboard" -> {
                         val path = call.argument<String>("path")
                         result.success(copyImageFileToClipboard(path))
+                    }
+                    "printImage" -> {
+                        val path = call.argument<String>("path")
+                        val title = call.argument<String>("title") ?: "Worship Chat Photo"
+                        printImageFile(path, title, result)
                     }
                     "updatePhotoWidget" -> {
                         try {
@@ -740,6 +760,201 @@ class MainActivity : FlutterActivity() {
             android.util.Log.e("MainActivity", "Failed to copy image to clipboard: $e")
             false
         }
+    }
+
+    private fun decodeBitmapForPrinting(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val maxDim = 4096
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize) > maxDim ||
+            (bounds.outHeight / sampleSize) > maxDim
+        ) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
+
+        val orientation = try {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return decoded
+        }
+
+        val rotated = Bitmap.createBitmap(
+            decoded,
+            0,
+            0,
+            decoded.width,
+            decoded.height,
+            matrix,
+            true
+        )
+        if (rotated != decoded) {
+            decoded.recycle()
+        }
+        return rotated
+    }
+
+    private fun printImageFile(
+        filePath: String?,
+        jobTitle: String,
+        result: MethodChannel.Result
+    ) {
+        if (filePath.isNullOrBlank()) {
+            result.success(false)
+            return
+        }
+        val cleanPath = if (filePath.startsWith("file://")) {
+            filePath.removePrefix("file://")
+        } else {
+            filePath
+        }
+        val file = File(cleanPath)
+        if (!file.exists() || !file.isFile || file.length() == 0L) {
+            result.success(false)
+            return
+        }
+
+        Thread {
+            val bitmap = try {
+                decodeBitmapForPrinting(file)
+            } catch (e: Exception) {
+                android.util.Log.e("MainActivity", "Failed decoding image for print: $e")
+                null
+            }
+
+            if (bitmap == null) {
+                runOnUiThread { result.success(false) }
+                return@Thread
+            }
+
+            runOnUiThread {
+                try {
+                    val printManager =
+                        getSystemService(Context.PRINT_SERVICE) as PrintManager
+                    val safeTitle = jobTitle.trim().ifEmpty { "Worship Chat Photo" }
+                    val isLandscape = bitmap.width > bitmap.height
+                    val attrs = PrintAttributes.Builder()
+                        .setMediaSize(
+                            if (isLandscape) {
+                                PrintAttributes.MediaSize.UNKNOWN_LANDSCAPE
+                            } else {
+                                PrintAttributes.MediaSize.UNKNOWN_PORTRAIT
+                            }
+                        )
+                        .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                        .build()
+
+                    val adapter = object : PrintDocumentAdapter() {
+                        private var printAttributes: PrintAttributes? = null
+
+                        override fun onLayout(
+                            oldAttributes: PrintAttributes?,
+                            newAttributes: PrintAttributes,
+                            cancellationSignal: CancellationSignal?,
+                            callback: LayoutResultCallback,
+                            extras: Bundle?
+                        ) {
+                            printAttributes = newAttributes
+                            if (cancellationSignal?.isCanceled == true) {
+                                callback.onLayoutCancelled()
+                                return
+                            }
+                            val info = PrintDocumentInfo.Builder("$safeTitle.pdf")
+                                .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
+                                .setPageCount(1)
+                                .build()
+                            callback.onLayoutFinished(info, true)
+                        }
+
+                        override fun onWrite(
+                            pages: Array<out PageRange>,
+                            destination: ParcelFileDescriptor,
+                            cancellationSignal: CancellationSignal?,
+                            callback: WriteResultCallback
+                        ) {
+                            if (cancellationSignal?.isCanceled == true) {
+                                callback.onWriteCancelled()
+                                return
+                            }
+                            val effectiveAttrs = printAttributes ?: attrs
+                            val pdfDocument = PrintedPdfDocument(this@MainActivity, effectiveAttrs)
+                            try {
+                                val page = pdfDocument.startPage(0)
+                                if (cancellationSignal?.isCanceled == true) {
+                                    pdfDocument.finishPage(page)
+                                    callback.onWriteCancelled()
+                                    return
+                                }
+                                val canvas: Canvas = page.canvas
+                                val pageW = canvas.width.toFloat()
+                                val pageH = canvas.height.toFloat()
+                                val margin = 12f
+                                val availW = (pageW - margin * 2f).coerceAtLeast(1f)
+                                val availH = (pageH - margin * 2f).coerceAtLeast(1f)
+                                val scale = minOf(
+                                    availW / bitmap.width.toFloat(),
+                                    availH / bitmap.height.toFloat()
+                                )
+                                val drawW = bitmap.width * scale
+                                val drawH = bitmap.height * scale
+                                val left = (pageW - drawW) / 2f
+                                val top = (pageH - drawH) / 2f
+                                val destRect = RectF(left, top, left + drawW, top + drawH)
+                                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                                canvas.drawBitmap(bitmap, null, destRect, paint)
+                                pdfDocument.finishPage(page)
+
+                                FileOutputStream(destination.fileDescriptor).use { out ->
+                                    pdfDocument.writeTo(out)
+                                }
+                                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                            } catch (e: Exception) {
+                                android.util.Log.e("MainActivity", "Failed writing print PDF: $e")
+                                callback.onWriteFailed(e.message)
+                            } finally {
+                                pdfDocument.close()
+                            }
+                        }
+
+                        override fun onFinish() {
+                            if (!bitmap.isRecycled) {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+
+                    printManager.print(safeTitle, adapter, attrs)
+                    result.success(true)
+                } catch (e: Exception) {
+                    if (!bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
+                    android.util.Log.e("MainActivity", "Failed starting print job: $e")
+                    result.success(false)
+                }
+            }
+        }.start()
     }
 
     private fun applyWallpaper(

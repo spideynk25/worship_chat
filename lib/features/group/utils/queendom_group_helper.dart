@@ -766,7 +766,7 @@ String resolveQueendomGroupWish(GroupModel group) {
 }
 
 /// Builds the single summary notification body sent after a category "Wish All"
-/// run, e.g. `"anurashmika wished all the demi goddesses"`.
+/// run, e.g. `"Anu Rashmika wished all the demi goddesses"`.
 String buildCategoryWishSummaryBody({
   required String senderName,
   required String categoryTitle,
@@ -981,15 +981,13 @@ Future<void> confirmAndWishCategoryGroups({
   final authUser =
       Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
   final senderUid = (cachedUser?.uid ?? authUser?.uid ?? '').trim();
-  final senderUserName = (cachedUser?.userName ?? '').trim();
   final senderDisplayName = (cachedUser?.name ?? '').trim();
-  final senderLabel = senderUserName.isNotEmpty
-      ? senderUserName
-      : (senderDisplayName.isNotEmpty
-          ? senderDisplayName
-          : ((authUser?.displayName ?? '').trim().isNotEmpty
-              ? authUser!.displayName!.trim()
-              : 'Someone'));
+  final senderUserName = (cachedUser?.userName ?? '').trim();
+  final senderLabel = senderDisplayName.isNotEmpty
+      ? senderDisplayName
+      : ((authUser?.displayName ?? '').trim().isNotEmpty
+          ? authUser!.displayName!.trim()
+          : (senderUserName.isNotEmpty ? senderUserName : 'Someone'));
   final senderProfilePic = (cachedUser?.profilePic ?? authUser?.photoURL ?? '')
       .trim();
 

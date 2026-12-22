@@ -820,53 +820,56 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
       final showUnseen = !AppCapabilities.current.isDesktop && widget.hasUnseen;
       final hasActiveAnim = showUnseen && _opacityAnimation != null;
 
-      return Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        child: hasActiveAnim
-            ? AnimatedBuilder(
-                animation: _opacityAnimation!,
-                builder: (context, child) {
-                  final animVal = _opacityAnimation?.value ?? 0.6;
-                  return Container(
-                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
-                    decoration: BoxDecoration(
-                      color: Colors.grey[900],
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: color.withValues(alpha: animVal),
-                        width: 2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: color.withValues(
-                            alpha: animVal * 0.5,
-                          ),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
+      return RepaintBoundary(
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: hasActiveAnim
+              ? AnimatedBuilder(
+                  animation: _opacityAnimation!,
+                  builder: (context, child) {
+                    final animVal = _opacityAnimation?.value ?? 0.6;
+                    return Container(
+                      padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[900],
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: color.withValues(alpha: animVal),
+                          width: 2,
                         ),
-                      ],
-                    ),
-                    child: child,
-                  );
-                },
-                child: cardContent,
-              )
-            : Container(
-                padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
-                decoration: BoxDecoration(
-                  color: Colors.grey[900],
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: color.withValues(alpha: 0.4), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.12),
-                      blurRadius: 6,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
+                        boxShadow: [
+                          BoxShadow(
+                            color: color.withValues(
+                              alpha: animVal * 0.5,
+                            ),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: child,
+                    );
+                  },
+                  child: cardContent,
+                )
+              : Container(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[900],
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                        color: color.withValues(alpha: 0.4), width: 1.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.12),
+                        blurRadius: 6,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: cardContent,
                 ),
-                child: cardContent,
-              ),
+        ),
       );
     } catch (e, stack) {
       log("Error rendering QueendomGroupCard (${widget.group.groupId}): $e\n$stack");
@@ -1016,8 +1019,10 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                   badgeRightOffset: 0,
                   child: Builder(
                     builder: (_) {
-                      final bgImage =
-                          safeNetworkImageProvider(widget.group.groupPic);
+                      final bgImage = safeNetworkImageProvider(
+                        widget.group.groupPic,
+                        maxWidth: 160,
+                      );
                       return CircleAvatar(
                         backgroundImage: bgImage,
                         radius: 24,
@@ -1377,8 +1382,10 @@ class _QueendomGroupCardState extends State<QueendomGroupCard>
                     ),
                     child: Builder(
                       builder: (_) {
-                        final bgImage =
-                            safeNetworkImageProvider(subGroup.groupPic);
+                        final bgImage = safeNetworkImageProvider(
+                          subGroup.groupPic,
+                          maxWidth: 112,
+                        );
                         return CircleAvatar(
                           radius: 17,
                           backgroundImage: bgImage,

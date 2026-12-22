@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
+import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/wish_reminder_service.dart';
 import 'package:worship_chat/features/auth/controller/auth_controller.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
@@ -823,14 +824,42 @@ void main() {
     );
 
     testWidgets(
-      'confirmAndWishCategoryGroups sends exactly one summary notification formatted as "\$user wished all the \$role"',
+      'confirmAndWishCategoryGroups sends exactly one summary notification formatted as "\$name wished all the \$role"',
       (tester) async {
         expect(
           buildCategoryWishSummaryBody(
-            senderName: 'anurashmika',
+            senderName: 'Anu Rashmika',
             categoryTitle: 'Demi Goddesses',
           ),
-          equals('anurashmika wished all the demi goddesses'),
+          equals('Anu Rashmika wished all the demi goddesses'),
+        );
+
+        final plainBody = FirebaseNotificationService.formatWishNotificationBody(
+          body: 'Anu Rashmika wished all the demi goddesses',
+          isWishSummary: true,
+        );
+        expect(plainBody, equals('Anu Rashmika wished all the demi goddesses'));
+        expect(
+          plainBody.runes.any((r) => r >= 0x1D4D0 && r <= 0x1D503),
+          isFalse,
+        );
+        expect(
+          FirebaseNotificationService.formatWishSummaryHtml(
+            body: 'Anu Rashmika wished all the demi goddesses',
+            senderName: 'Anu Rashmika',
+            role: 'demi goddesses',
+          ),
+          equals('<b>Anu Rashmika</b> wished all the <i>demi goddesses</i>'),
+        );
+        expect(
+          FirebaseNotificationService.formatWishSummaryHtml(
+            body: 'A & B <C> wished all the demi goddesses',
+            senderName: 'A & B <C>',
+            role: 'demi goddesses',
+          ),
+          equals(
+            '<b>A &amp; B &lt;C&gt;</b> wished all the <i>demi goddesses</i>',
+          ),
         );
 
         final capturedNotifications = <Map<String, dynamic>>[];
@@ -940,9 +969,10 @@ void main() {
 
         expect(capturedNotifications.length, equals(1));
         final sent = capturedNotifications.single;
-        expect(sent['body'], equals('anurashmika wished all the demi goddesses'));
+        expect(sent['body'], equals('Anu Rashmika wished all the demi goddesses'));
         expect((sent['tokens'] as List<String>).toSet(), equals({'tok_a', 'tok_b', 'tok_c'}));
         final data = sent['data'] as Map<String, String>;
+        expect(data['senderName'], equals('Anu Rashmika'));
         expect(data['type'], equals('wish_summary'));
         expect(data['isWish'], equals('true'));
         expect(data.containsKey('groupId'), isFalse);

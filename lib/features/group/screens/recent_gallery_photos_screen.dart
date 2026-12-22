@@ -13,6 +13,7 @@ import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/utils/image_print_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/common/widgets/desktop_shortcuts.dart';
@@ -625,6 +626,7 @@ class _RecentPhotoViewerScreenState
   late int _index;
   bool _overlayOn = true;
   bool _isDownloading = false;
+  bool _isPrinting = false;
 
   @override
   void initState() {
@@ -648,6 +650,26 @@ class _RecentPhotoViewerScreenState
 
   String get _currentGroupName =>
       _currentGroup?.nameWithPosition ?? 'Group Gallery';
+
+  Future<void> _printCurrent() async {
+    if (_isPrinting || _currentImage.isVideo) return;
+    final img = _currentImage;
+    setState(() => _isPrinting = true);
+    try {
+      final title = (img.caption?.trim().isNotEmpty ?? false)
+          ? img.caption!.trim()
+          : _currentGroupName;
+      await ImagePrintService.printImageWithFeedback(
+        context,
+        img.imageUrl,
+        title: title,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinting = false);
+      }
+    }
+  }
 
   Future<void> _downloadCurrent() async {
     if (_isDownloading || _currentImage.isVideo) return;
@@ -1085,6 +1107,27 @@ class _RecentPhotoViewerScreenState
                                           onPressed: _isDownloading
                                               ? null
                                               : _downloadCurrent,
+                                        ),
+                                      if (!img.isVideo)
+                                        IconButton(
+                                          icon: _isPrinting
+                                              ? SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: accent,
+                                                  ),
+                                                )
+                                              : const Icon(
+                                                  Icons.print_rounded,
+                                                  color: Colors.white,
+                                                ),
+                                          tooltip: 'Print photo',
+                                          onPressed: _isPrinting
+                                              ? null
+                                              : _printCurrent,
                                         ),
                                       IconButton(
                                         icon: const Icon(

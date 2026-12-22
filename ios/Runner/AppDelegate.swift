@@ -27,6 +27,33 @@ import UserNotifications
           } else {
             result(false)
           }
+        case "printImage":
+          guard let args = call.arguments as? [String: Any],
+                let rawPath = args["path"] as? String else {
+            result(false)
+            return
+          }
+          let title = ((args["title"] as? String) ?? "Worship Chat Photo")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          let cleanPath = rawPath
+            .replacingOccurrences(of: "file://", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !cleanPath.isEmpty,
+                FileManager.default.fileExists(atPath: cleanPath),
+                let image = UIImage(contentsOfFile: cleanPath) else {
+            result(false)
+            return
+          }
+          DispatchQueue.main.async {
+            let printInfo = UIPrintInfo(dictionary: nil)
+            printInfo.outputType = .photo
+            printInfo.jobName = title.isEmpty ? "Worship Chat Photo" : title
+            let printController = UIPrintInteractionController.shared
+            printController.printInfo = printInfo
+            printController.printingItem = image
+            printController.present(animated: true, completionHandler: nil)
+            result(true)
+          }
         default:
           result(FlutterMethodNotImplemented)
         }

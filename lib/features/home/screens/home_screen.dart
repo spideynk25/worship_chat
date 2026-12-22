@@ -13,6 +13,7 @@ import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/screens/combined_contact_screen.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/app_update_service.dart';
+import 'package:worship_chat/common/utils/background_chat_state_sync.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
@@ -102,6 +103,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Stream<List<GroupModel>>? _rashmikaGroupsStream;
   Size? _lastViewportSize;
   bool _isResizingViewport = false;
+  ({
+    double width,
+    double height,
+    double textScale,
+    bool hasBirthdays,
+    String wishesKey,
+    double headerHeight,
+    double subtitleMinHeight,
+  })? _cachedHeaderMetrics;
   bool _initialShareProcessed = false;
   bool _isShareScreenOpen = false;
   bool _isCommandPaletteOpen = false;
@@ -196,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
       if (AppCapabilities.current.chatEnabled) {
         FirebaseNotificationService.syncPendingBackgroundRepliesToHive();
+        unawaited(BackgroundChatStateSync.syncPendingBackgroundSummariesToHive());
         try {
           _authController?.getUsetData();
           _authController?.setUserState(true);
@@ -492,6 +503,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       case AppLifecycleState.resumed:
         authController?.setUserState(true);
         FirebaseNotificationService.syncPendingBackgroundRepliesToHive();
+        unawaited(BackgroundChatStateSync.syncPendingBackgroundSummariesToHive());
         break;
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
@@ -595,24 +607,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           body: Row(
             children: [
               if (isWide) ...[
-                _HomeScreenNavHost(
-                  selectedIndex: _selectedIndex,
-                  onItemTapped: _onItemTapped,
-                  isWide: true,
-                  isExpandedDesktopSidebar:
-                      AppCapabilities.current.isDesktop &&
-                      viewportSize.width >= DesktopLayout.fullSidebarBreakpoint &&
-                      !_isSidebarCollapsed,
-                  canToggleDesktopSidebar:
-                      AppCapabilities.current.isDesktop &&
-                      viewportSize.width >= DesktopLayout.fullSidebarBreakpoint,
-                  onToggleSidebarCollapsed: () => setState(
-                    () => _isSidebarCollapsed = !_isSidebarCollapsed,
+                RepaintBoundary(
+                  child: _HomeScreenNavHost(
+                    selectedIndex: _selectedIndex,
+                    onItemTapped: _onItemTapped,
+                    isWide: true,
+                    isExpandedDesktopSidebar:
+                        AppCapabilities.current.isDesktop &&
+                        viewportSize.width >= DesktopLayout.fullSidebarBreakpoint &&
+                        !_isSidebarCollapsed,
+                    canToggleDesktopSidebar:
+                        AppCapabilities.current.isDesktop &&
+                        viewportSize.width >= DesktopLayout.fullSidebarBreakpoint,
+                    onToggleSidebarCollapsed: () => setState(
+                      () => _isSidebarCollapsed = !_isSidebarCollapsed,
+                    ),
+                    onOpenCommandPalette: _openCommandPalette,
+                    chatContactsStream: _chatContactsStream,
+                    poojaGroupsStream: _poojaGroupsStream,
+                    rashmikaGroupsStream: _rashmikaGroupsStream,
                   ),
-                  onOpenCommandPalette: _openCommandPalette,
-                  chatContactsStream: _chatContactsStream,
-                  poojaGroupsStream: _poojaGroupsStream,
-                  rashmikaGroupsStream: _rashmikaGroupsStream,
                 ),
                 VerticalDivider(
                   key: const ValueKey('home_nav_divider'),
@@ -637,9 +651,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         : const BouncingScrollPhysics(),
                     itemCount: screens.length,
                     itemBuilder: (context, index) {
-                      return _KeepAlivePage(
-                        key: ValueKey('home_keep_alive_$index'),
-                        child: screens[index],
+                      return TickerMode(
+                        enabled: index == _selectedIndex,
+                        child: _KeepAlivePage(
+                          key: ValueKey('home_keep_alive_$index'),
+                          child: screens[index],
+                        ),
                       );
                     },
                   ),
@@ -649,13 +666,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
           bottomNavigationBar: isWide
               ? null
-              : _HomeScreenNavHost(
-                  selectedIndex: _selectedIndex,
-                  onItemTapped: _onItemTapped,
-                  isWide: false,
-                  chatContactsStream: _chatContactsStream,
-                  poojaGroupsStream: _poojaGroupsStream,
-                  rashmikaGroupsStream: _rashmikaGroupsStream,
+              : RepaintBoundary(
+                  child: _HomeScreenNavHost(
+                    selectedIndex: _selectedIndex,
+                    onItemTapped: _onItemTapped,
+                    isWide: false,
+                    chatContactsStream: _chatContactsStream,
+                    poojaGroupsStream: _poojaGroupsStream,
+                    rashmikaGroupsStream: _rashmikaGroupsStream,
+                  ),
                 ),
           floatingActionButton: (isChatEnabled && _selectedIndex == 1)
               ? FloatingActionButton(
@@ -799,7 +818,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     List<String> birthdayWishes, {
     required bool hasBirthdays,
   }) {
-    final isShortViewport = MediaQuery.sizeOf(context).height < 520;
+    final size = MediaQuery.sizeOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(11.5);
+    final wishesKey = birthdayWishes.join('\n');
+    final cached = _cachedHeaderMetrics;
+    if (cached != null &&
+        cached.width == size.width &&
+        cached.height == size.height &&
+        cached.textScale == textScale &&
+        cached.hasBirthdays == hasBirthdays &&
+        cached.wishesKey == wishesKey) {
+      return (
+        headerHeight: cached.headerHeight,
+        subtitleMinHeight: cached.subtitleMinHeight,
+      );
+    }
+
+    final isShortViewport = size.height < 520;
     final textScaler = MediaQuery.textScalerOf(context);
     final lineCount =
         _shouldReserveTwoWishLines(context, birthdayWishes) ? 2 : 1;
@@ -813,10 +848,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     final verticalPad = isShortViewport ? 6.0 : 14.0;
     final minHeight = isShortViewport ? 78.0 : 92.0;
-    return (
-      headerHeight: math.max(minHeight, row1Height + 3.0 + subtitleHeight + verticalPad),
+    final computed = (
+      headerHeight:
+          math.max(minHeight, row1Height + 3.0 + subtitleHeight + verticalPad),
       subtitleMinHeight: subtitleHeight,
     );
+    _cachedHeaderMetrics = (
+      width: size.width,
+      height: size.height,
+      textScale: textScale,
+      hasBirthdays: hasBirthdays,
+      wishesKey: wishesKey,
+      headerHeight: computed.headerHeight,
+      subtitleMinHeight: computed.subtitleMinHeight,
+    );
+    return computed;
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -1422,6 +1468,9 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
   Stream<List<ChatContact>>? _chatContactsStream;
   Stream<List<GroupModel>>? _poojaGroupsStream;
   Stream<List<GroupModel>>? _rashmikaGroupsStream;
+  List<ChatContact> _initialContacts = const [];
+  List<GroupModel> _initialPoojaGroups = const [];
+  List<GroupModel> _initialRashmikaGroups = const [];
 
   @override
   void initState() {
@@ -1453,6 +1502,12 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
             .read(groupControllerProvider)
             .getQueenRashmikaStream()
             .asBroadcastStream();
+    _initialContacts =
+        ref.read(chatControllerProvider).getCachedContacts(isAllChats: false);
+    _initialPoojaGroups =
+        ref.read(groupControllerProvider).getCachedGroups('groups_pooja');
+    _initialRashmikaGroups =
+        ref.read(groupControllerProvider).getCachedGroups('groups_rashmika');
   }
 
   int _getUnreadChatsCount(List<ChatContact> contacts) {
@@ -1484,8 +1539,9 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
   }
 
   int _getUnseenCountForQueendom(List<GroupModel> groups, String queendom) {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
-    if (currentUserId == null) return 0;
+    final currentUserId =
+        FirebaseAuth.instance.currentUser?.uid ?? safeCurrentUserId();
+    if (currentUserId == null || currentUserId.isEmpty) return 0;
     return groups
         .where(
           (g) => g.queendom == queendom && g.hasUnseenForUser(currentUserId),
@@ -1545,16 +1601,20 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
           : _buildModernBottomNavBar(navItems: navItems);
     }
 
-    final currentUserUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final currentUserUid =
+        FirebaseAuth.instance.currentUser?.uid ?? safeCurrentUserId() ?? '';
     final statuses = ref.watch(statusStreamProvider).value ?? const [];
 
     return StreamBuilder<List<ChatContact>>(
+      initialData: _initialContacts,
       stream: _chatContactsStream ?? Stream.value(const []),
       builder: (context, chatSnapshot) {
         return StreamBuilder<List<GroupModel>>(
+          initialData: _initialPoojaGroups,
           stream: _poojaGroupsStream ?? const Stream.empty(),
           builder: (context, poojaSnapshot) {
             return StreamBuilder<List<GroupModel>>(
+              initialData: _initialRashmikaGroups,
               stream: _rashmikaGroupsStream ?? const Stream.empty(),
               builder: (context, rashmikaSnapshot) {
                 final contacts = chatSnapshot.data ?? const [];

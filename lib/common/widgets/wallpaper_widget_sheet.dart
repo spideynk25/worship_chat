@@ -8,6 +8,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
 import 'package:worship_chat/common/utils/phone_wallpaper_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/common/utils/wallpaper_export_service.dart';
 import 'package:worship_chat/features/settings/screens/home_widget_settings_screen.dart';
 
 /// Shared bottom sheet for applying any photo as Wallpaper or pinning photos
@@ -77,6 +78,7 @@ class WallpaperAndWidgetSheet extends StatefulWidget {
 
 class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
   bool _cropBeforeSetting = false;
+  WallpaperExportFit _exportFit = WallpaperExportFit.blurFill;
   bool _isBusy = false;
   String? _busyMessage;
   String? _targetSlotId;
@@ -175,6 +177,43 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
         context,
         result.message,
         title: 'Desktop Wallpaper Updated',
+      );
+    } else {
+      AppSnackBar.error(context, result.message);
+    }
+  }
+
+  Future<void> _downloadWallpaper(
+    WallpaperExportResolution resolution,
+  ) async {
+    if (_isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _busyMessage =
+          'Converting to ${resolution.label} (${_exportFit.label})...';
+    });
+
+    final result = await WallpaperExportService.instance.exportAndDownload(
+      imageUrl: widget.imageUrl,
+      localPath: widget.localPath,
+      baseName: widget.title.isNotEmpty ? widget.title : widget.groupName,
+      resolution: resolution,
+      fit: _exportFit,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      _busyMessage = null;
+    });
+
+    if (result.cancelled) return;
+    if (result.success) {
+      Navigator.pop(context);
+      AppSnackBar.success(
+        context,
+        result.message,
+        title: '${resolution.badge} Wallpaper Downloaded',
       );
     } else {
       AppSnackBar.error(context, result.message);
@@ -491,6 +530,8 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                         _applyDesktopWallpaper(DesktopWallpaperStyle.center),
                   ),
                 ]),
+                const SizedBox(height: 16),
+                _buildDownloadWallpaperSection(),
               ],
               const SizedBox(height: 16),
               _buildGroupLabel(
@@ -655,6 +696,8 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                     onTap: () => _applyWallpaper(WallpaperTarget.both),
                   ),
                 ]),
+                const SizedBox(height: 16),
+                _buildDownloadWallpaperSection(),
               ],
               const SizedBox(height: 16),
               _buildGroupLabel(
@@ -728,6 +771,95 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
             ],
           ],
         ),
+    );
+  }
+
+  Widget _buildDownloadWallpaperSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildGroupLabel('DOWNLOAD AS WALLPAPER'),
+        const SizedBox(height: 8),
+        _buildCard([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Framing Style',
+                  style: TextStyle(
+                    color: Colors.grey[400],
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final fit in WallpaperExportFit.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(fit.label),
+                            selected: _exportFit == fit,
+                            showCheckmark: false,
+                            selectedColor:
+                                const Color(0xFF38BDF8).withValues(alpha: 0.22),
+                            backgroundColor: const Color(0xFF161426),
+                            side: BorderSide(
+                              color: _exportFit == fit
+                                  ? const Color(0xFF38BDF8)
+                                  : Colors.white.withValues(alpha: 0.12),
+                            ),
+                            labelStyle: TextStyle(
+                              color: _exportFit == fit
+                                  ? Colors.white
+                                  : Colors.grey[400],
+                              fontSize: 11.5,
+                              fontWeight: _exportFit == fit
+                                  ? FontWeight.bold
+                                  : FontWeight.w500,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _exportFit = fit),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _exportFit.description,
+                  style: TextStyle(color: Colors.grey[500], fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+          _divider(),
+          _buildActionRow(
+            icon: Icons.download_rounded,
+            color: const Color(0xFF38BDF8),
+            title:
+                'Download ${WallpaperExportResolution.hd1900.label}',
+            subtitle: WallpaperExportResolution.hd1900.subtitle,
+            trailingBadge: WallpaperExportResolution.hd1900.badge,
+            onTap: () => _downloadWallpaper(WallpaperExportResolution.hd1900),
+          ),
+          _divider(),
+          _buildActionRow(
+            icon: Icons.download_for_offline_rounded,
+            color: const Color(0xFFFFD700),
+            title:
+                'Download ${WallpaperExportResolution.uhd4k.label}',
+            subtitle: WallpaperExportResolution.uhd4k.subtitle,
+            trailingBadge: WallpaperExportResolution.uhd4k.badge,
+            onTap: () => _downloadWallpaper(WallpaperExportResolution.uhd4k),
+          ),
+        ]),
+      ],
     );
   }
 
@@ -829,6 +961,7 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
     required Color color,
     required String title,
     String? subtitle,
+    String? trailingBadge,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -874,6 +1007,28 @@ class _WallpaperAndWidgetSheetState extends State<WallpaperAndWidgetSheet> {
                 ],
               ),
             ),
+            if (trailingBadge != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                margin: const EdgeInsets.only(right: 6),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: color.withValues(alpha: 0.45),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  trailingBadge,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
             const Icon(
               Icons.arrow_forward_ios_rounded,
               color: Colors.white30,

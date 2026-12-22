@@ -677,6 +677,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       crownAsset,
       width: crownSize,
       height: crownSize,
+      cacheWidth: (crownSize * 3).round().clamp(64, 320),
       fit: BoxFit.contain,
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
@@ -696,57 +697,59 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
     return GestureDetector(
       onTap: widget.onTap,
       behavior: HitTestBehavior.opaque,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final t = widget.enableAnimation ? _controller.value : 0.6;
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final t = widget.enableAnimation ? _controller.value : 0.6;
 
-          return SizedBox(
-            width: diameter + 16,
-            height: diameter + 16,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                // ── Pulsing Aura Border Ring ─────────────────────────────────
-                if (widget.showAuraRing)
-                  _buildAuraRing(diameter, t, widget.accentColor),
+            return SizedBox(
+              width: diameter + 16,
+              height: diameter + 16,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  // ── Pulsing Aura Border Ring ─────────────────────────────────
+                  if (widget.showAuraRing)
+                    _buildAuraRing(diameter, t, widget.accentColor),
 
-                // ── Core Avatar Child ─────────────────────────────────────────
-                widget.child,
+                  // ── Core Avatar Child ─────────────────────────────────────────
+                  widget.child,
 
-                // ── Animated Crown Decoration ────────────────────────────────
-                if (crownAsset != null)
-                  widget.animationStyle ==
-                          RoyalCrownAnimationStyle.convergeAndCreate
-                      ? _buildConvergeCrown(
-                          crownAsset: crownAsset,
-                          crownSize: crownSize,
-                          crownTopOffset: crownTopOffset,
-                          t: t,
-                          accentColor: widget.accentColor,
-                          showSparkles: showSparkles,
-                        )
-                      : _buildFloatBreatheCrown(
-                          crownAsset: crownAsset,
-                          crownSize: crownSize,
-                          crownTopOffset: crownTopOffset,
-                          t: t,
-                          accentColor: widget.accentColor,
-                          showSparkles: showSparkles,
-                        ),
+                  // ── Animated Crown Decoration ────────────────────────────────
+                  if (crownAsset != null)
+                    widget.animationStyle ==
+                            RoyalCrownAnimationStyle.convergeAndCreate
+                        ? _buildConvergeCrown(
+                            crownAsset: crownAsset,
+                            crownSize: crownSize,
+                            crownTopOffset: crownTopOffset,
+                            t: t,
+                            accentColor: widget.accentColor,
+                            showSparkles: showSparkles,
+                          )
+                        : _buildFloatBreatheCrown(
+                            crownAsset: crownAsset,
+                            crownSize: crownSize,
+                            crownTopOffset: crownTopOffset,
+                            t: t,
+                            accentColor: widget.accentColor,
+                            showSparkles: showSparkles,
+                          ),
 
-                // ── Optional Zoom / Action / Unread / Position Badge ──────────
-                if (widget.badge != null)
-                  Positioned(
-                    bottom: widget.badgeBottomOffset ?? 0,
-                    right: widget.badgeRightOffset ?? 0,
-                    child: widget.badge!,
-                  ),
-              ],
-            ),
-          );
-        },
+                  // ── Optional Zoom / Action / Unread / Position Badge ──────────
+                  if (widget.badge != null)
+                    Positioned(
+                      bottom: widget.badgeBottomOffset ?? 0,
+                      right: widget.badgeRightOffset ?? 0,
+                      child: widget.badge!,
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

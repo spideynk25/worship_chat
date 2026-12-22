@@ -284,9 +284,15 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
     final asset = _asset();
     if (asset != null && asset != _loadedAsset) {
       _loadedAsset = asset;
-      CrownImageCache.loadSuite(context, asset, () {
-        if (mounted) setState(() {});
-      });
+      if (widget.size >= 40.0) {
+        CrownImageCache.loadSuite(context, asset, () {
+          if (mounted) setState(() {});
+        });
+      } else {
+        CrownImageCache.load(context, asset, () {
+          if (mounted) setState(() {});
+        });
+      }
     }
   }
 
@@ -433,6 +439,12 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
         }
 
         final has3dMesh = hasReal3dMeshCrown(asset);
+        final isStaticTinyBadge = widget.size < 22.0 &&
+            !widget.idleFloating &&
+            !_isInteracting &&
+            !_springController.isAnimating &&
+            !_pulseController.isAnimating &&
+            !_coronationController.isAnimating;
         final coronationSpin = _coronationController.isAnimating
             ? Curves.easeInOutCubic.transform(_coronationController.value) *
                 math.pi *
@@ -443,7 +455,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
 
         final canvasFamily = widget.size >= 40.0 ? widget.family : null;
         final Widget crownDisplay;
-        if (has3dMesh || cachedUiImage != null) {
+        if (!isStaticTinyBadge && (has3dMesh || cachedUiImage != null)) {
           crownDisplay = RepaintBoundary(
             child: CustomPaint(
               size: Size(widget.size, widget.size),
@@ -466,6 +478,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
             asset,
             width: widget.size,
             height: widget.size,
+            cacheWidth: (widget.size * 3).round().clamp(48, 256),
             fit: BoxFit.contain,
             errorBuilder: (_, _, _) =>
                 widget.fallback ?? const SizedBox.shrink(),

@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/utils/active_chat_notifier.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
+import 'package:worship_chat/common/utils/background_chat_state_sync.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/notification_media_helper.dart';
 import 'package:worship_chat/common/utils/utils.dart';
@@ -146,6 +147,75 @@ class FirebaseNotificationService {
     _pendingNotificationData = null;
     _initialNotificationHandled = false;
     isAppReady = false;
+  }
+
+  static String _escapeHtml(String value) {
+    return value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+  }
+
+  /// Formats a common category wish summary notification using crisp native
+  /// system typography (HTML bold/italic for expanded Android view) instead
+  /// of Unicode Mathematical Bold Script glyphs.
+  @visibleForTesting
+  static String formatWishSummaryHtml({
+    required String body,
+    String? senderName,
+    String? role,
+  }) {
+    final trimmedBody = body.trim();
+    if (trimmedBody.isEmpty) return '';
+
+    final cleanSender = senderName?.trim() ?? '';
+    final cleanRole = role?.trim() ?? '';
+    final escapedBody = _escapeHtml(trimmedBody);
+
+    final lowerBody = trimmedBody.toLowerCase();
+    const phrase = ' wished all the ';
+    final phraseIndex = lowerBody.indexOf(phrase);
+    if (phraseIndex > 0) {
+      final rawSender = trimmedBody.substring(0, phraseIndex).trim();
+      final rawRole = trimmedBody.substring(phraseIndex + phrase.length).trim();
+      if (rawSender.isNotEmpty && rawRole.isNotEmpty) {
+        return '<b>${_escapeHtml(rawSender)}</b>$phrase<i>${_escapeHtml(rawRole)}</i>';
+      }
+    }
+
+    var formatted = escapedBody;
+    if (cleanSender.isNotEmpty) {
+      final escapedSender = _escapeHtml(cleanSender);
+      final idx = formatted.indexOf(escapedSender);
+      if (idx >= 0) {
+        formatted =
+            '${formatted.substring(0, idx)}<b>$escapedSender</b>${formatted.substring(idx + escapedSender.length)}';
+      }
+    }
+    if (cleanRole.isNotEmpty) {
+      final escapedRole = _escapeHtml(cleanRole);
+      final lowerFormatted = formatted.toLowerCase();
+      final idx = lowerFormatted.lastIndexOf(escapedRole.toLowerCase());
+      if (idx >= 0) {
+        final matched = formatted.substring(idx, idx + escapedRole.length);
+        formatted =
+            '${formatted.substring(0, idx)}<i>$matched</i>${formatted.substring(idx + escapedRole.length)}';
+      }
+    }
+    return formatted;
+  }
+
+  /// Notification body text for a wish notification.
+  /// Common wish summaries (`type == 'wish_summary'`) stay in clean readable
+  /// system text, while individual wishes keep royal script formatting.
+  @visibleForTesting
+  static String formatWishNotificationBody({
+    required String body,
+    required bool isWishSummary,
+  }) {
+    return isWishSummary ? body.trim() : WishHelper.toRoyalScript(body);
   }
 
   /// Clears any pending cold-start notification so it is not processed twice.
@@ -715,7 +785,10 @@ class FirebaseNotificationService {
 
   /// Ingests incoming FCM message payload directly into Hive cache.
   /// Enables instantaneous (0ms) message display when opening chat.
-  static Future<void> ingestNotificationMessageIntoHive(RemoteMessage message) async {
+  static Future<void> ingestNotificationMessageIntoHive(
+    RemoteMessage message, {
+    bool isActiveChat = false,
+  }) async {
     final data = Map<String, dynamic>.from(message.data);
     if ((data['text'] == null || data['text'].toString().trim().isEmpty) &&
         message.notification?.body != null) {
@@ -725,11 +798,15 @@ class FirebaseNotificationService {
         message.notification?.title != null) {
       data['name'] = message.notification!.title;
     }
-    await ingestNotificationDataIntoHive(data);
+    await ingestNotificationDataIntoHive(data, isActiveChat: isActiveChat);
   }
 
-  /// Ingests notification data map into Hive box 'messages' and updates 'contacts_cache'.
-  static Future<void> ingestNotificationDataIntoHive(Map<String, dynamic> data) async {
+  /// Ingests notification data map into Hive box 'messages' and updates
+  /// 'contacts_cache' / 'groups_cache' plus cross-isolate pending summaries.
+  static Future<void> ingestNotificationDataIntoHive(
+    Map<String, dynamic> data, {
+    bool isActiveChat = false,
+  }) async {
     try {
       await ensureHiveInitialized();
       final messagesBox = await _safeOpenBox('messages');
@@ -793,17 +870,36 @@ class FirebaseNotificationService {
         final rawText = (data['text'] ?? data['body'] ?? '').toString();
         final rawMsgType = (data['messageType'] ?? 'text').toString();
         final fileData = data['fileMessageData']?.toString();
+        final contactName = (data['name'] ?? data['senderName'] ?? '').toString();
+        final contactPic = data['profilePic']?.toString();
+        final preview = BackgroundChatStateSync.formatLastMessagePreview(
+          messageType: rawMsgType,
+          text: rawText,
+          fileMessageData: fileData,
+        );
+        final shouldMarkUnseen = !isActiveChat;
 
-        // Always update contacts cache so chatlist tile updates immediately
+        // Always update contacts cache & cross-isolate buffer so chatlist tile
+        // and bottom nav badge update immediately (even if media lacks URL).
         await _updateContactsCacheForOneToOne(
           currentUserId: currentUserId,
           senderUid: senderUid,
-          name: (data['name'] ?? data['senderName'] ?? '').toString(),
-          profilePic: data['profilePic']?.toString(),
-          lastMessage:
-              rawText.isNotEmpty ? rawText : (fileData != null ? 'Media' : ''),
+          name: contactName,
+          profilePic: contactPic,
+          lastMessage: preview,
           timeSent: timeSent,
+          unseenCount: shouldMarkUnseen,
         );
+        await BackgroundChatStateSync.recordOneToOneSummary(
+          currentUserId: currentUserId,
+          partnerUid: senderUid,
+          name: contactName,
+          profilePic: contactPic,
+          lastMessage: preview,
+          timeSent: timeSent,
+          unseenCount: shouldMarkUnseen,
+        );
+        ChatRepository.notifyContactListChanged();
 
         // DO NOT inject phantom message into Hive if messageId is missing.
         // Inventing random UUIDs causes duplicate messages when Firestore syncs.
@@ -885,13 +981,6 @@ class FirebaseNotificationService {
           }
         }
 
-        final rawMessageId =
-            (data['messageId'] ?? data['id'])?.toString().trim();
-        if (rawMessageId == null || rawMessageId.isEmpty) {
-          log('ℹ️ [Hive Ingest] Skipping group message injection: messageId is empty');
-          return;
-        }
-
         final senderId =
             (data['senderId'] ?? data['senderUid'] ?? '').toString();
         if (senderId.isNotEmpty && senderId == currentUserId) return;
@@ -905,6 +994,41 @@ class FirebaseNotificationService {
         final rawText = (data['text'] ?? data['body'] ?? '').toString();
         final rawMsgType = (data['messageType'] ?? 'text').toString();
         final fileData = data['fileMessageData']?.toString();
+        final preview = BackgroundChatStateSync.formatLastMessagePreview(
+          messageType: rawMsgType,
+          text: rawText,
+          fileMessageData: fileData,
+        );
+        final shouldMarkUnseen = !isActiveChat;
+
+        // Always update groups_cache & cross-isolate buffer so group cards,
+        // category rail badges, and bottom nav bar badges update immediately
+        // (even when messageId is missing or media lacks fileMessageData).
+        await _safeOpenBox('groups_cache');
+        await BackgroundChatStateSync.applyGroupSummaryToGroupsCache(
+          currentUserId: currentUserId,
+          groupId: groupId,
+          senderId: senderId,
+          lastMessage: preview,
+          timeSent: timeSent,
+          hasUnseen: shouldMarkUnseen,
+        );
+        await BackgroundChatStateSync.recordGroupSummary(
+          currentUserId: currentUserId,
+          groupId: groupId,
+          senderId: senderId,
+          lastMessage: preview,
+          timeSent: timeSent,
+          hasUnseen: shouldMarkUnseen,
+        );
+        GroupRepository.notifyGroupListsChanged();
+
+        final rawMessageId =
+            (data['messageId'] ?? data['id'])?.toString().trim();
+        if (rawMessageId == null || rawMessageId.isEmpty) {
+          log('ℹ️ [Hive Ingest] Skipping group message injection: messageId is empty');
+          return;
+        }
 
         final isMediaWithoutData =
             (rawMsgType == 'image' || rawMsgType == 'video') &&
@@ -960,6 +1084,7 @@ class FirebaseNotificationService {
     String? profilePic,
     required String lastMessage,
     required DateTime timeSent,
+    bool unseenCount = true,
   }) async {
     try {
       final box = await _safeOpenBox('contacts_cache');
@@ -975,31 +1100,43 @@ class FirebaseNotificationService {
         }
       }
 
+      final incomingMs = timeSent.millisecondsSinceEpoch;
+      final readAtMs = BackgroundChatStateSync.getChatReadWatermark(
+        currentUserId,
+        senderUid,
+      );
+      final effectiveUnseen = unseenCount && incomingMs > readAtMs;
+
       final existingIndex = contactMaps.indexWhere((c) => c['uid'] == senderUid);
       if (existingIndex >= 0) {
         final existing = contactMaps[existingIndex];
-        existing['lastMessage'] = lastMessage;
-        existing['timeSent'] = timeSent.millisecondsSinceEpoch;
-        existing['unseenCount'] = true;
-        if (name.isNotEmpty) existing['name'] = name;
-        if (profilePic != null && profilePic.isNotEmpty) existing['profilePic'] = profilePic;
+        final existingMs = (existing['timeSent'] as num?)?.toInt() ?? 0;
+        if (incomingMs >= existingMs) {
+          if (lastMessage.isNotEmpty) existing['lastMessage'] = lastMessage;
+          existing['timeSent'] = incomingMs;
+          existing['unseenCount'] = effectiveUnseen;
+          if (name.isNotEmpty) existing['name'] = name;
+          if (profilePic != null && profilePic.isNotEmpty) {
+            existing['profilePic'] = profilePic;
+          }
+        }
         contactMaps[existingIndex] = existing;
       } else if (name.isNotEmpty) {
         contactMaps.add({
           'name': name,
           'profilePic': profilePic,
           'uid': senderUid,
-          'timeSent': timeSent.millisecondsSinceEpoch,
+          'timeSent': incomingMs,
           'lastMessage': lastMessage,
           'fcmToken': '',
-          'unseenCount': true,
+          'unseenCount': effectiveUnseen,
           'chatBackgroundUrl': '',
         });
       }
 
       contactMaps.sort((a, b) {
-        final tA = a['timeSent'] as int? ?? 0;
-        final tB = b['timeSent'] as int? ?? 0;
+        final tA = (a['timeSent'] as num?)?.toInt() ?? 0;
+        final tB = (b['timeSent'] as num?)?.toInt() ?? 0;
         return tB.compareTo(tA);
       });
 
@@ -1588,7 +1725,16 @@ class FirebaseNotificationService {
         // waking up concurrently cannot pass the dedup check in parallel.
         await _recordRemoteKeyProcessed(prefs, deliveryKey);
 
-        await ingestNotificationMessageIntoHive(message);
+        final activeChatId = ActiveChatNotifier.instance.activeChatUid;
+        final isChatCurrentlyOpen = activeChatId != null &&
+            (activeChatId == chatId ||
+                (senderUid != null && activeChatId == senderUid) ||
+                (groupId != null && activeChatId == groupId));
+
+        await ingestNotificationMessageIntoHive(
+          message,
+          isActiveChat: isChatCurrentlyOpen,
+        );
 
         // On iOS background/terminated delivery, APNs already renders aps.alert
         // natively; avoid posting a second duplicate local alert banner.
@@ -1602,11 +1748,7 @@ class FirebaseNotificationService {
         }
 
         // 1. Suppress notification if user is currently inside this chat
-        final activeChatId = ActiveChatNotifier.instance.activeChatUid;
-        if (activeChatId != null &&
-            (activeChatId == chatId ||
-                (senderUid != null && activeChatId == senderUid) ||
-                (groupId != null && activeChatId == groupId))) {
+        if (isChatCurrentlyOpen) {
           log('🚫 Suppressing notification for currently opened chat: $activeChatId');
           return;
         }
@@ -1820,14 +1962,31 @@ class FirebaseNotificationService {
           ? _wishNotificationChannel.description
           : _highImportanceChannel.description;
 
-      final stylizedWishBody = WishHelper.toRoyalScript(effectiveBody);
-      final resolvedBody = isWish ? stylizedWishBody : effectiveBody;
+      final isWishSummary = msgType == 'wish_summary';
+      final resolvedBody = isWish
+          ? formatWishNotificationBody(
+              body: effectiveBody,
+              isWishSummary: isWishSummary,
+            )
+          : effectiveBody;
 
-      final commonBigTextStyle = BigTextStyleInformation(
-        resolvedBody,
-        contentTitle: effectiveTitle,
-        summaryText: aiGenericCopy?.summaryText,
-      );
+      final BigTextStyleInformation commonBigTextStyle = isWishSummary
+          ? BigTextStyleInformation(
+              formatWishSummaryHtml(
+                body: resolvedBody,
+                senderName: message.data['senderName']?.toString(),
+                role: message.data['role']?.toString(),
+              ),
+              htmlFormatBigText: true,
+              contentTitle: '<b>${_escapeHtml(effectiveTitle)}</b>',
+              htmlFormatContentTitle: true,
+              summaryText: aiGenericCopy?.summaryText,
+            )
+          : BigTextStyleInformation(
+              resolvedBody,
+              contentTitle: effectiveTitle,
+              summaryText: aiGenericCopy?.summaryText,
+            );
 
       final StyleInformation resolvedStyle = isWish
           ? commonBigTextStyle
@@ -2075,6 +2234,19 @@ class FirebaseNotificationService {
       }
 
       if (type == 'chat' && senderUid != null && senderUid.isNotEmpty) {
+        // Record read watermark immediately across isolates & clear local cache
+        await BackgroundChatStateSync.recordOneToOneMarkedRead(
+          currentUserId: currentUserId,
+          partnerUid: senderUid,
+        );
+        await ensureHiveInitialized();
+        await _safeOpenBox('contacts_cache');
+        await BackgroundChatStateSync.markOneToOneSeenInContactsCache(
+          currentUserId: currentUserId,
+          partnerUid: senderUid,
+        );
+        ChatRepository.notifyContactListChanged();
+
         // 1. Reset unseenCount on current user's contact doc
         try {
           await FirebaseFirestore.instance
@@ -2127,6 +2299,19 @@ class FirebaseNotificationService {
           log('❌ Error marking 1-to-1 messages seen: $e');
         }
       } else if (type == 'group' && groupId != null && groupId.isNotEmpty) {
+        // Record read watermark immediately across isolates & clear local cache
+        await BackgroundChatStateSync.recordGroupMarkedRead(
+          currentUserId: currentUserId,
+          groupId: groupId,
+        );
+        await ensureHiveInitialized();
+        await _safeOpenBox('groups_cache');
+        await BackgroundChatStateSync.markGroupSeenInGroupsCache(
+          currentUserId: currentUserId,
+          groupId: groupId,
+        );
+        GroupRepository.notifyGroupListsChanged();
+
         // 1. Reset group unseenMessages flag for current user
         try {
           await FirebaseFirestore.instance
@@ -2262,19 +2447,64 @@ class FirebaseNotificationService {
         log('Note: Direct Hive save in background isolate: $hiveErr (buffered in SharedPreferences)');
       }
 
-      // 3. Update contacts_cache if 1-to-1
-      if (!isGroup && currentUserId != null && currentUserId.isNotEmpty) {
-        final senderUid = messageMap['receiverId']?.toString() ?? '';
-        if (senderUid.isNotEmpty) {
+      // 3. Update contacts_cache / groups_cache & cross-isolate summaries
+      if (currentUserId != null && currentUserId.isNotEmpty) {
+        if (!isGroup) {
+          final senderUid = messageMap['receiverId']?.toString() ?? '';
+          if (senderUid.isNotEmpty) {
+            try {
+              await _updateContactsCacheForOneToOne(
+                currentUserId: currentUserId,
+                senderUid: senderUid,
+                name: receiverName ?? 'User',
+                profilePic: receiverProfilePic,
+                lastMessage: replyText,
+                timeSent: timeSent,
+                unseenCount: false,
+              );
+              await BackgroundChatStateSync.recordOneToOneMarkedRead(
+                currentUserId: currentUserId,
+                partnerUid: senderUid,
+                readAt: timeSent,
+              );
+              await BackgroundChatStateSync.recordOneToOneSummary(
+                currentUserId: currentUserId,
+                partnerUid: senderUid,
+                name: receiverName ?? 'User',
+                profilePic: receiverProfilePic,
+                lastMessage: replyText,
+                timeSent: timeSent,
+                unseenCount: false,
+              );
+              ChatRepository.notifyContactListChanged();
+            } catch (_) {}
+          }
+        } else {
           try {
-            await _updateContactsCacheForOneToOne(
+            await ensureHiveInitialized();
+            await _safeOpenBox('groups_cache');
+            await BackgroundChatStateSync.recordGroupMarkedRead(
               currentUserId: currentUserId,
-              senderUid: senderUid,
-              name: receiverName ?? 'User',
-              profilePic: receiverProfilePic,
+              groupId: chatId,
+              readAt: timeSent,
+            );
+            await BackgroundChatStateSync.applyGroupSummaryToGroupsCache(
+              currentUserId: currentUserId,
+              groupId: chatId,
+              senderId: currentUserId,
               lastMessage: replyText,
               timeSent: timeSent,
+              hasUnseen: false,
             );
+            await BackgroundChatStateSync.recordGroupSummary(
+              currentUserId: currentUserId,
+              groupId: chatId,
+              senderId: currentUserId,
+              lastMessage: replyText,
+              timeSent: timeSent,
+              hasUnseen: false,
+            );
+            GroupRepository.notifyGroupListsChanged();
           } catch (_) {}
         }
       }

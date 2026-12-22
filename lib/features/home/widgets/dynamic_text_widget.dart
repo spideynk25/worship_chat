@@ -115,6 +115,7 @@ class _DynamicTextWidgetState extends State<DynamicTextWidget> {
 
   void _startTimer() {
     _timer?.cancel();
+    if (_activeList.length <= 1) return;
     _timer = Timer.periodic(const Duration(seconds: 5), (timer) {
       final active = _activeList;
       if (!mounted || active.length <= 1) return;
@@ -207,12 +208,16 @@ class _DynamicTextWidgetState extends State<DynamicTextWidget> {
     }
 
     if (mounted && combined.isNotEmpty) {
+      if (_listsEqual(_currentList, combined)) return;
       setState(() {
         _currentList = combined;
         if (_currentIndex >= _currentList.length) {
           _currentIndex = 0;
         }
       });
+      if (widget.overrideTexts.isEmpty) {
+        _startTimer();
+      }
     }
   }
 

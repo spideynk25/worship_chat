@@ -13,16 +13,26 @@ void main() {
   });
 
   group('AiAvatarOutfit model & assets', () {
-    test('every registered outfit asset exists on disk', () {
+    test('every character has all 6 custom outfit assets and each file exists on disk', () {
+      final expectedOutfits = AiAvatarOutfit.values
+          .where((o) => o != AiAvatarOutfit.classic)
+          .toList();
+      expect(expectedOutfits.length, 6);
       for (final profile in kAiCharacters) {
         expect(File(profile.assetPath).existsSync(), isTrue,
             reason: 'Missing base asset: ${profile.assetPath}');
-        for (final entry in profile.outfitAssetPaths.entries) {
+        for (final outfit in expectedOutfits) {
           expect(
-            File(entry.value).existsSync(),
+            profile.hasOutfitArt(outfit),
+            isTrue,
+            reason: 'Missing outfit mapping for ${profile.id.name}/${outfit.name}',
+          );
+          final path = profile.outfitAssetPaths[outfit]!;
+          expect(
+            File(path).existsSync(),
             isTrue,
             reason:
-                'Missing outfit asset for ${profile.id.name}/${entry.key.name}: ${entry.value}',
+                'Missing outfit asset for ${profile.id.name}/${outfit.name}: $path',
           );
         }
       }
@@ -63,17 +73,17 @@ void main() {
         'assets/images/sakura_thinking.jpg',
       );
 
-      // Un-generated outfits fall back cleanly to Classic
+      // Every character supports all 6 custom outfits
       final nami = aiCharacterById(AiCharacterId.nami);
-      expect(nami.hasOutfitArt(AiAvatarOutfit.royalGown), isTrue);
-      expect(nami.hasOutfitArt(AiAvatarOutfit.modernCasual), isTrue);
-      expect(nami.hasOutfitArt(AiAvatarOutfit.japaneseDress), isFalse);
+      for (final outfit in AiAvatarOutfit.values) {
+        expect(nami.hasOutfitArt(outfit), isTrue);
+      }
       expect(
         nami.assetPathForMood(
           AiCompanionAvatarMood.idle,
           outfit: AiAvatarOutfit.japaneseDress,
         ),
-        'assets/images/nami_avatar.jpg',
+        'assets/images/nami_japanese_dress.jpg',
       );
     });
   });
@@ -110,6 +120,11 @@ void main() {
 
       expect(find.text('Classic'), findsOneWidget);
       expect(find.text('Royal Gown'), findsOneWidget);
+      expect(find.text('Summer Dress'), findsOneWidget);
+      expect(find.text('Casual Chic'), findsOneWidget);
+      expect(find.text('Celestial'), findsOneWidget);
+      expect(find.text('Chinese Dress'), findsOneWidget);
+      expect(find.text('Japanese Kimono'), findsOneWidget);
       expect(find.text('Festive Saree'), findsNothing);
       expect(
         find.byKey(const ValueKey('mini_assets/images/sakura_avatar.jpg')),

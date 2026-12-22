@@ -282,7 +282,9 @@ class ResponsiveQueendomCardList extends StatelessWidget {
                         if (col > 0) const SizedBox(width: 14),
                         Expanded(
                           child: firstIndex + col < itemCount
-                              ? itemBuilder(context, firstIndex + col)
+                              ? RepaintBoundary(
+                                  child: itemBuilder(context, firstIndex + col),
+                                )
                               : const SizedBox.shrink(),
                         ),
                       ],

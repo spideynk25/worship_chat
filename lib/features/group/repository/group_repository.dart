@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
+import 'package:worship_chat/common/utils/background_chat_state_sync.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/fcm_token_manager.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
@@ -39,6 +40,7 @@ class GroupRepository {
   final FirebaseAuth auth;
   final Ref ref;
   static final Map<String, List<void Function(List<GroupChatMessageModel>)>> _activeGroupChatListeners = {};
+  static final List<VoidCallback> _activeGroupListListeners = [];
 
   static void notifyGroupChatListeners(String groupId, List<GroupChatMessageModel> messages) {
     final listeners = _activeGroupChatListeners[groupId];
@@ -50,6 +52,81 @@ class GroupRepository {
         } catch (_) {}
       }
     }
+  }
+
+  /// Notifies all active Queendom group lists and bottom-nav streams to
+  /// re-read `'groups_cache'` immediately (0ms).
+  static void notifyGroupListsChanged() {
+    if (_activeGroupListListeners.isEmpty) return;
+    for (final listener in List<VoidCallback>.from(_activeGroupListListeners)) {
+      try {
+        listener();
+      } catch (_) {}
+    }
+  }
+
+  static bool _areGroupListsEqual(List<GroupModel> a, List<GroupModel> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.groupId != y.groupId ||
+          x.senderId != y.senderId ||
+          x.name != y.name ||
+          x.lastMessage != y.lastMessage ||
+          x.groupPic != y.groupPic ||
+          x.timeSent?.millisecondsSinceEpoch !=
+              y.timeSent?.millisecondsSinceEpoch ||
+          x.queendom != y.queendom ||
+          x.position != y.position ||
+          x.family != y.family ||
+          x.priority != y.priority ||
+          x.order != y.order ||
+          x.galleryCount != y.galleryCount ||
+          x.parentGroupId != y.parentGroupId ||
+          x.isSubGroup != y.isSubGroup ||
+          x.subGroupType != y.subGroupType ||
+          x.isRoleplayActive != y.isRoleplayActive ||
+          !mapEquals(x.unseenMessages, y.unseenMessages)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  GroupModel _mergeGroupWithLocalCacheAndWatermark({
+    required GroupModel remote,
+    GroupModel? cached,
+    required String uid,
+  }) {
+    final remoteMs = remote.timeSent?.millisecondsSinceEpoch ?? 0;
+    final cachedMs = cached?.timeSent?.millisecondsSinceEpoch ?? 0;
+    var merged = remote;
+    var mergedUnseen = Map<String, dynamic>.from(remote.unseenMessages);
+    var effectiveMs = remoteMs;
+
+    if (cached != null && cachedMs > remoteMs) {
+      mergedUnseen[uid] = cached.unseenMessages[uid] == true;
+      merged = merged.copyWith(
+        senderId: cached.senderId.isNotEmpty ? cached.senderId : remote.senderId,
+        lastMessage: cached.lastMessage.isNotEmpty
+            ? cached.lastMessage
+            : remote.lastMessage,
+        timeSent: cached.timeSent,
+        unseenMessages: mergedUnseen,
+      );
+      effectiveMs = cachedMs;
+    }
+
+    final readAtMs =
+        BackgroundChatStateSync.getGroupReadWatermark(uid, remote.groupId);
+    if (readAtMs >= effectiveMs && mergedUnseen[uid] == true) {
+      mergedUnseen[uid] = false;
+      merged = merged.copyWith(unseenMessages: mergedUnseen);
+    }
+
+    return merged;
   }
 
   GroupRepository({
@@ -91,6 +168,7 @@ class GroupRepository {
           await box.put(key, updated);
         }
       }
+      notifyGroupListsChanged();
     } catch (e) {
       log('❌ Error updating groups_cache in Hive: $e');
     }
@@ -794,8 +872,22 @@ class GroupRepository {
             box.get('${category}_$uid', defaultValue: []);
         if (cachedRaw is List && cachedRaw.isNotEmpty) {
           return cachedRaw
-              .map((item) =>
-                  GroupModel.fromMap(Map<String, dynamic>.from(item as Map)))
+              .map((item) {
+                final group =
+                    GroupModel.fromMap(Map<String, dynamic>.from(item as Map));
+                final readAtMs = BackgroundChatStateSync.getGroupReadWatermark(
+                  uid,
+                  group.groupId,
+                );
+                final timeMs = group.timeSent?.millisecondsSinceEpoch ?? 0;
+                if (readAtMs >= timeMs && group.hasUnseenForUser(uid)) {
+                  final unseen =
+                      Map<String, dynamic>.from(group.unseenMessages);
+                  unseen[uid] = false;
+                  return group.copyWith(unseenMessages: unseen);
+                }
+                return group;
+              })
               .toList();
         }
       }
@@ -805,94 +897,121 @@ class GroupRepository {
     return [];
   }
 
-  Stream<List<GroupModel>> getQueenPoojaStream() async* {
+  Stream<List<GroupModel>> _watchGroupsStream({
+    required String cacheCategory,
+    required Query<Map<String, dynamic>> query,
+    required List<GroupModel> Function() readLocalCache,
+    void Function(List<GroupModel>)? sort,
+  }) {
     final uid = _getEffectiveUserId();
-    if (uid == null) return;
+    if (uid == null) return const Stream.empty();
 
-    // 1. Immediately emit cached Pooja groups from Hive (0ms)
-    final cached = getCachedGroups('groups_pooja');
-    if (cached.isNotEmpty) {
-      log('⚡ [Instant Cache] Emitted ${cached.length} Queen Pooja groups from Hive');
-      yield cached;
+    final controller = StreamController<List<GroupModel>>();
+    List<GroupModel>? lastEmitted;
+
+    void emitIfChanged(List<GroupModel> next) {
+      if (controller.isClosed) return;
+      if (lastEmitted != null && _areGroupListsEqual(lastEmitted!, next)) {
+        return;
+      }
+      lastEmitted = next;
+      controller.add(next);
     }
 
-    // 2. Stream from Firestore and update Hive
-    yield* firestore
-        .collection('groups')
-        .where('queendom', isEqualTo: 'Queen Pooja')
-        .orderBy('order')
-        .snapshots()
-        .map((event) {
-          List<GroupModel> groups = [];
-          for (var document in event.docs) {
-            try {
-              var group = GroupModel.fromMap(document.data());
-              if (group.membersUid.contains(uid)) {
-                groups.add(group);
-              }
-            } catch (e) {
-              log("Error parsing group: $e");
-            }
-          }
+    // 1. Immediately emit cached groups from Hive (0ms)
+    final initialCached = readLocalCache();
+    if (initialCached.isNotEmpty) {
+      log('⚡ [Instant Cache] Emitted ${initialCached.length} groups ($cacheCategory) from Hive');
+      emitIfChanged(initialCached);
+    }
 
-          try {
-            if (Hive.isBoxOpen('groups_cache')) {
-              Hive.box('groups_cache').put(
-                'groups_pooja_$uid',
-                groups.map((g) => g.toMap()).toList(),
-              );
-            }
-          } catch (e) {
-            log('Error saving Pooja groups to Hive: $e');
-          }
+    // 2. React immediately whenever local/background sync updates groups_cache
+    void onLocalCacheChanged() {
+      final updated = readLocalCache();
+      if (updated.isNotEmpty) {
+        emitIfChanged(updated);
+      }
+    }
 
-          return groups;
-        });
+    _activeGroupListListeners.add(onLocalCacheChanged);
+
+    // 3. Stream from Firestore, preserving newer local summaries & read watermarks
+    final firestoreSub = query.snapshots().map((event) {
+      final cachedById = <String, GroupModel>{
+        for (final g in readLocalCache()) g.groupId: g,
+      };
+      final List<GroupModel> groups = [];
+      for (var document in event.docs) {
+        try {
+          final remote = GroupModel.fromMap(document.data());
+          if (remote.membersUid.contains(uid)) {
+            groups.add(
+              _mergeGroupWithLocalCacheAndWatermark(
+                remote: remote,
+                cached: cachedById[remote.groupId],
+                uid: uid,
+              ),
+            );
+          }
+        } catch (e) {
+          log("Error parsing group ${document.id}: $e");
+        }
+      }
+
+      if (sort != null) {
+        sort(groups);
+      }
+
+      try {
+        if (Hive.isBoxOpen('groups_cache')) {
+          Hive.box('groups_cache').put(
+            '${cacheCategory}_$uid',
+            groups.map((g) => g.toMap()).toList(),
+          );
+        }
+      } catch (e) {
+        log('Error saving $cacheCategory groups to Hive: $e');
+      }
+
+      return groups;
+    }).listen(
+      emitIfChanged,
+      onError: (e) {
+        if (!controller.isClosed) controller.addError(e);
+      },
+      onDone: () {
+        if (!controller.isClosed) controller.close();
+      },
+    );
+
+    controller.onCancel = () {
+      _activeGroupListListeners.remove(onLocalCacheChanged);
+      firestoreSub.cancel();
+    };
+
+    return controller.stream;
   }
 
-  Stream<List<GroupModel>> getQueenRashmikaStream() async* {
-    final uid = _getEffectiveUserId();
-    if (uid == null) return;
+  Stream<List<GroupModel>> getQueenPoojaStream() {
+    return _watchGroupsStream(
+      cacheCategory: 'groups_pooja',
+      query: firestore
+          .collection('groups')
+          .where('queendom', isEqualTo: 'Queen Pooja')
+          .orderBy('order'),
+      readLocalCache: () => getCachedGroups('groups_pooja'),
+    );
+  }
 
-    // 1. Immediately emit cached Rashmika groups from Hive (0ms)
-    final cached = getCachedGroups('groups_rashmika');
-    if (cached.isNotEmpty) {
-      log('⚡ [Instant Cache] Emitted ${cached.length} Queen Rashmika groups from Hive');
-      yield cached;
-    }
-
-    // 2. Stream from Firestore and update Hive
-    yield* firestore
-        .collection('groups')
-        .where('queendom', isEqualTo: 'Queen Rashmika')
-        .orderBy('order')
-        .snapshots()
-        .map((event) {
-          List<GroupModel> groups = [];
-          for (var document in event.docs) {
-            try {
-              var group = GroupModel.fromMap(document.data());
-              if (group.membersUid.contains(uid)) {
-                groups.add(group);
-              }
-            } catch (e) {
-              log("Error parsing group: $e");
-            }
-          }
-
-          try {
-            if (Hive.isBoxOpen('groups_cache')) {
-              Hive.box('groups_cache').put(
-                'groups_rashmika_$uid',
-                groups.map((g) => g.toMap()).toList(),
-              );
-            }
-          } catch (e) {
-            log('Error saving Rashmika groups to Hive: $e');
-          }
-
-          return groups;
-        });
+  Stream<List<GroupModel>> getQueenRashmikaStream() {
+    return _watchGroupsStream(
+      cacheCategory: 'groups_rashmika',
+      query: firestore
+          .collection('groups')
+          .where('queendom', isEqualTo: 'Queen Rashmika')
+          .orderBy('order'),
+      readLocalCache: () => getCachedGroups('groups_rashmika'),
+    );
   }
 
   Stream<List<GroupModel>> getChatGroups() {
@@ -900,12 +1019,7 @@ class GroupRepository {
     return getAllUserGroups();
   }
 
-  /// Returns all groups (Queen Pooja and Queen Rashmika queendoms) where the user is a member.
-  Stream<List<GroupModel>> getAllUserGroups() async* {
-    final uid = _getEffectiveUserId();
-    if (uid == null) return;
-
-    // 1. Immediately emit cached groups from Hive for instant 0ms load
+  List<GroupModel> _readAllCachedUserGroups() {
     try {
       final pooja = getCachedGroups('groups_pooja');
       final rashmika = getCachedGroups('groups_rashmika');
@@ -918,56 +1032,43 @@ class GroupRepository {
         }
       }
       for (final g in pooja) {
-        mergedMap[g.groupId] = g;
+        final prev = mergedMap[g.groupId];
+        if (prev == null ||
+            (g.timeSent?.millisecondsSinceEpoch ?? 0) >=
+                (prev.timeSent?.millisecondsSinceEpoch ?? 0)) {
+          mergedMap[g.groupId] = g;
+        }
       }
       for (final g in rashmika) {
-        mergedMap[g.groupId] = g;
+        final prev = mergedMap[g.groupId];
+        if (prev == null ||
+            (g.timeSent?.millisecondsSinceEpoch ?? 0) >=
+                (prev.timeSent?.millisecondsSinceEpoch ?? 0)) {
+          mergedMap[g.groupId] = g;
+        }
       }
 
       if (mergedMap.isNotEmpty) {
-        final sortedList = mergedMap.values.toList()
+        return mergedMap.values.toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-        log('⚡ [Instant Cache] Emitted ${sortedList.length} total user groups from Hive');
-        yield sortedList;
       }
     } catch (e) {
       log('Error reading cached all groups: $e');
     }
+    return [];
+  }
 
-    // 2. Stream all groups where user is a member from Firestore
-    yield* firestore
-        .collection('groups')
-        .where('queendom', whereIn: ['Queen Pooja', 'Queen Rashmika'])
-        .snapshots()
-        .map((event) {
-      final List<GroupModel> groups = [];
-      for (var document in event.docs) {
-        try {
-          var group = GroupModel.fromMap(document.data());
-          if (group.membersUid.contains(uid)) {
-            groups.add(group);
-          }
-        } catch (e) {
-          log("Error parsing group ${document.id}: $e");
-        }
-      }
-
-      // Sort alphabetically for clean UI
-      groups.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
-      try {
-        if (Hive.isBoxOpen('groups_cache')) {
-          Hive.box('groups_cache').put(
-            'groups_all_$uid',
-            groups.map((g) => g.toMap()).toList(),
-          );
-        }
-      } catch (e) {
-        log('Error saving all groups to Hive: $e');
-      }
-
-      return groups;
-    });
+  /// Returns all groups (Queen Pooja and Queen Rashmika queendoms) where the user is a member.
+  Stream<List<GroupModel>> getAllUserGroups() {
+    return _watchGroupsStream(
+      cacheCategory: 'groups_all',
+      query: firestore
+          .collection('groups')
+          .where('queendom', whereIn: ['Queen Pooja', 'Queen Rashmika']),
+      readLocalCache: _readAllCachedUserGroups,
+      sort: (groups) =>
+          groups.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+    );
   }
 
   Future<void> setChatMessageSeen(
@@ -1023,6 +1124,19 @@ class GroupRepository {
     if (currentUserId == null || groupId.isEmpty) return;
 
     FirebaseNotificationService.cancelNotificationsForChat(groupId);
+
+    // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
+    unawaited(
+      BackgroundChatStateSync.recordGroupMarkedRead(
+        currentUserId: currentUserId,
+        groupId: groupId,
+      ),
+    );
+    await BackgroundChatStateSync.markGroupSeenInGroupsCache(
+      currentUserId: currentUserId,
+      groupId: groupId,
+    );
+    notifyGroupListsChanged();
 
     // 1. Immediately clear unseen badge on the group document for current user
     try {

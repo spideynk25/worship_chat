@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:uuid/uuid.dart';
 import 'package:worship_chat/common/providers/message_reply_provider.dart';
+import 'package:worship_chat/common/utils/background_chat_state_sync.dart';
 import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
 import 'package:worship_chat/common/utils/firebase_notification_service.dart';
@@ -45,6 +46,7 @@ class ChatRepository {
   final FirebaseFirestore fireStore;
   final FirebaseAuth auth;
   static final Map<String, List<void Function(List<OneToOneMessageModel>)>> _activeChatListeners = {};
+  static final List<VoidCallback> _activeContactListListeners = [];
 
   static void notifyChatListeners(String localKey, List<OneToOneMessageModel> messages) {
     final listeners = _activeChatListeners[localKey];
@@ -56,6 +58,64 @@ class ChatRepository {
         } catch (_) {}
       }
     }
+  }
+
+  /// Notifies all active chat-list and bottom-nav streams to re-read
+  /// `'contacts_cache'` immediately (0ms).
+  static void notifyContactListChanged() {
+    if (_activeContactListListeners.isEmpty) return;
+    for (final listener in List<VoidCallback>.from(_activeContactListListeners)) {
+      try {
+        listener();
+      } catch (_) {}
+    }
+  }
+
+  static bool _areContactsEqual(List<ChatContact> a, List<ChatContact> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.uid != y.uid ||
+          x.name != y.name ||
+          x.profilePic != y.profilePic ||
+          x.lastMessage != y.lastMessage ||
+          x.timeSent?.millisecondsSinceEpoch !=
+              y.timeSent?.millisecondsSinceEpoch ||
+          x.unseenCount != y.unseenCount ||
+          x.fcmToken != y.fcmToken ||
+          x.chatBackgroundUrl != y.chatBackgroundUrl) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  List<ChatContact> _applyReadWatermarksToContacts(
+    String currentUserId,
+    List<ChatContact> contacts,
+  ) {
+    return contacts.map((contact) {
+      final readAtMs = BackgroundChatStateSync.getChatReadWatermark(
+        currentUserId,
+        contact.uid,
+      );
+      final timeMs = contact.timeSent?.millisecondsSinceEpoch ?? 0;
+      if (readAtMs >= timeMs && contact.unseenCount == true) {
+        return ChatContact(
+          name: contact.name,
+          profilePic: contact.profilePic,
+          uid: contact.uid,
+          timeSent: contact.timeSent,
+          lastMessage: contact.lastMessage,
+          fcmToken: contact.fcmToken,
+          unseenCount: false,
+          chatBackgroundUrl: contact.chatBackgroundUrl,
+        );
+      }
+      return contact;
+    }).toList();
   }
 
   ChatRepository({required this.fireStore, required this.auth});
@@ -125,10 +185,20 @@ class ChatRepository {
         final key = isAllChats ? 'all_contacts' : 'user_chats_$currentUserId';
         final cachedRaw = box.get(key, defaultValue: []);
         if (cachedRaw is List && cachedRaw.isNotEmpty) {
-          return cachedRaw
+          final contacts = cachedRaw
               .map((item) =>
                   ChatContact.fromMap(Map<String, dynamic>.from(item as Map)))
               .toList();
+          if (isAllChats) return contacts;
+          final adjusted =
+              _applyReadWatermarksToContacts(currentUserId, contacts);
+          adjusted.sort((a, b) {
+            if (a.timeSent == null && b.timeSent == null) return 0;
+            if (a.timeSent == null) return 1;
+            if (b.timeSent == null) return -1;
+            return b.timeSent!.compareTo(a.timeSent!);
+          });
+          return adjusted;
         }
       }
     } catch (e) {
@@ -195,28 +265,52 @@ class ChatRepository {
     });
   }
 
-  Stream<List<ChatContact>> getChatContact() async* {
+  Stream<List<ChatContact>> getChatContact() {
     final currentUserId = _getEffectiveUserId();
     if (currentUserId == null) {
-      yield [];
-      return;
+      return Stream.value([]);
+    }
+
+    final controller = StreamController<List<ChatContact>>();
+    List<ChatContact>? lastEmitted;
+
+    void emitIfChanged(List<ChatContact> next) {
+      if (controller.isClosed) return;
+      if (lastEmitted != null && _areContactsEqual(lastEmitted!, next)) {
+        return;
+      }
+      lastEmitted = next;
+      controller.add(next);
     }
 
     // 1. Immediately emit cached chat contacts from Hive (0ms)
-    final cached = getCachedContacts(isAllChats: false);
-    if (cached.isNotEmpty) {
-      log('⚡ [Instant Cache] Emitted ${cached.length} chat contacts from Hive');
-      yield cached;
+    final initialCached = getCachedContacts(isAllChats: false);
+    if (initialCached.isNotEmpty) {
+      log('⚡ [Instant Cache] Emitted ${initialCached.length} chat contacts from Hive');
+      emitIfChanged(initialCached);
     }
 
-    // 2. Stream from Firestore and update Hive
-    yield* fireStore
+    // 2. React immediately whenever local/background sync updates contacts_cache
+    void onLocalCacheChanged() {
+      final updated = getCachedContacts(isAllChats: false);
+      emitIfChanged(updated);
+    }
+
+    _activeContactListListeners.add(onLocalCacheChanged);
+
+    // 3. Stream from Firestore, merging with newer local cache & read watermarks
+    final firestoreSub = fireStore
         .collection('users')
         .doc(currentUserId)
         .collection("chats")
         .snapshots()
         .asyncMap((event) async {
+          final existingCacheByUid = <String, ChatContact>{
+            for (final c in getCachedContacts(isAllChats: false)) c.uid: c,
+          };
+          final seenUids = <String>{};
           List<ChatContact> contacts = [];
+
           for (var document in event.docs) {
             try {
               final docData = document.data();
@@ -230,15 +324,40 @@ class ChatRepository {
               if (targetUid.isEmpty || targetUid == currentUserId) {
                 continue;
               }
+              seenUids.add(targetUid);
 
               var chatContact =
                   ChatContact.fromMap(docData, documentId: targetUid);
 
-              // Check if Hive messages cache has a newer message for accurate last message display
               String effectiveLastMessage = chatContact.lastMessage ?? '';
               DateTime? effectiveTimeSent = chatContact.timeSent;
               bool? effectiveUnseen = chatContact.unseenCount;
+              String effectiveName = chatContact.name;
+              String? effectivePic = chatContact.profilePic;
 
+              // Preserve newer local contacts_cache summary (e.g. background FCM
+              // arrival or notification reply not yet echoed by Firestore).
+              final cachedEntry = existingCacheByUid[targetUid];
+              if (cachedEntry != null && cachedEntry.timeSent != null) {
+                final cachedTime = cachedEntry.timeSent!;
+                if (effectiveTimeSent == null ||
+                    cachedTime.isAfter(effectiveTimeSent)) {
+                  effectiveTimeSent = cachedTime;
+                  if ((cachedEntry.lastMessage ?? '').isNotEmpty) {
+                    effectiveLastMessage = cachedEntry.lastMessage!;
+                  }
+                  effectiveUnseen = cachedEntry.unseenCount;
+                  if (effectiveName.isEmpty && cachedEntry.name.isNotEmpty) {
+                    effectiveName = cachedEntry.name;
+                  }
+                  if ((effectivePic == null || effectivePic.isEmpty) &&
+                      (cachedEntry.profilePic?.isNotEmpty ?? false)) {
+                    effectivePic = cachedEntry.profilePic;
+                  }
+                }
+              }
+
+              // Check if Hive messages cache has an even newer message.
               try {
                 if (Hive.isBoxOpen('messages')) {
                   final msgsBox = Hive.box('messages');
@@ -256,41 +375,34 @@ class ChatRepository {
                       if (effectiveTimeSent == null ||
                           parsedLast.timeSent.isAfter(effectiveTimeSent)) {
                         effectiveTimeSent = parsedLast.timeSent;
-                        switch (parsedLast.messageType) {
-                          case 'image':
-                            effectiveLastMessage = '📷 Photo';
-                            break;
-                          case 'video':
-                            effectiveLastMessage = '🎥 Video';
-                            break;
-                          case 'gif':
-                            effectiveLastMessage = '🎮 Gif';
-                            break;
-                          case 'document':
-                            effectiveLastMessage =
-                                '📄 ${parsedLast.text.isNotEmpty ? parsedLast.text : 'Document'}';
-                            break;
-                          case 'location':
-                            effectiveLastMessage = '📍 Location';
-                            break;
-                          case 'live_location':
-                            effectiveLastMessage = '📡 Live Location';
-                            break;
-                          default:
-                            effectiveLastMessage =
-                                parsedLast.text.trim().isNotEmpty
-                                    ? parsedLast.text.trim()
-                                    : 'New message';
-                        }
+                        effectiveLastMessage =
+                            BackgroundChatStateSync.formatLastMessagePreview(
+                          messageType: parsedLast.messageType,
+                          text: parsedLast.text,
+                          fileMessageData: parsedLast.fileMessageData,
+                        );
                         if (parsedLast.receiverId == currentUserId &&
                             !parsedLast.isSeen) {
                           effectiveUnseen = true;
+                        } else if (parsedLast.senderId == currentUserId) {
+                          effectiveUnseen = false;
                         }
                       }
                     }
                   }
                 }
               } catch (_) {}
+
+              // Respect local read watermark so stale snapshots never resurrect a badge.
+              final readAtMs = BackgroundChatStateSync.getChatReadWatermark(
+                currentUserId,
+                targetUid,
+              );
+              final effectiveTimeMs =
+                  effectiveTimeSent?.millisecondsSinceEpoch ?? 0;
+              if (readAtMs >= effectiveTimeMs && effectiveUnseen == true) {
+                effectiveUnseen = false;
+              }
 
               try {
                 var userData = await fireStore
@@ -308,8 +420,8 @@ class ChatRepository {
                     ChatContact(
                       name: (user.name != null && user.name!.isNotEmpty)
                           ? user.name!
-                          : chatContact.name,
-                      profilePic: user.profilePic ?? chatContact.profilePic,
+                          : effectiveName,
+                      profilePic: user.profilePic ?? effectivePic,
                       uid: targetUid,
                       timeSent: effectiveTimeSent,
                       lastMessage: effectiveLastMessage,
@@ -321,8 +433,8 @@ class ChatRepository {
                 } else {
                   contacts.add(
                     ChatContact(
-                      name: chatContact.name,
-                      profilePic: chatContact.profilePic,
+                      name: effectiveName,
+                      profilePic: effectivePic,
                       uid: targetUid,
                       timeSent: effectiveTimeSent,
                       lastMessage: effectiveLastMessage,
@@ -335,8 +447,8 @@ class ChatRepository {
               } catch (e) {
                 contacts.add(
                   ChatContact(
-                    name: chatContact.name,
-                    profilePic: chatContact.profilePic,
+                    name: effectiveName,
+                    profilePic: effectivePic,
                     uid: targetUid,
                     timeSent: effectiveTimeSent,
                     lastMessage: effectiveLastMessage,
@@ -352,10 +464,28 @@ class ChatRepository {
             }
           }
 
-          final filtered = contacts
-              .where((chatContact) =>
-                  chatContact.uid.isNotEmpty && chatContact.uid != currentUserId)
-              .toList();
+          // Preserve brand-new chats received via background FCM before Firestore syncs them.
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          for (final cached in existingCacheByUid.values) {
+            if (seenUids.contains(cached.uid) ||
+                cached.uid.isEmpty ||
+                cached.uid == currentUserId) {
+              continue;
+            }
+            final cacheMs = cached.timeSent?.millisecondsSinceEpoch ?? 0;
+            if (event.metadata.isFromCache || (nowMs - cacheMs) < 300000) {
+              contacts.add(cached);
+            }
+          }
+
+          final filtered = _applyReadWatermarksToContacts(
+            currentUserId,
+            contacts
+                .where((chatContact) =>
+                    chatContact.uid.isNotEmpty &&
+                    chatContact.uid != currentUserId)
+                .toList(),
+          );
 
           // Sort by timeSent descending so the most recent conversation is on top
           filtered.sort((a, b) {
@@ -378,7 +508,23 @@ class ChatRepository {
           }
 
           return filtered;
-        });
+        })
+        .listen(
+          emitIfChanged,
+          onError: (e) {
+            if (!controller.isClosed) controller.addError(e);
+          },
+          onDone: () {
+            if (!controller.isClosed) controller.close();
+          },
+        );
+
+    controller.onCancel = () {
+      _activeContactListListeners.remove(onLocalCacheChanged);
+      firestoreSub.cancel();
+    };
+
+    return controller.stream;
   }
 
   Stream<List<OneToOneMessageModel>> getChatStream(String receiverUserId) {
@@ -696,32 +842,17 @@ class ChatRepository {
     required OneToOneMessageModel lastMsg,
     required bool hasUnseen,
   }) {
-    String formatted;
-    switch (lastMsg.messageType) {
-      case "image":
-        formatted = "📷 Photo";
-        break;
-      case "video":
-        formatted = "🎥 Video";
-        break;
-      case "gif":
-        formatted = "🎮 Gif";
-        break;
-      case "document":
-        formatted =
-            "📄 ${lastMsg.text.isNotEmpty ? lastMsg.text : 'Document'}";
-        break;
-      case "location":
-        formatted = "📍 Location";
-        break;
-      case "live_location":
-        formatted = "📡 Live Location";
-        break;
-      default:
-        formatted = lastMsg.text.trim().isNotEmpty
-            ? lastMsg.text.trim()
-            : "New message";
-    }
+    final formatted = BackgroundChatStateSync.formatLastMessagePreview(
+      messageType: lastMsg.messageType,
+      text: lastMsg.text,
+      fileMessageData: lastMsg.fileMessageData,
+    );
+    final lastMsgMs = lastMsg.timeSent.millisecondsSinceEpoch;
+    final readAtMs = BackgroundChatStateSync.getChatReadWatermark(
+      currentUid,
+      receiverUserId,
+    );
+    final effectiveHasUnseen = hasUnseen && lastMsgMs > readAtMs;
 
     // 1. Update Firestore contact doc for current user (best effort)
     fireStore
@@ -731,13 +862,13 @@ class ChatRepository {
         .doc(receiverUserId)
         .set({
       'lastMessage': formatted,
-      'timeSent': lastMsg.timeSent.millisecondsSinceEpoch,
-      'unseenCount': hasUnseen,
+      'timeSent': lastMsgMs,
+      'unseenCount': effectiveHasUnseen,
     }, SetOptions(merge: true)).catchError((e) {
       log('Note: Error updating contact lastMessage in Firestore: $e');
     });
 
-    // 2. Update local Hive contacts_cache
+    // 2. Update local Hive contacts_cache & notify active chat list / nav badges
     try {
       if (Hive.isBoxOpen('contacts_cache')) {
         final contactsBox = Hive.box('contacts_cache');
@@ -753,16 +884,25 @@ class ChatRepository {
           final idx =
               contactMaps.indexWhere((c) => c['uid'] == receiverUserId);
           if (idx >= 0) {
-            contactMaps[idx]['lastMessage'] = formatted;
-            contactMaps[idx]['timeSent'] =
-                lastMsg.timeSent.millisecondsSinceEpoch;
-            contactMaps[idx]['unseenCount'] = hasUnseen;
-            contactMaps.sort((a, b) {
-              final tA = a['timeSent'] as int? ?? 0;
-              final tB = b['timeSent'] as int? ?? 0;
-              return tB.compareTo(tA);
-            });
-            contactsBox.put(cacheKey, contactMaps);
+            final existingMs =
+                (contactMaps[idx]['timeSent'] as num?)?.toInt() ?? 0;
+            final existingLast = contactMaps[idx]['lastMessage']?.toString();
+            final existingUnseen = contactMaps[idx]['unseenCount'];
+            if (lastMsgMs > existingMs ||
+                (lastMsgMs == existingMs &&
+                    (existingLast != formatted ||
+                        existingUnseen != effectiveHasUnseen))) {
+              contactMaps[idx]['lastMessage'] = formatted;
+              contactMaps[idx]['timeSent'] = lastMsgMs;
+              contactMaps[idx]['unseenCount'] = effectiveHasUnseen;
+              contactMaps.sort((a, b) {
+                final tA = (a['timeSent'] as num?)?.toInt() ?? 0;
+                final tB = (b['timeSent'] as num?)?.toInt() ?? 0;
+                return tB.compareTo(tA);
+              });
+              contactsBox.put(cacheKey, contactMaps);
+              notifyContactListChanged();
+            }
           }
         }
       }
@@ -1248,6 +1388,19 @@ class ChatRepository {
         repliedMessageType: messageReply == null ? 'text' : messageReply.messageType,
       );
       _saveOptimisticMessageToHive(currentUserId, receiverUserId, optimisticMessage);
+      unawaited(
+        BackgroundChatStateSync.recordOneToOneMarkedRead(
+          currentUserId: currentUserId,
+          partnerUid: receiverUserId,
+          readAt: timeSent,
+        ),
+      );
+      _syncContactLastMessage(
+        currentUid: currentUserId,
+        receiverUserId: receiverUserId,
+        lastMsg: optimisticMessage,
+        hasUnseen: false,
+      );
 
 
       String? fileData;
@@ -1614,6 +1767,19 @@ class ChatRepository {
     if (currentUserId == null || partnerUserId.isEmpty) return;
 
     FirebaseNotificationService.cancelNotificationsForChat(partnerUserId);
+
+    // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
+    unawaited(
+      BackgroundChatStateSync.recordOneToOneMarkedRead(
+        currentUserId: currentUserId,
+        partnerUid: partnerUserId,
+      ),
+    );
+    await BackgroundChatStateSync.markOneToOneSeenInContactsCache(
+      currentUserId: currentUserId,
+      partnerUid: partnerUserId,
+    );
+    notifyContactListChanged();
 
     // 1. Immediately clear contact unseenCount for current user
     try {

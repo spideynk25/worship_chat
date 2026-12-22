@@ -9,6 +9,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
+import 'package:worship_chat/common/utils/image_print_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 import 'package:worship_chat/features/group/services/gallery_media_service.dart';
@@ -1036,6 +1037,7 @@ class BookmarkFullscreenViewerState
   late List<BookmarkModel> _bookmarks;
   bool _overlayOn = true;
   bool _isDownloading = false;
+  bool _isPrinting = false;
 
   // Convert BookmarkModel list to GroupGalleryImage list for slideshow
   List<GroupGalleryImage> get _asGalleryImages => _bookmarks
@@ -1075,6 +1077,26 @@ class BookmarkFullscreenViewerState
   void dispose() {
     _pageCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _printCurrent() async {
+    if (_isPrinting) return;
+    final bm = _bookmarks[_index];
+    setState(() => _isPrinting = true);
+    try {
+      final title = bm.groupName.trim().isNotEmpty
+          ? bm.groupName.trim()
+          : 'Saved Bookmark';
+      await ImagePrintService.printImageWithFeedback(
+        context,
+        bm.imageUrl,
+        title: title,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinting = false);
+      }
+    }
   }
 
   Future<void> _downloadCurrent() async {
@@ -1393,6 +1415,26 @@ class BookmarkFullscreenViewerState
                                     onPressed: _isDownloading
                                         ? null
                                         : _downloadCurrent,
+                                  ),
+
+                                  // ── Print ──────────────────────────────
+                                  IconButton(
+                                    icon: _isPrinting
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: tabColor,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.print_rounded,
+                                            color: Colors.white,
+                                          ),
+                                    tooltip: 'Print photo',
+                                    onPressed:
+                                        _isPrinting ? null : _printCurrent,
                                   ),
 
                                   // ── Forward ────────────────────────────

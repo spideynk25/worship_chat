@@ -376,6 +376,42 @@ void FlutterWindow::SetupDeviceChannel() {
           result->Success(flutter::EncodableValue(ok));
           return;
         }
+        if (method == "printImage") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args == nullptr) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          auto path_it = args->find(flutter::EncodableValue("path"));
+          const auto* raw_path = path_it != args->end()
+                                     ? std::get_if<std::string>(&path_it->second)
+                                     : nullptr;
+          if (raw_path == nullptr || raw_path->empty()) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          std::string clean_path = *raw_path;
+          const std::string file_prefix = "file://";
+          if (clean_path.rfind(file_prefix, 0) == 0) {
+            clean_path = clean_path.substr(file_prefix.size());
+          }
+          const std::wstring wide_path = Utf16FromUtf8(clean_path);
+          const DWORD attrs = wide_path.empty()
+                                  ? INVALID_FILE_ATTRIBUTES
+                                  : GetFileAttributesW(wide_path.c_str());
+          if (attrs == INVALID_FILE_ATTRIBUTES ||
+              (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          HINSTANCE res = ShellExecuteW(GetHandle(), L"print",
+                                        wide_path.c_str(), nullptr, nullptr,
+                                        SW_SHOWNORMAL);
+          result->Success(flutter::EncodableValue(
+              reinterpret_cast<INT_PTR>(res) > 32));
+          return;
+        }
         if (method == "updatePhotoWidget") {
           const auto* args =
               std::get_if<flutter::EncodableMap>(call.arguments());

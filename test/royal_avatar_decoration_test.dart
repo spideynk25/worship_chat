@@ -35,7 +35,10 @@ void main() {
       // Crown asset is pre-mounted and ready
       expect(find.byType(Image), findsOneWidget);
       final crownImage = tester.widget<Image>(find.byType(Image).first);
-      final assetImage = crownImage.image as AssetImage;
+      final provider = crownImage.image;
+      final assetImage = provider is ResizeImage
+          ? provider.imageProvider as AssetImage
+          : provider as AssetImage;
       expect(assetImage.assetName, equals('assets/emojis/queen.png'));
 
       // Pump 2.6 seconds into the forged crown hover phase (t = 0.50 of 5.2s loop)

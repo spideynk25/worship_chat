@@ -823,11 +823,19 @@ String? getCloudinaryVideoThumbnailUrl(String rawUrl, {int width = kCloudinaryVi
 
 /// Returns a [CachedNetworkImageProvider] with an HTTPS-sanitized URL when [raw]
 /// is a valid HTTP/HTTPS URL, or null otherwise.
-ImageProvider? safeNetworkImageProvider(String? raw) {
+ImageProvider? safeNetworkImageProvider(
+  String? raw, {
+  int? maxWidth,
+  int? maxHeight,
+}) {
   final clean = sanitizeMediaUrl(raw);
   if (clean == null) return null;
   if (clean.startsWith('https://') || clean.startsWith('http://')) {
-    return CachedNetworkImageProvider(clean);
+    return CachedNetworkImageProvider(
+      clean,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+    );
   }
   return null;
 }

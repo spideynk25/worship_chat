@@ -144,6 +144,19 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           let ok = wroteAny ? pb.writeObjects([item]) : pb.writeObjects([image])
           result(ok)
         }
+      case "printImage":
+        guard let args = call.arguments as? [String: Any],
+              let rawPath = args["path"] as? String else {
+          result(false)
+          return
+        }
+        let jobTitle = ((args["title"] as? String) ?? "Worship Chat Photo")
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.printImageFile(
+          path: rawPath,
+          title: jobTitle.isEmpty ? "Worship Chat Photo" : jobTitle,
+          result: result
+        )
       case "updatePhotoWidget":
         let args = call.arguments as? [String: Any] ?? [:]
         if let rawSlots = args["slots"] as? [[String: Any]], !rawSlots.isEmpty {
@@ -550,6 +563,63 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       }
     }
     return true
+  }
+
+  private func printImageFile(
+    path rawPath: String,
+    title: String,
+    result: @escaping FlutterResult
+  ) {
+    let cleanPath = rawPath
+      .replacingOccurrences(of: "file://", with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleanPath.isEmpty,
+          FileManager.default.fileExists(atPath: cleanPath),
+          let image = NSImage(contentsOfFile: cleanPath) else {
+      result(false)
+      return
+    }
+
+    let imgSize = image.size
+    guard imgSize.width > 0 && imgSize.height > 0 else {
+      result(false)
+      return
+    }
+
+    DispatchQueue.main.async {
+      let printInfo = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+      printInfo.orientation = imgSize.width > imgSize.height ? .landscape : .portrait
+      printInfo.isHorizontallyCentered = true
+      printInfo.isVerticallyCentered = true
+      printInfo.horizontalPagination = .fit
+      printInfo.verticalPagination = .fit
+      printInfo.topMargin = 18
+      printInfo.bottomMargin = 18
+      printInfo.leftMargin = 18
+      printInfo.rightMargin = 18
+
+      let printableSize = NSSize(
+        width: max(1, printInfo.paperSize.width - printInfo.leftMargin - printInfo.rightMargin),
+        height: max(1, printInfo.paperSize.height - printInfo.topMargin - printInfo.bottomMargin)
+      )
+      let scale = min(printableSize.width / imgSize.width, printableSize.height / imgSize.height)
+      let frameSize = NSSize(
+        width: max(1, imgSize.width * scale),
+        height: max(1, imgSize.height * scale)
+      )
+
+      let imageView = NSImageView(frame: NSRect(origin: .zero, size: frameSize))
+      imageView.image = image
+      imageView.imageScaling = .scaleProportionallyUpOrDown
+      imageView.imageAlignment = .alignCenter
+
+      let printOp = NSPrintOperation(view: imageView, printInfo: printInfo)
+      printOp.jobTitle = title
+      printOp.showsPrintPanel = true
+      printOp.showsProgressPanel = true
+      printOp.runModal(for: self, delegate: nil, didRun: nil, contextInfo: nil)
+      result(true)
+    }
   }
 
   private func saveTempData(_ data: Data, ext: String) -> String? {

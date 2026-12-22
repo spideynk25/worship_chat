@@ -18,6 +18,7 @@ import 'package:worship_chat/common/utils/app_capabilities.dart';
 import 'package:worship_chat/common/utils/chat_video_loader.dart';
 import 'package:worship_chat/common/utils/google_lens_service.dart';
 import 'package:worship_chat/common/utils/home_widget_service.dart';
+import 'package:worship_chat/common/utils/image_print_service.dart';
 import 'package:worship_chat/common/utils/social_media_link_extractor.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
@@ -2086,6 +2087,7 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
   late int _index;
   bool _overlayOn = true;
   bool _isDownloading = false;
+  bool _isPrinting = false;
 
   @override
   void initState() {
@@ -2146,6 +2148,27 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
       if (mounted) _snack('⚠️ Download failed: $e', Colors.redAccent);
     } finally {
       if (mounted) setState(() => _isDownloading = false);
+    }
+  }
+
+  Future<void> _printCurrent() async {
+    if (_isPrinting) return;
+    final img = widget.images[_index];
+    if (img.isVideo) return;
+    setState(() => _isPrinting = true);
+    try {
+      final title = (img.caption?.trim().isNotEmpty ?? false)
+          ? img.caption!.trim()
+          : widget.groupName;
+      await ImagePrintService.printImageWithFeedback(
+        context,
+        img.imageUrl,
+        title: title,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinting = false);
+      }
     }
   }
 
@@ -2511,6 +2534,27 @@ class _FullscreenViewerState extends ConsumerState<_FullscreenViewer> {
                                         ? null
                                         : _downloadCurrent,
                                   ),
+
+                                  // ── Print ──────────────────────────────
+                                  if (!img.isVideo)
+                                    IconButton(
+                                      icon: _isPrinting
+                                          ? SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: widget.accentColor,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.print_rounded,
+                                              color: Colors.white,
+                                            ),
+                                      tooltip: 'Print photo',
+                                      onPressed:
+                                          _isPrinting ? null : _printCurrent,
+                                    ),
 
                                   // ── Forward ────────────────────────────
                                   IconButton(
