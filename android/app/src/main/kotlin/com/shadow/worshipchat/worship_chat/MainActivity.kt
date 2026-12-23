@@ -55,18 +55,25 @@ class MainActivity : FlutterActivity() {
     private var pendingWidgetLaunch: Map<String, Any?>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // Consume and clear worshipchat://widget/... URI data BEFORE
+        // super.onCreate so FlutterActivity does not treat it as an initial
+        // deep-link route ("This page doesn't exist").
         captureUpdateIntent(intent)
         captureWidgetIntent(intent)
+        super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
+        // Consume and clear worshipchat://widget/... URI data BEFORE
+        // super.onNewIntent so Flutter's deep-link handler does not push it
+        // onto Navigator as an unknown route.
+        val hasUpdateIntent = captureUpdateIntent(intent)
+        val widgetPayload = captureWidgetIntent(intent)
         super.onNewIntent(intent)
         setIntent(intent)
-        if (captureUpdateIntent(intent)) {
+        if (hasUpdateIntent) {
             deviceChannel?.invokeMethod("onUpdateNotificationTapped", null)
         }
-        val widgetPayload = captureWidgetIntent(intent)
         if (widgetPayload != null) {
             // Keep pendingWidgetLaunch buffered until Dart acknowledges via
             // consumePendingWidgetLaunch (deduplicated by launchNonce) so taps

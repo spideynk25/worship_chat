@@ -975,8 +975,24 @@ void main() {
         expect(data['senderName'], equals('Anu Rashmika'));
         expect(data['type'], equals('wish_summary'));
         expect(data['isWish'], equals('true'));
+        expect(data['messageId'], startsWith('wish_summary_'));
+        expect(data['tag'], equals(data['messageId']));
         expect(data.containsKey('groupId'), isFalse);
         expect(data.containsKey('senderUid'), isFalse);
+
+        // A second Wish All run for the same role must generate a distinct
+        // notification tag/messageId so it does not override the first one.
+        await tester.tap(find.text('Trigger Wish All'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Wish All 🙇🏻‍♂️'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(capturedNotifications.length, equals(2));
+        final secondData = capturedNotifications.last['data'] as Map<String, String>;
+        expect(secondData['tag'], equals(secondData['messageId']));
+        expect(secondData['tag'], isNot(equals(data['tag'])));
+        expect(secondData['messageId'], isNot(equals(data['messageId'])));
       },
     );
   });

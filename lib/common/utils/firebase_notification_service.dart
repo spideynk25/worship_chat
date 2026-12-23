@@ -1499,12 +1499,6 @@ class FirebaseNotificationService {
             (msgType == 'group' ? message.data['id'] : null))
         ?.toString()
         .trim();
-    final chatId = (groupId != null && groupId.isNotEmpty)
-        ? groupId
-        : ((senderUid != null && senderUid.isNotEmpty)
-            ? senderUid
-            : (message.data['chatId']?.toString().trim() ?? 'general'));
-
     final rawTitle = message.notification?.title ??
         message.data['title'] ??
         message.data['groupName'] ??
@@ -1526,6 +1520,31 @@ class FirebaseNotificationService {
       message.data['messageId'],
       message.messageId,
     ]);
+    final isWishSummary = msgType == 'wish_summary';
+    final wishSlug = isWishSummary
+        ? _firstNonEmptyString([
+            message.data['role'],
+            message.data['categoryTitle'],
+          ])
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '')
+        : '';
+    // Keep each common wish summary on its own notification tag/id so newer
+    // Wish All alerts stack instead of replacing previous ones (including
+    // pushes from older app versions that reused a static per-role tag).
+    final chatId = isWishSummary
+        ? (explicitMessageId.isNotEmpty
+            ? (explicitMessageId.startsWith('wish_summary_')
+                ? explicitMessageId
+                : 'wish_summary_$explicitMessageId')
+            : 'wish_summary_${DateTime.now().microsecondsSinceEpoch}_${wishSlug.isEmpty ? 'all' : wishSlug}')
+        : ((groupId != null && groupId.isNotEmpty)
+            ? groupId
+            : ((senderUid != null && senderUid.isNotEmpty)
+                ? senderUid
+                : (message.data['chatId']?.toString().trim() ?? 'general')));
+
     final statusId = (msgType == 'story' || msgType == 'status')
         ? _firstNonEmptyString([message.data['statusId']])
         : '';
@@ -1534,6 +1553,10 @@ class FirebaseNotificationService {
     if (explicitMessageId.isNotEmpty) {
       deliveryKey = 'id|$chatId|$explicitMessageId';
       ttlMs = 21600000;
+    } else if (isWishSummary) {
+      deliveryKey =
+          'wish_summary|${message.data['wishSenderUid'] ?? ''}|$wishSlug|$safeTitle|$safeBody';
+      ttlMs = 15000;
     } else if (statusId.isNotEmpty) {
       deliveryKey =
           'story|$chatId|${senderUid ?? ''}|$statusId|$safeTitle|$safeBody';
@@ -1758,6 +1781,7 @@ class FirebaseNotificationService {
       final hasSenderOrGroup =
           (senderUid != null && senderUid.isNotEmpty) || isGroup;
 
+      final isWishSummary = msgType == 'wish_summary';
       final isWish = (message.data['isWish'] == 'true') ||
           WishHelper.isWish(text: safeBody) ||
           WishHelper.isWish(text: rawBody?.toString());
@@ -1780,7 +1804,9 @@ class FirebaseNotificationService {
       final isGif = (notificationMessageType ?? '').toLowerCase() == 'gif';
 
       final resolvedMeta = await Future.wait<dynamic>([
-        _getPersistedNotificationMessages(chatId),
+        isWishSummary
+            ? Future<List<Map<String, dynamic>>>.value(const [])
+            : _getPersistedNotificationMessages(chatId),
         NotificationMediaHelper.resolveUserAvatarUrl(
           directProfilePic: message.data['profilePic']?.toString(),
           uid: senderUid,
@@ -1824,7 +1850,9 @@ class FirebaseNotificationService {
       if (trimmedMessages.length > 15) {
         trimmedMessages = trimmedMessages.sublist(trimmedMessages.length - 15);
       }
-      await _savePersistedNotificationMessages(chatId, trimmedMessages);
+      if (!isWishSummary) {
+        await _savePersistedNotificationMessages(chatId, trimmedMessages);
+      }
 
       final notifId = chatId.hashCode.abs() % 2147483647;
 
@@ -1962,7 +1990,6 @@ class FirebaseNotificationService {
           ? _wishNotificationChannel.description
           : _highImportanceChannel.description;
 
-      final isWishSummary = msgType == 'wish_summary';
       final resolvedBody = isWish
           ? formatWishNotificationBody(
               body: effectiveBody,

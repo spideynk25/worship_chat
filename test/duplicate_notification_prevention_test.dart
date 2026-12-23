@@ -364,5 +364,97 @@ void main() {
       expect(silentSpecifics['silent'], isTrue);
       expect(silentSpecifics['playSound'], isFalse);
     });
+
+    test('common wish_summary notifications keep distinct tags/ids and never override each other', () async {
+      configurePlatform(TargetPlatform.android);
+
+      const firstSameRole = RemoteMessage(
+        data: {
+          'type': 'wish_summary',
+          'isWish': 'true',
+          'categoryTitle': 'Demi Goddesses',
+          'role': 'demi goddesses',
+          'senderName': 'Anu Rashmika',
+          'wishSenderUid': 'u_anu',
+          'title': '🙇🏻‍♂️ Royal Wishes',
+          'body': 'Anu Rashmika wished all the demi goddesses',
+          // Simulate an older app version sending a static per-role tag.
+          'tag': 'wish_summary_demi_goddesses',
+          'messageId': 'wish_summary_1798031000001_demi_goddesses',
+        },
+      );
+      const secondSameRole = RemoteMessage(
+        data: {
+          'type': 'wish_summary',
+          'isWish': 'true',
+          'categoryTitle': 'Demi Goddesses',
+          'role': 'demi goddesses',
+          'senderName': 'Priyanka Pooja',
+          'wishSenderUid': 'u_priya',
+          'title': '🙇🏻‍♂️ Royal Wishes',
+          'body': 'Priyanka Pooja wished all the demi goddesses',
+          'tag': 'wish_summary_demi_goddesses',
+          'messageId': 'wish_summary_1798031000002_demi_goddesses',
+        },
+      );
+      const differentRole = RemoteMessage(
+        data: {
+          'type': 'wish_summary',
+          'isWish': 'true',
+          'categoryTitle': 'Empresses',
+          'role': 'empresses',
+          'senderName': 'Anu Rashmika',
+          'wishSenderUid': 'u_anu',
+          'title': '🙇🏻‍♂️ Royal Wishes',
+          'body': 'Anu Rashmika wished all the empresses',
+          'tag': 'wish_summary_1798031000003_empresses',
+          'messageId': 'wish_summary_1798031000003_empresses',
+        },
+      );
+
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        firstSameRole,
+      );
+      // Duplicate delivery of the exact same wish_summary must still dedup.
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        firstSameRole,
+        isForeground: true,
+      );
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        secondSameRole,
+      );
+      await FirebaseNotificationService.showNotificationFromRemoteMessage(
+        differentRole,
+      );
+
+      final showCalls = notificationCalls
+          .where((c) => c.method == 'show')
+          .toList();
+      expect(showCalls, hasLength(3));
+
+      final ids = showCalls
+          .map((c) => (c.arguments as Map)['id'] as int)
+          .toSet();
+      final tags = showCalls
+          .map(
+            (c) => ((c.arguments as Map)['platformSpecifics'] as Map)['tag']
+                as String?,
+          )
+          .toSet();
+
+      expect(ids, hasLength(3));
+      expect(tags, equals({
+        'wish_summary_1798031000001_demi_goddesses',
+        'wish_summary_1798031000002_demi_goddesses',
+        'wish_summary_1798031000003_empresses',
+      }));
+
+      final prefs = await SharedPreferences.getInstance();
+      final leakedKeys = prefs
+          .getKeys()
+          .where((k) => k.contains('wish_summary_1798031000'))
+          .toList();
+      expect(leakedKeys, isEmpty);
+    });
   });
 }

@@ -108,8 +108,12 @@ void main() {
 
       expect(find.byType(Image), findsOneWidget);
       final imgWidget = tester.widget<Image>(find.byType(Image));
+      final provider = imgWidget.image;
+      final assetImage = provider is ResizeImage
+          ? provider.imageProvider as AssetImage
+          : provider as AssetImage;
       expect(
-        (imgWidget.image as AssetImage).assetName,
+        assetImage.assetName,
         equals('assets/emojis/family_celestia.png'),
       );
       expect(

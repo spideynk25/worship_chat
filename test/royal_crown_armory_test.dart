@@ -505,6 +505,54 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'dragging directly over a crown badge scrolls QueendomDesktopCategorySidebar cleanly',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final entries = List.generate(
+          20,
+          (i) => QueendomCategoryNavEntry(
+            title: 'Rank $i',
+            position: i.isEven ? 'Queen' : 'Goddess',
+            color: const Color(0xFFFFD700),
+            emoji: '',
+            groupCount: i + 1,
+            unseenCount: 0,
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 250,
+                height: 300,
+                child: QueendomDesktopCategorySidebar(
+                  controller: controller,
+                  entries: entries,
+                  selectedIndex: 0,
+                  onSelect: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(controller.offset, equals(0.0));
+        await tester.drag(
+          find.byType(Royal3dCrownWidget).first,
+          const Offset(0, -180),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(controller.offset, greaterThan(50.0));
+        expect(find.byType(Scrollbar), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('DesktopCommandPalette omits removed Royal 3D Crown Armory item',
         (tester) async {
       await tester.pumpWidget(

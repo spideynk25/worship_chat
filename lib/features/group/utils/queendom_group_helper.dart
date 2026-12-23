@@ -808,6 +808,8 @@ Future<void> _sendCategoryWishSummaryNotification({
       .replaceAll(RegExp(r'^_+|_+$'), '');
   final safeSlug = slug.isEmpty ? 'all' : slug;
   const title = '🙇🏻‍♂️ Royal Wishes';
+  final messageId =
+      'wish_summary_${DateTime.now().microsecondsSinceEpoch}_$safeSlug';
   final data = <String, String>{
     'type': 'wish_summary',
     'isWish': 'true',
@@ -817,8 +819,8 @@ Future<void> _sendCategoryWishSummaryNotification({
     if (senderUid.isNotEmpty) 'wishSenderUid': senderUid,
     if (senderProfilePic.isNotEmpty) 'profilePic': senderProfilePic,
     'count': '$sentCount',
-    'tag': 'wish_summary_$safeSlug',
-    'messageId': 'wish_summary_${DateTime.now().millisecondsSinceEpoch}_$safeSlug',
+    'tag': messageId,
+    'messageId': messageId,
   };
 
   final candidateTokens = <String>{

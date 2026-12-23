@@ -590,14 +590,19 @@ class _CreateSubGroupScreenState extends ConsumerState<CreateSubGroupScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Select Members',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                  const Expanded(
+                    child: Text(
+                      'Select Members',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '${parent.membersUid.length} mistress members',
                     style: TextStyle(

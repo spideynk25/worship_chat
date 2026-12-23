@@ -237,95 +237,106 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
             child: Column(
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Text(
-                        '${selectedContacts.length} / ${allContacts.length} selected',
-                        style: TextStyle(
-                          color: accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-
-                    // Select All / Deselect All Button
-                    InkWell(
-                      onTap: () => _selectAll(visibleContacts, allContacts),
-                      borderRadius: BorderRadius.circular(8),
+                    Flexible(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
+                            horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: allVisibleSelected
-                              ? Colors.redAccent.withValues(alpha: 0.18)
-                              : accent.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(8),
+                          color: accent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: allVisibleSelected
-                                ? Colors.redAccent.withValues(alpha: 0.5)
-                                : accent.withValues(alpha: 0.5),
+                            color: accent.withValues(alpha: 0.4),
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              allVisibleSelected
-                                  ? Icons.deselect_rounded
-                                  : Icons.select_all_rounded,
-                              size: 14,
-                              color: allVisibleSelected
-                                  ? Colors.redAccent
-                                  : accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              allVisibleSelected
-                                  ? 'Deselect All'
-                                  : 'Select Everything',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                                color: allVisibleSelected
-                                    ? Colors.redAccent
-                                    : accent,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          '${selectedContacts.length} / ${allContacts.length} selected',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
 
-                    if (selectedContacts.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: _clearAll,
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.white10,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.close_rounded,
-                            size: 14,
-                            color: Colors.white70,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Select All / Deselect All Button
+                        InkWell(
+                          onTap: () =>
+                              _selectAll(visibleContacts, allContacts),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: allVisibleSelected
+                                  ? Colors.redAccent.withValues(alpha: 0.18)
+                                  : accent.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: allVisibleSelected
+                                    ? Colors.redAccent.withValues(alpha: 0.5)
+                                    : accent.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  allVisibleSelected
+                                      ? Icons.deselect_rounded
+                                      : Icons.select_all_rounded,
+                                  size: 14,
+                                  color: allVisibleSelected
+                                      ? Colors.redAccent
+                                      : accent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  allVisibleSelected
+                                      ? 'Deselect All'
+                                      : 'Select Everything',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: allVisibleSelected
+                                        ? Colors.redAccent
+                                        : accent,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+
+                        if (selectedContacts.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: _clearAll,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: Colors.white10,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 14,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
 
@@ -358,14 +369,17 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                   color: Colors.purpleAccent,
                                 ),
                                 const SizedBox(width: 5),
-                                Text(
-                                  'Select All ${widget.parentGroupName ?? "Mistress"} Members',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.purpleAccent,
+                                Flexible(
+                                  child: Text(
+                                    'Select All ${widget.parentGroupName ?? "Mistress"} Members',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.purpleAccent,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ],
                             ),
@@ -492,6 +506,8 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                   children: [
                                     Text(
                                       contact.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: isSelected
@@ -507,6 +523,8 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                         padding: const EdgeInsets.only(top: 2),
                                         child: Text(
                                           '${widget.parentGroupName ?? "Mistress"} Member',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 10,
                                             color: accent.withValues(alpha: 0.75),
@@ -517,6 +535,7 @@ class _SelectContactsGroupState extends ConsumerState<SelectContactsGroup> {
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: 8),
 
                               // Checkmark icon
                               AnimatedContainer(

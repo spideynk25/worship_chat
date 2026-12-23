@@ -116,6 +116,7 @@ class Royal3dCrownWidget extends StatefulWidget {
   final double size;
   final Widget? fallback;
   final bool interactive;
+  final bool? enableDragTilt;
   final bool idleFloating;
   final bool enableGlint;
   final bool enableShadow;
@@ -137,6 +138,7 @@ class Royal3dCrownWidget extends StatefulWidget {
     this.size = 48.0,
     this.fallback,
     this.interactive = true,
+    this.enableDragTilt,
     this.idleFloating = true,
     this.enableGlint = false,
     this.enableShadow = true,
@@ -439,7 +441,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
         }
 
         final has3dMesh = hasReal3dMeshCrown(asset);
-        final isStaticTinyBadge = widget.size < 22.0 &&
+        final isStaticCompactBadge = widget.size <= 32.0 &&
             !widget.idleFloating &&
             !_isInteracting &&
             !_springController.isAnimating &&
@@ -455,7 +457,7 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
 
         final canvasFamily = widget.size >= 40.0 ? widget.family : null;
         final Widget crownDisplay;
-        if (!isStaticTinyBadge && (has3dMesh || cachedUiImage != null)) {
+        if (!isStaticCompactBadge && (has3dMesh || cachedUiImage != null)) {
           crownDisplay = RepaintBoundary(
             child: CustomPaint(
               size: Size(widget.size, widget.size),
@@ -496,6 +498,21 @@ class _Royal3dCrownWidgetState extends State<Royal3dCrownWidget>
         );
 
         if (!widget.interactive) return transformed;
+
+        final allowDragTilt = widget.enableDragTilt ?? (widget.size >= 40.0);
+        final canTap = widget.onTap != null || widget.enableInspect;
+
+        if (!allowDragTilt) {
+          if (!canTap) return transformed;
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _handleTap,
+              child: transformed,
+            ),
+          );
+        }
 
         return MouseRegion(
           cursor: SystemMouseCursors.click,

@@ -161,17 +161,6 @@ class _QueenRashmikaQueendomListState
     return 2;
   }
 
-  int _getUnseenCountForCategory(List<GroupModel> groups, String position) {
-    if (AppCapabilities.current.isDesktop) return 0;
-    final currentUserId = safeCurrentUserId();
-    if (currentUserId == null) return 0;
-    return groups
-        .where(
-          (g) => g.position == position && g.hasUnseenForUser(currentUserId),
-        )
-        .length;
-  }
-
   Widget _buildNormalHeader(
     BuildContext context,
     _CategoryData selectedCategory,
@@ -487,6 +476,28 @@ class _QueenRashmikaQueendomListState
           );
         }
 
+        final subGroupsByParent = <String, List<GroupModel>>{};
+        final groupCountByPosition = <String, int>{};
+        final unseenCountByPosition = <String, int>{};
+        final countUnseen =
+            !AppCapabilities.current.isDesktop && currentUserId != null;
+        for (final g in groups) {
+          final parentId = g.parentGroupId;
+          if (parentId != null && parentId.isNotEmpty) {
+            subGroupsByParent.putIfAbsent(parentId, () => []).add(g);
+          }
+          final pos = g.position;
+          if (pos != null) {
+            if (!g.isSubGroup) {
+              groupCountByPosition[pos] = (groupCountByPosition[pos] ?? 0) + 1;
+            }
+            if (countUnseen && g.hasUnseenForUser(currentUserId)) {
+              unseenCountByPosition[pos] =
+                  (unseenCountByPosition[pos] ?? 0) + 1;
+            }
+          }
+        }
+
         final filteredGroups = groups
             .where((g) => g.position == selectedCategory.position && !g.isSubGroup)
             .toList();
@@ -557,9 +568,8 @@ class _QueenRashmikaQueendomListState
                             !AppCapabilities.current.isDesktop &&
                                 currentUserId != null &&
                                 group.hasUnseenForUser(currentUserId);
-                        final subGroups = groups
-                            .where((g) => g.parentGroupId == group.groupId)
-                            .toList();
+                        final subGroups =
+                            subGroupsByParent[group.groupId] ?? const [];
                         return _QueendomGroupCard(
                           key: ValueKey('rashmika_group_${group.groupId}'),
                           group: group,
@@ -581,10 +591,8 @@ class _QueenRashmikaQueendomListState
                 position: category.position,
                 color: category.color,
                 emoji: category.emoji,
-                groupCount: groups
-                    .where((g) => g.position == category.position && !g.isSubGroup)
-                    .length,
-                unseenCount: _getUnseenCountForCategory(groups, category.position),
+                groupCount: groupCountByPosition[category.position] ?? 0,
+                unseenCount: unseenCountByPosition[category.position] ?? 0,
               ),
           ];
           return Row(
@@ -624,100 +632,107 @@ class _QueenRashmikaQueendomListState
                     ),
                   ],
                 ),
-                child: ListView.builder(
+                child: Scrollbar(
                   controller: _sidebarScrollController,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: currentCategories.length,
-                  itemBuilder: (context, index) {
-                    final category = currentCategories[index];
-                    final isSelected = selectedCategoryIndex == index;
-                    final unseenCount = _getUnseenCountForCategory(
-                      groups,
-                      category.position,
-                    );
+                  interactive: true,
+                  child: ListView.builder(
+                    controller: _sidebarScrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: currentCategories.length,
+                    itemBuilder: (context, index) {
+                      final category = currentCategories[index];
+                      final isSelected = selectedCategoryIndex == index;
+                      final unseenCount =
+                          unseenCountByPosition[category.position] ?? 0;
 
-                    return GestureDetector(
-                      onTap: () =>
-                          setState(() => selectedCategoryIndex = index),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        child: Stack(
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                              width: double.infinity,
-                              height: 54,
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? category.color
-                                    : Colors.grey[900],
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isSelected
-                                      ? category.color
-                                      : Colors.grey[800]!,
-                                  width: 2,
-                                ),
-                                boxShadow: isSelected
-                                    ? [
-                                        BoxShadow(
-                                          color: category.color.withValues(
-                                            alpha: 0.5,
-                                          ),
-                                          blurRadius: 10,
-                                          spreadRadius: 2,
-                                        ),
-                                      ]
-                                    : [],
-                              ),
-                              child: Center(
-                                child: QueendomEmblemWidget(
-                                  position: category.position,
-                                  emoji: category.emoji,
-                                  size: isSelected ? 30 : 25,
-                                ),
-                              ),
+                      return RepaintBoundary(
+                        child: GestureDetector(
+                          onTap: () =>
+                              setState(() => selectedCategoryIndex = index),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
                             ),
-                            if (unseenCount > 0)
-                              Positioned(
-                                right: 0,
-                                top: 0,
-                                child: Container(
-                                  padding: const EdgeInsets.all(4),
+                            child: Stack(
+                              children: [
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                  width: double.infinity,
+                                  height: 54,
+                                  padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: Colors.red,
-                                    shape: BoxShape.circle,
+                                    color: isSelected
+                                        ? category.color
+                                        : Colors.grey[900],
+                                    borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                      color: Colors.black,
+                                      color: isSelected
+                                          ? category.color
+                                          : Colors.grey[800]!,
                                       width: 2,
                                     ),
-                                  ),
-                                  constraints: const BoxConstraints(
-                                    minWidth: 20,
-                                    minHeight: 20,
+                                    boxShadow: isSelected
+                                        ? [
+                                            BoxShadow(
+                                              color: category.color.withValues(
+                                                alpha: 0.5,
+                                              ),
+                                              blurRadius: 10,
+                                              spreadRadius: 2,
+                                            ),
+                                          ]
+                                        : [],
                                   ),
                                   child: Center(
-                                    child: Text(
-                                      unseenCount > 9 ? '9+' : '$unseenCount',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                                    child: QueendomEmblemWidget(
+                                      position: category.position,
+                                      emoji: category.emoji,
+                                      size: isSelected ? 30 : 25,
+                                    ),
+                                  ),
+                                ),
+                                if (unseenCount > 0)
+                                  Positioned(
+                                    right: 0,
+                                    top: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.red,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.black,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 20,
+                                        minHeight: 20,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          unseenCount > 9
+                                              ? '9+'
+                                              : '$unseenCount',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                          ],
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -987,6 +1002,7 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                     fallbackText: widget.group.effectiveLivingPlace,
                   ),
                   accentColor: color,
+                  enableAnimation: false,
                   badge: QueendomFamilyEmblemHelper.buildFamilyEmblemBadge(
                     family: widget.group.family,
                     fallbackText: widget.group.effectiveLivingPlace,

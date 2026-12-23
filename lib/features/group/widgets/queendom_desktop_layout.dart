@@ -25,7 +25,7 @@ class QueendomCategoryNavEntry {
 /// Wide desktop category sidebar displaying the Queendom emblem alongside the
 /// rank title and live mistress count so desktop users don't have to guess
 /// icon-only rail buttons.
-class QueendomDesktopCategorySidebar extends StatelessWidget {
+class QueendomDesktopCategorySidebar extends StatefulWidget {
   final List<QueendomCategoryNavEntry> entries;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
@@ -40,7 +40,26 @@ class QueendomDesktopCategorySidebar extends StatelessWidget {
   });
 
   @override
+  State<QueendomDesktopCategorySidebar> createState() =>
+      _QueendomDesktopCategorySidebarState();
+}
+
+class _QueendomDesktopCategorySidebarState
+    extends State<QueendomDesktopCategorySidebar> {
+  ScrollController? _fallbackController;
+
+  ScrollController get _effectiveController =>
+      widget.controller ?? (_fallbackController ??= ScrollController());
+
+  @override
+  void dispose() {
+    _fallbackController?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final scrollController = _effectiveController;
     return Container(
       width: 226,
       decoration: BoxDecoration(
@@ -68,20 +87,28 @@ class QueendomDesktopCategorySidebar extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ListView.separated(
-              controller: controller,
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 16),
-              itemCount: entries.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 5),
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                final isSelected = selectedIndex == index;
-                return _DesktopCategoryTile(
-                  entry: entry,
-                  isSelected: isSelected,
-                  onTap: () => onSelect(index),
-                );
-              },
+            child: Scrollbar(
+              controller: scrollController,
+              thumbVisibility: AppCapabilities.current.isDesktop,
+              interactive: true,
+              child: ListView.separated(
+                controller: scrollController,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+                padding: const EdgeInsets.fromLTRB(10, 4, 12, 16),
+                itemCount: widget.entries.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 5),
+                itemBuilder: (context, index) {
+                  final entry = widget.entries[index];
+                  final isSelected = widget.selectedIndex == index;
+                  return RepaintBoundary(
+                    child: _DesktopCategoryTile(
+                      entry: entry,
+                      isSelected: isSelected,
+                      onTap: () => widget.onSelect(index),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -220,7 +247,7 @@ class _DesktopCategoryTileState extends State<_DesktopCategoryTile> {
 
 /// Renders variable-height Queendom group cards in a responsive 1/2/3-column
 /// layout on desktop without clipping taller subgroup cards.
-class ResponsiveQueendomCardList extends StatelessWidget {
+class ResponsiveQueendomCardList extends StatefulWidget {
   final int itemCount;
   final Widget Function(BuildContext context, int index) itemBuilder;
   final ScrollController? controller;
@@ -239,7 +266,28 @@ class ResponsiveQueendomCardList extends StatelessWidget {
   });
 
   @override
+  State<ResponsiveQueendomCardList> createState() =>
+      _ResponsiveQueendomCardListState();
+}
+
+class _ResponsiveQueendomCardListState
+    extends State<ResponsiveQueendomCardList> {
+  ScrollController? _fallbackController;
+
+  ScrollController get _effectiveController =>
+      widget.controller ?? (_fallbackController ??= ScrollController());
+
+  @override
+  void dispose() {
+    _fallbackController?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final scrollController = _effectiveController;
+    final showThumb = AppCapabilities.current.isDesktop;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -250,48 +298,63 @@ class ResponsiveQueendomCardList extends StatelessWidget {
                 : 1;
 
         if (columns == 1) {
-          return ListView.builder(
-            key: listKey,
-            controller: controller,
-            keyboardDismissBehavior: keyboardDismissBehavior,
-            padding: padding,
-            itemCount: itemCount,
-            itemBuilder: itemBuilder,
+          return Scrollbar(
+            controller: scrollController,
+            thumbVisibility: showThumb,
+            interactive: true,
+            child: ListView.builder(
+              key: widget.listKey,
+              controller: scrollController,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              keyboardDismissBehavior: widget.keyboardDismissBehavior,
+              padding: widget.padding,
+              itemCount: widget.itemCount,
+              itemBuilder: widget.itemBuilder,
+            ),
           );
         }
 
-        final rowCount = (itemCount + columns - 1) ~/ columns;
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1460),
-            child: ListView.builder(
-              key: listKey,
-              controller: controller,
-              keyboardDismissBehavior: keyboardDismissBehavior,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-              itemCount: rowCount,
-              itemBuilder: (context, rowIndex) {
-                final firstIndex = rowIndex * columns;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var col = 0; col < columns; col++) ...[
-                        if (col > 0) const SizedBox(width: 14),
-                        Expanded(
-                          child: firstIndex + col < itemCount
-                              ? RepaintBoundary(
-                                  child: itemBuilder(context, firstIndex + col),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
+        final rowCount = (widget.itemCount + columns - 1) ~/ columns;
+        return Scrollbar(
+          controller: scrollController,
+          thumbVisibility: showThumb,
+          interactive: true,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1460),
+              child: ListView.builder(
+                key: widget.listKey,
+                controller: scrollController,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                keyboardDismissBehavior: widget.keyboardDismissBehavior,
+                padding: const EdgeInsets.fromLTRB(20, 16, 22, 28),
+                itemCount: rowCount,
+                itemBuilder: (context, rowIndex) {
+                  final firstIndex = rowIndex * columns;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var col = 0; col < columns; col++) ...[
+                          if (col > 0) const SizedBox(width: 14),
+                          Expanded(
+                            child: firstIndex + col < widget.itemCount
+                                ? RepaintBoundary(
+                                    child: widget.itemBuilder(
+                                      context,
+                                      firstIndex + col,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                );
-              },
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         );
