@@ -116,6 +116,21 @@ class CloudinaryStorageConfig {
       );
 }
 
+/// Extracts the matching configured Cloudinary cloud name from a delivery URL
+/// (e.g. `https://res.cloudinary.com/debeuo9x0/image/upload/...` → `debeuo9x0`),
+/// or returns `null` if the URL does not belong to a known Cloudinary account.
+String? extractCloudinaryCloudName(String? rawUrl) {
+  final clean = rawUrl?.trim() ?? '';
+  if (clean.isEmpty) return null;
+  final uri = Uri.tryParse(clean);
+  if (uri == null || uri.host.toLowerCase() != 'res.cloudinary.com') {
+    return null;
+  }
+  if (uri.pathSegments.isEmpty) return null;
+  final candidate = uri.pathSegments.first.trim();
+  return CloudinaryStorageConfig.isValidCloudName(candidate) ? candidate : null;
+}
+
 /// Formats an integer count with thousands separators (e.g. `54970` → `54,970`).
 String formatCloudinaryFileCount(int count) {
   final safe = count < 0 ? 0 : count;

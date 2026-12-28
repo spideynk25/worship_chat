@@ -1250,7 +1250,11 @@ LRESULT DesktopPhotoWidget::HandleTrayMessage(HWND hwnd, UINT message,
             ShowWindow(host_window_, SW_RESTORE);
             SetForegroundWindow(host_window_);
           }
-          DispatchSlotAction(slot, "open_gallery");
+          DispatchSlotAction(
+              slot,
+              (slot != nullptr && slot->data.kind == "photo")
+                  ? "open_settings"
+                  : "open_gallery");
           break;
         case kMenuOpenApp:
           if (host_window_ != nullptr) {
@@ -1375,16 +1379,21 @@ LRESULT DesktopPhotoWidget::HandleSlotMessage(SlotWindow* slot, HWND hwnd,
           DispatchSlotAction(slot, "open_settings");
         } else {
           const std::string& tap = slot->data.tap_action;
+          const bool force_photo_settings =
+              slot->data.kind == "photo" &&
+              tap != "next_item" && tap != "none";
           if (tap == "none") {
             // Intentionally no action on body tap.
           } else if (tap == "next_item") {
             DispatchSlotAction(slot, "next");
-          } else if (tap == "open_settings" || tap == "open_birthdays") {
+          } else if (force_photo_settings || tap == "open_settings" ||
+                     tap == "open_birthdays") {
             if (host_window_ != nullptr) {
               ShowWindow(host_window_, SW_RESTORE);
               SetForegroundWindow(host_window_);
             }
-            DispatchSlotAction(slot, tap);
+            DispatchSlotAction(slot,
+                               force_photo_settings ? "open_settings" : tap);
           } else {
             if (host_window_ != nullptr) {
               ShowWindow(host_window_, SW_RESTORE);

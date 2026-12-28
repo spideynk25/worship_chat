@@ -101,7 +101,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
             val cornerRadius: Float = 20f,
             val borderWidth: Float = 1.2f,
             val backgroundOpacity: Float = 1.0f,
-            val tapAction: String = "open_gallery",
+            val tapAction: String = "open_settings",
             val lastRotatedMs: Long
         )
 
@@ -118,6 +118,20 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                 "video" -> "video"
                 else -> "photo"
             }
+        }
+
+        private fun normalizeTapAction(raw: String?, kind: String): String {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            val defaultAction = when (kind) {
+                "birthday" -> "open_birthdays"
+                "photo" -> "open_settings"
+                else -> "open_gallery"
+            }
+            if (clean.isEmpty()) return defaultAction
+            if (kind == "photo" && (clean == "open_gallery" || clean == "open_birthdays")) {
+                return "open_settings"
+            }
+            return clean
         }
 
         fun parseAccentColor(hex: String?, fallback: Int = Color.parseColor("#FF2D78")): Int {
@@ -263,9 +277,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                         cornerRadius = ((rawSlot["cornerRadius"] as? Number)?.toFloat() ?: 20f).coerceIn(0f, 36f),
                         borderWidth = ((rawSlot["borderWidth"] as? Number)?.toFloat() ?: 1.2f).coerceIn(0f, 4f),
                         backgroundOpacity = ((rawSlot["backgroundOpacity"] as? Number)?.toFloat() ?: 1.0f).coerceIn(0.25f, 1.0f),
-                        tapAction = rawSlot["tapAction"]?.toString()?.trim()?.lowercase().orEmpty().ifEmpty {
-                            if (kind == "birthday") "open_birthdays" else "open_gallery"
-                        },
+                        tapAction = normalizeTapAction(rawSlot["tapAction"]?.toString(), kind),
                         lastRotatedMs = prevLastRotated
                     )
                 )
@@ -828,7 +840,7 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                                 cornerRadius = obj.optDouble("cornerRadius", 20.0).toFloat().coerceIn(0f, 36f),
                                 borderWidth = obj.optDouble("borderWidth", 1.2).toFloat().coerceIn(0f, 4f),
                                 backgroundOpacity = obj.optDouble("backgroundOpacity", 1.0).toFloat().coerceIn(0.25f, 1.0f),
-                                tapAction = obj.optString("tapAction", if (kind == "birthday") "open_birthdays" else "open_gallery").trim().lowercase().ifEmpty { "open_gallery" },
+                                tapAction = normalizeTapAction(obj.optString("tapAction", ""), kind),
                                 lastRotatedMs = obj.optLong("lastRotatedMs", System.currentTimeMillis())
                             )
                         )
@@ -1116,18 +1128,21 @@ class WorshipPhotoWidgetProvider : AppWidgetProvider() {
                     bindBroadcastControl(context, views, R.id.widget_root, ACTION_NOOP, appWidgetId, 42_000 + appWidgetId, providerClass)
                 }
                 else -> {
+                    val openSettings = (slot.kind == "photo" && slot.tapAction != "next_item" && slot.tapAction != "none") ||
+                        slot.tapAction == "open_settings"
+                    val openBirthdays = !openSettings && slot.tapAction == "open_birthdays"
                     val launchPending = buildWidgetLaunchPendingIntent(
                         context = context,
                         appWidgetId = appWidgetId,
                         slotId = slot.slotId,
                         requestCode = 40_000 + appWidgetId,
-                        openSettings = slot.tapAction == "open_settings",
-                        openBirthdays = slot.tapAction == "open_birthdays",
+                        openSettings = openSettings,
+                        openBirthdays = openBirthdays,
                         mediaType = entry.mediaType,
-                        groupId = entry.groupId,
-                        groupName = entry.groupName,
-                        photoId = entry.id,
-                        title = entry.title
+                        groupId = if (openSettings) "" else entry.groupId,
+                        groupName = if (openSettings) "" else entry.groupName,
+                        photoId = if (openSettings) "" else entry.id,
+                        title = if (openSettings) "" else entry.title
                     )
                     views.setOnClickPendingIntent(R.id.widget_root, launchPending)
                 }

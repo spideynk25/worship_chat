@@ -3408,7 +3408,7 @@ class _GalleryGrid extends ConsumerWidget {
                   final tileImageUrl = img.isVideo
                       ? (getCloudinaryVideoThumbnailUrl(img.imageUrl) ??
                           img.imageUrl)
-                      : img.imageUrl;
+                      : img.effectiveThumbnailUrl;
 
                   final tileVisual = ClipRRect(
                     borderRadius:

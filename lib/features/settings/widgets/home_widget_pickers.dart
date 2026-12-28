@@ -16,7 +16,6 @@ import 'package:worship_chat/models/group_gallery_image.dart';
 typedef NewWidgetSpec = ({
   HomeWidgetKind kind,
   String name,
-  bool syncToCloud,
 });
 
 /// Five configure options allowed for a Photo Home Widget.
@@ -38,7 +37,6 @@ enum VideoWidgetConfigureOption {
 /// Photo Widget, Video Widget, and Birthday Widget.
 Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
   var kind = HomeWidgetKind.photo;
-  var syncToCloud = true;
   final nameCtrl = TextEditingController();
 
   return showAiModalBottomSheet<NewWidgetSpec>(
@@ -138,64 +136,6 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F0E17),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.1),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      syncToCloud
-                          ? Icons.cloud_sync_rounded
-                          : Icons.phonelink_lock_rounded,
-                      color: syncToCloud
-                          ? const Color(0xFF38BDF8)
-                          : const Color(0xFFFFD700),
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            syncToCloud
-                                ? 'Sync Across My Devices'
-                                : 'Only on This Device',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            syncToCloud
-                                ? 'Share playlist & look via cloud'
-                                : 'Keep independent & local only',
-                            style: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: syncToCloud,
-                      activeTrackColor: tabColor.withValues(alpha: 0.55),
-                      activeThumbColor: tabColor,
-                      onChanged: (v) => setSheetState(() => syncToCloud = v),
-                    ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 14),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
@@ -210,7 +150,6 @@ Future<NewWidgetSpec?> showCreateWidgetSheet(BuildContext context) {
                   Navigator.pop(sheetCtx, (
                     kind: kind,
                     name: nameCtrl.text.trim(),
-                    syncToCloud: syncToCloud,
                   ));
                 },
                 icon: const Icon(Icons.check_rounded, size: 18),

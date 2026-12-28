@@ -451,7 +451,9 @@ class _RecentGalleryPhotosScreenState
                         final thumbUrl = img.isVideo
                             ? (getCloudinaryVideoThumbnailUrl(img.imageUrl) ??
                                 img.imageUrl)
-                            : getOptimizedRoleplayImageUrl(img.imageUrl);
+                            : getOptimizedRoleplayImageUrl(
+                                img.effectiveThumbnailUrl,
+                              );
 
                         return GestureDetector(
                           onTap: () => _openViewer(index),

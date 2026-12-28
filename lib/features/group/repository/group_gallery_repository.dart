@@ -353,6 +353,13 @@ class GroupGalleryRepository {
               }
 
               final imageId = const Uuid().v1();
+              String? thumbnailUrl;
+              if (!isVideo) {
+                thumbnailUrl = await generateAndUploadThumbnailForFile(
+                  uploadFile,
+                  originalUrl: mediaUrl,
+                );
+              }
               final galleryMedia = GroupGalleryImage(
                 imageId: imageId,
                 groupId: groupId,
@@ -366,6 +373,7 @@ class GroupGalleryRepository {
                     ? caption.trim()
                     : null,
                 mediaType: isVideo ? 'video' : 'image',
+                thumbnailUrl: thumbnailUrl,
               );
 
               await firestore
@@ -452,6 +460,23 @@ class GroupGalleryRepository {
       final cleanUrl = isVideo
           ? imageUrl.trim()
           : getOriginalHighQualityImageUrl(imageUrl.trim());
+      String? inheritedThumbUrl;
+      if (!isVideo && cleanUrl.isNotEmpty) {
+        try {
+          final existingBm = await firestore
+              .collection('bookmarks')
+              .where('imageUrl', isEqualTo: cleanUrl)
+              .limit(1)
+              .get();
+          if (existingBm.docs.isNotEmpty) {
+            final rawThumb =
+                existingBm.docs.first.data()['thumbnailUrl']?.toString().trim();
+            if (rawThumb != null && rawThumb.isNotEmpty) {
+              inheritedThumbUrl = rawThumb;
+            }
+          }
+        } catch (_) {}
+      }
       final galleryImage = GroupGalleryImage(
         imageId: imageId,
         groupId: groupId,
@@ -463,6 +488,7 @@ class GroupGalleryRepository {
             ? caption.trim()
             : null,
         mediaType: isVideo ? 'video' : 'image',
+        thumbnailUrl: inheritedThumbUrl,
       );
 
       await firestore

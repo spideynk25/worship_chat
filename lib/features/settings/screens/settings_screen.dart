@@ -107,7 +107,7 @@ class SettingsScreen extends StatelessWidget {
                     icon: Icons.widgets_rounded,
                     iconColor: const Color(0xFFFF2D78),
                     title: 'Home Screen Widget',
-                    subtitle: 'Photo widget playlist, desktop frame & cloud sync',
+                    subtitle: 'Photo widget playlist & desktop frame',
                     onTap: () {
                       Navigator.push(
                         context,

@@ -25,13 +25,14 @@ class GroupGalleryImageAdapter extends TypeAdapter<GroupGalleryImage> {
       uploadedAt: fields[5] as DateTime,
       caption: fields[6] as String?,
       mediaType: fields[7] == null ? 'image' : fields[7] as String,
+      thumbnailUrl: fields[8] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, GroupGalleryImage obj) {
     writer
-      ..writeByte(8)
+      ..writeByte(9)
       ..writeByte(0)
       ..write(obj.imageId)
       ..writeByte(1)
@@ -47,7 +48,9 @@ class GroupGalleryImageAdapter extends TypeAdapter<GroupGalleryImage> {
       ..writeByte(6)
       ..write(obj.caption)
       ..writeByte(7)
-      ..write(obj.mediaType);
+      ..write(obj.mediaType)
+      ..writeByte(8)
+      ..write(obj.thumbnailUrl);
   }
 
   @override

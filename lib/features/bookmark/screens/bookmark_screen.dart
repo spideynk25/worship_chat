@@ -965,7 +965,7 @@ class _BookmarkScreenState extends ConsumerState<BookmarkScreen>
                       fit: StackFit.expand,
                       children: [
                         CachedNetworkImage(
-                          imageUrl: bm.imageUrl,
+                          imageUrl: bm.effectiveThumbnailUrl,
                           fit: BoxFit.cover,
                           memCacheWidth: 400,
                           errorWidget: (_, _, _) => Container(

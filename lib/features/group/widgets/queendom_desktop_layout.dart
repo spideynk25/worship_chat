@@ -87,10 +87,10 @@ class _QueendomDesktopCategorySidebarState
             ),
           ),
           Expanded(
-            child: Scrollbar(
-              controller: scrollController,
-              thumbVisibility: AppCapabilities.current.isDesktop,
-              interactive: true,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                scrollbars: false,
+              ),
               child: ListView.separated(
                 controller: scrollController,
                 scrollCacheExtent: const ScrollCacheExtent.pixels(400),
@@ -286,7 +286,9 @@ class _ResponsiveQueendomCardListState
   @override
   Widget build(BuildContext context) {
     final scrollController = _effectiveController;
-    final showThumb = AppCapabilities.current.isDesktop;
+    final noScrollbarBehavior = ScrollConfiguration.of(context).copyWith(
+      scrollbars: false,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -298,10 +300,8 @@ class _ResponsiveQueendomCardListState
                 : 1;
 
         if (columns == 1) {
-          return Scrollbar(
-            controller: scrollController,
-            thumbVisibility: showThumb,
-            interactive: true,
+          return ScrollConfiguration(
+            behavior: noScrollbarBehavior,
             child: ListView.builder(
               key: widget.listKey,
               controller: scrollController,
@@ -315,10 +315,8 @@ class _ResponsiveQueendomCardListState
         }
 
         final rowCount = (widget.itemCount + columns - 1) ~/ columns;
-        return Scrollbar(
-          controller: scrollController,
-          thumbVisibility: showThumb,
-          interactive: true,
+        return ScrollConfiguration(
+          behavior: noScrollbarBehavior,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

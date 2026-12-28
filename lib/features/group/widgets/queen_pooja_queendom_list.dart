@@ -623,9 +623,10 @@ class _QueenPoojaQueendomListState extends ConsumerState<QueenPoojaQueendomList>
                       ),
                     ],
                   ),
-                  child: Scrollbar(
-                    controller: _sidebarScrollController,
-                    interactive: true,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context).copyWith(
+                      scrollbars: false,
+                    ),
                     child: ListView.builder(
                       controller: _sidebarScrollController,
                       scrollCacheExtent: const ScrollCacheExtent.pixels(400),

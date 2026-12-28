@@ -55,7 +55,7 @@ struct DesktopWidgetSlotData {
   double background_opacity = 1.0;
   double frame_width = 260.0;
   double frame_height = 320.0;
-  std::string tap_action = "open_gallery";
+  std::string tap_action = "open_settings";
   bool desktop_visible = false;
   bool always_on_top = true;
 

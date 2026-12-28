@@ -587,7 +587,7 @@ class RecentGalleryPhotosSectionState
     final group = groupsById[photo.groupId];
     final accent = resolveGroupAccentColor(group, customization);
     final thumbUrl = getOptimizedRoleplayImageUrl(
-      photo.imageUrl,
+      photo.effectiveThumbnailUrl,
       width: 340,
     );
 

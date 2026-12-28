@@ -107,6 +107,25 @@ class BookmarkRepository {
         } catch (_) {}
 
         final id = const Uuid().v1();
+        String? galleryThumbUrl;
+        if (groupId.trim().isNotEmpty) {
+          try {
+            final gSnap = await firestore
+                .collection('groups')
+                .doc(groupId)
+                .collection('gallery')
+                .where('imageUrl', isEqualTo: imageUrl)
+                .limit(1)
+                .get();
+            if (gSnap.docs.isNotEmpty) {
+              final rawThumb =
+                  gSnap.docs.first.data()['thumbnailUrl']?.toString().trim();
+              if (rawThumb != null && rawThumb.isNotEmpty) {
+                galleryThumbUrl = rawThumb;
+              }
+            }
+          } catch (_) {}
+        }
         final bookmark = BookmarkModel(
           bookmarkId: id,
           userId: _uid!,
@@ -116,6 +135,7 @@ class BookmarkRepository {
           groupId: groupId,
           groupName: groupName,
           bookmarkedAt: DateTime.now(),
+          thumbnailUrl: galleryThumbUrl,
         );
         await firestore
             .collection('bookmarks')

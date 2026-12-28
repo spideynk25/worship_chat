@@ -228,7 +228,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           AppUpdateService.instance.checkForUpdateIfAvailable(context);
         }
       });
-      unawaited(HomeWidgetService.instance.syncFromCloud());
       _drainPendingWidgetLaunch();
     });
   }

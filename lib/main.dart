@@ -388,7 +388,6 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(DiagnosticsService.instance.syncPendingReports());
-      unawaited(HomeWidgetService.instance.syncFromCloud());
       if (AppCapabilities.current.notificationsEnabled &&
           AppCapabilities.current.chatEnabled) {
         WishReminderService.instance.checkReminders();

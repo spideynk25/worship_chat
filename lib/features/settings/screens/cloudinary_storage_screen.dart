@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
+import 'package:worship_chat/common/utils/cloudinary_thumbnail_backfill_service.dart';
 import 'package:worship_chat/common/utils/utils.dart';
 import 'package:worship_chat/common/widgets/desktop_layout.dart';
 
@@ -25,6 +26,7 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
   static const Color _accentSecondary = Color(0xFFA78BFA);
 
   bool _isUpdatingCloud = false;
+  int? _backfillBatchLimit = 200;
 
   @override
   void initState() {
@@ -190,6 +192,8 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
                       ),
                       const SizedBox(height: 22),
                       _buildInfoCard(),
+                      const SizedBox(height: 22),
+                      _buildBackfillCard(),
                     ],
                   ),
                 ),
@@ -425,6 +429,256 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _scanOldPhotos() async {
+    try {
+      await CloudinaryThumbnailBackfillService.instance.scanPending();
+    } catch (e) {
+      if (!mounted) return;
+      AppSnackBar.error(context, 'Failed to scan old photos: $e');
+    }
+  }
+
+  Future<void> _startBackfill() async {
+    try {
+      final result =
+          await CloudinaryThumbnailBackfillService.instance.runBackfill(
+        maxImages: _backfillBatchLimit,
+      );
+      if (!mounted) return;
+      AppSnackBar.success(context, result.statusMessage);
+    } catch (e) {
+      if (!mounted) return;
+      AppSnackBar.error(context, 'Thumbnail backfill failed: $e');
+    }
+  }
+
+  Widget _buildBackfillCard() {
+    const batchOptions = <(int?, String)>[
+      (50, '50'),
+      (200, '200'),
+      (500, '500'),
+      (null, 'All'),
+    ];
+
+    return ValueListenableBuilder<CloudinaryBackfillProgress>(
+      valueListenable:
+          CloudinaryThumbnailBackfillService.instance.progressNotifier,
+      builder: (context, progress, _) {
+        final scan = progress.lastScan;
+        final isBusy = progress.isScanning || progress.isRunning;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _accentSecondary.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: _accentSecondary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _accentSecondary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.photo_size_select_large_rounded,
+                      color: _accentSecondary,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Old Photo Thumbnails',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Uploads ~420px JPEG thumbs back to each photo\'s matching cloud (0 transforms)',
+                          style: TextStyle(
+                            color: Colors.white60,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Batch size per run (keeps monthly bandwidth credits safe):',
+                style: TextStyle(color: Colors.grey[400], fontSize: 11.5),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: batchOptions.map((opt) {
+                  final selected = _backfillBatchLimit == opt.$1;
+                  return ChoiceChip(
+                    label: Text(opt.$2),
+                    selected: selected,
+                    showCheckmark: false,
+                    selectedColor: _accentSecondary.withValues(alpha: 0.25),
+                    backgroundColor: _bgBottom,
+                    side: BorderSide(
+                      color: selected ? _accentSecondary : Colors.white12,
+                    ),
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : Colors.grey[400],
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                    ),
+                    onSelected: isBusy
+                        ? null
+                        : (_) => setState(() => _backfillBatchLimit = opt.$1),
+                  );
+                }).toList(),
+              ),
+              if (scan != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _bgBottom.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${formatCloudinaryFileCount(scan.totalPending)} pending • ${formatCloudinaryFileCount(scan.alreadyDoneCount)} already have thumbnails',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      for (final acc in CloudinaryStorageConfig.accounts)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '${acc.label} (${acc.cloudName}): ${formatCloudinaryFileCount(scan.pendingByCloud[acc.cloudName] ?? 0)} pending',
+                            style: TextStyle(
+                              color: Colors.grey[400],
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (progress.isRunning || progress.statusMessage.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                if (progress.isRunning || progress.isScanning)
+                  LinearProgressIndicator(
+                    value: progress.isScanning ? null : progress.fraction,
+                    backgroundColor: Colors.white10,
+                    color: _accentSecondary,
+                  ),
+                if (progress.statusMessage.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    progress.statusMessage,
+                    style: TextStyle(color: Colors.grey[300], fontSize: 11.5),
+                  ),
+                ],
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: isBusy ? null : _scanOldPhotos,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                      icon: const Icon(Icons.search_rounded, size: 17),
+                      label: Text(
+                        progress.isScanning ? 'Scanning...' : 'Scan Old Photos',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: progress.isRunning
+                        ? ElevatedButton.icon(
+                            onPressed: progress.cancelRequested
+                                ? null
+                                : CloudinaryThumbnailBackfillService
+                                    .instance.cancel,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.redAccent,
+                              foregroundColor: Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                            icon: const Icon(Icons.stop_rounded, size: 17),
+                            label: Text(
+                              progress.cancelRequested
+                                  ? 'Stopping...'
+                                  : 'Stop',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          )
+                        : ElevatedButton.icon(
+                            onPressed: isBusy ? null : _startBackfill,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _accentSecondary,
+                              foregroundColor: Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                            icon: const Icon(
+                              Icons.cloud_upload_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Start Backfill',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

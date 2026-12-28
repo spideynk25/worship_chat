@@ -74,7 +74,7 @@ struct DesktopWidgetSlotState {
   var backgroundOpacity: Double = 1.0
   var frameWidth: Double = 260.0
   var frameHeight: Double = 320.0
-  var tapAction: String = "open_gallery"
+  var tapAction: String = "open_settings"
   var isFrameVisible: Bool
   var alwaysOnTop: Bool
 
@@ -299,7 +299,15 @@ final class DesktopPhotoWidgetManager: NSObject {
       let backgroundOpacity = max(0.25, min(1.0, (rawSlot["backgroundOpacity"] as? NSNumber)?.doubleValue ?? 1.0))
       let frameWidth = max(160.0, min(560.0, (rawSlot["frameWidth"] as? NSNumber)?.doubleValue ?? 260.0))
       let frameHeight = max(160.0, min(560.0, (rawSlot["frameHeight"] as? NSNumber)?.doubleValue ?? 320.0))
-      let tapAction = ((rawSlot["tapAction"] as? String) ?? (kind == "birthday" ? "open_birthdays" : "open_gallery")).lowercased()
+      let rawTapAction = (rawSlot["tapAction"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+      let tapAction: String
+      if rawTapAction.isEmpty {
+        tapAction = kind == "birthday" ? "open_birthdays" : (kind == "photo" ? "open_settings" : "open_gallery")
+      } else if kind == "photo" && (rawTapAction == "open_gallery" || rawTapAction == "open_birthdays") {
+        tapAction = "open_settings"
+      } else {
+        tapAction = rawTapAction
+      }
       let visible = (rawSlot["desktopWidgetVisible"] as? Bool) ?? false
       let alwaysOnTop = (rawSlot["desktopAlwaysOnTop"] as? Bool) ?? true
 
@@ -511,7 +519,7 @@ final class DesktopPhotoWidgetManager: NSObject {
     return slots.first(where: { $0.slotId == slotId }) ?? slots[0]
   }
 
-  private func selectedSlot() -> DesktopWidgetSlotState {
+  func selectedSlot() -> DesktopWidgetSlotState {
     return slotForId(selectedSlotId)
   }
 
@@ -726,7 +734,7 @@ private final class DesktopWidgetCardView: NSView {
   private let isPopoverMode: Bool
   private var currentSlotId: String
   private var currentFitMode: String = "cover"
-  private var currentTapAction: String = "open_gallery"
+  private var currentTapAction: String = "open_settings"
   private var currentIsEmpty: Bool = false
   private var dragStartScreenPoint: NSPoint = .zero
   private var dragStartWindowOrigin: NSPoint = .zero
@@ -1478,7 +1486,9 @@ private final class DesktopWidgetPopoverController: NSViewController {
     pinToggleBtn.title = slot.alwaysOnTop ? "On Top: ON" : "Desktop Pin"
     openGalleryBtn.title = slot.isBirthdayWidget
       ? "Open Celebration"
-      : (slot.itemCount == 0 ? "Configure Widget" : "Open Gallery")
+      : (slot.itemCount == 0
+          ? "Configure Widget"
+          : (slot.kind == "photo" ? "Widget Settings" : "Open Gallery"))
     openGalleryBtn.isEnabled = !slot.isBirthdayWidget || !slot.todayBirthdays().isEmpty || slot.birthdays.isEmpty
   }
 
@@ -1499,6 +1509,11 @@ private final class DesktopWidgetPopoverController: NSViewController {
   }
 
   @objc private func onOpenGallery() {
-    manager?.emitAction("open_gallery")
+    guard let manager = manager else { return }
+    let active = manager.selectedSlot()
+    manager.emitAction(
+      active.kind == "photo" ? "open_settings" : "open_gallery",
+      slotId: active.slotId
+    )
   }
 }

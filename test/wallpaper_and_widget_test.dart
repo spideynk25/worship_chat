@@ -470,21 +470,16 @@ void main() {
       expect(service.currentConfig.shuffleOrder, isTrue);
     });
 
-    test('desktop service manages floating frame visibility, alwaysOnTop, and cloud sync', () async {
-      final f1 = createSampleImageFile('cloud1.jpg');
-      final f2 = createSampleImageFile('cloud2.jpg');
+    test('desktop service manages floating frame visibility and alwaysOnTop locally', () async {
+      final f1 = createSampleImageFile('local1.jpg');
       var downloads = 0;
-      Map<String, dynamic>? pushedCloud;
 
       final service = HomeWidgetService(
         directoryProviderOverride: () async => tempDir,
         isDesktopOverride: true,
         mediaResolverOverride: (url) async {
           downloads++;
-          return url.contains('p1') ? f1.path : f2.path;
-        },
-        cloudWriterOverride: (data) async {
-          pushedCloud = data;
+          return f1.path;
         },
       );
 
@@ -501,8 +496,6 @@ void main() {
         sourceLabel: 'Bookmarks',
       );
       expect(count, 1);
-      expect(pushedCloud?['sourceLabel'], 'Bookmarks');
-      expect((pushedCloud?['photos'] as List).length, 1);
       expect(downloads, 1);
 
       expect(await service.requestPinWidget(), isTrue);
@@ -515,48 +508,6 @@ void main() {
       expect(service.currentConfig.desktopAlwaysOnTop, isFalse);
       expect(mockDesktopAlwaysOnTop, isFalse);
 
-      // Apply newer remote cloud payload containing p1 (already cached) + p2.
-      final appliedNewer = await service.applyCloudPayload({
-        'photos': [
-          {
-            'id': 'p1',
-            'url': 'https://example.com/p1.jpg',
-            'title': 'Goddess 1',
-            'subtitle': 'Synced',
-            'groupId': 'grp_1',
-            'groupName': 'Goddess',
-          },
-          {
-            'id': 'p2',
-            'url': 'https://example.com/p2.jpg',
-            'title': 'Goddess 2',
-            'subtitle': 'Synced',
-            'groupId': 'grp_2',
-            'groupName': 'Queen',
-          },
-        ],
-        'currentIndex': 1,
-        'showTitle': false,
-        'intervalMinutes': 30,
-        'shuffleOrder': true,
-        'sourceLabel': 'Cloud Album',
-        'updatedAtMs': DateTime.now().millisecondsSinceEpoch + 50000,
-      });
-      expect(appliedNewer, isTrue);
-      // p1 should be reused without re-downloading; only p2 downloads.
-      expect(downloads, 2);
-      expect(service.currentConfig.photos.length, 2);
-      expect(service.currentConfig.currentIndex, 1);
-      expect(service.currentConfig.shuffleOrder, isTrue);
-      // Machine-local alwaysOnTop remains false across cloud apply!
-      expect(service.currentConfig.desktopAlwaysOnTop, isFalse);
-
-      // Older cloud timestamps are ignored cleanly.
-      final skippedStale = await service.applyCloudPayload({
-        'photos': const [],
-        'updatedAtMs': 100,
-      });
-      expect(skippedStale, isFalse);
       await service.disposeRuntime();
     });
 
@@ -654,19 +605,15 @@ void main() {
       await service.disposeRuntime();
     });
 
-    test('multi-slot widgets keep separate bookmarks, preserve cached files across slots, and sync independently via cloud & events', () async {
+    test('multi-slot widgets keep separate bookmarks, preserve cached files across slots, and handle native events independently', () async {
       final bm1 = createSampleImageFile('bookmark_1.jpg');
       final bm2 = createSampleImageFile('bookmark_2.png');
       final bm3 = createSampleImageFile('bookmark_3.jpg');
-      Map<String, dynamic>? cloudPayload;
 
       final service = HomeWidgetService(
         directoryProviderOverride: () async => tempDir,
         eventsChannelOverride: const MethodChannel('worship_chat/multi_widget_ev'),
         isAndroidOverride: true,
-        cloudWriterOverride: (payload) async {
-          cloudPayload = payload;
-        },
       );
 
       // Pin first bookmark to default Widget 1
@@ -733,9 +680,6 @@ void main() {
       expect(cfg.slotById(slot2.slotId).currentIndex, 1);
       expect(cfg.slotById(slot2.slotId).photos[1].id, 'bm_3');
       expect(File(slot1.photos.first.localPath).existsSync(), isTrue);
-
-      // Cloud payload contains both independent slots.
-      expect((cloudPayload?['slots'] as List).length, 2);
 
       // Native event for slot 2 only advances slot 2.
       HomeWidgetGalleryTarget? openTarget;
@@ -987,7 +931,7 @@ void main() {
 
       expect(find.text('Every 30m'), findsOneWidget);
       expect(find.text('Shuffle Rotation Order'), findsOneWidget);
-      expect(find.text('Sync This Widget Across Devices'), findsOneWidget);
+      expect(find.text('Sync This Widget Across Devices'), findsNothing);
 
       await tester.ensureVisible(find.text('Every 30m'));
       await tester.tap(find.text('Every 30m'));
@@ -1023,7 +967,7 @@ void main() {
 
       expect(find.text('Home Screen Widget'), findsOneWidget);
       expect(
-        find.text('Photo widget playlist, desktop frame & cloud sync'),
+        find.text('Photo widget playlist & desktop frame'),
         findsOneWidget,
       );
 
@@ -1089,7 +1033,7 @@ void main() {
 
       await tester.tap(find.text('Behavior'));
       await tester.pumpAndSettle();
-      expect(find.text('Sync Across Devices Now'), findsOneWidget);
+      expect(find.text('Sync Across Devices Now'), findsNothing);
 
       await HomeWidgetService.instance.disposeRuntime();
     });
@@ -1156,9 +1100,11 @@ void main() {
       expect(find.text('Widget 1'), findsOneWidget);
       expect(find.text('First Bookmark'), findsOneWidget);
 
-      await tester.tap(find.text('New Widget'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Photo Widget'));
+      expect(find.text('New Widget'), findsNothing);
+      await HomeWidgetService.instance.createWidgetSlot(
+        name: 'Photo Widget 2',
+        kind: HomeWidgetKind.photo,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('YOUR WIDGETS (2)'), findsOneWidget);
@@ -1386,14 +1332,9 @@ void main() {
         isTrue,
       );
 
-      final cloudPayload = HomeWidgetService.instance.currentConfig.toCloudMap();
-      HomeWidgetService.instance.configNotifier.value = const HomeWidgetConfig();
-      final applied = await HomeWidgetService.instance.applyCloudPayload(
-        cloudPayload,
-        force: true,
-      );
-      expect(applied, isTrue);
-      final restored = HomeWidgetService.instance.currentConfig.slotById(created.slotId);
+      final serialized = HomeWidgetService.instance.currentConfig.toJsonString();
+      final decoded = HomeWidgetConfig.fromJsonString(serialized);
+      final restored = decoded.slotById(created.slotId);
       expect(restored.kind, HomeWidgetKind.birthday);
       expect(restored.birthdays.length, 2);
 
@@ -1487,7 +1428,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('New Widget'), findsOneWidget);
+      expect(find.text('New Widget'), findsNothing);
       expect(find.text('Choose Queendom or Celebrants'), findsOneWidget);
       expect(find.text('Show Upcoming Birthdays List'), findsNothing);
       expect(find.text('Add Birthday Widget to Home Screen'), findsOneWidget);
@@ -1508,16 +1449,14 @@ void main() {
       await HomeWidgetService.instance.disposeRuntime();
     });
 
-    test('Per-widget independence: local-only widgets, style/timing isolation, dynamic birthday filters & cloud sync protection', () async {
+    test('Per-widget independence: style/timing isolation and dynamic birthday filters', () async {
       final fSynced = createSampleImageFile('ind_synced.jpg');
       final fLocal = createSampleImageFile('ind_local.jpg');
-      Map<String, dynamic>? pushedCloud;
 
       final service = HomeWidgetService(
         directoryProviderOverride: () async => tempDir,
         eventsChannelOverride: const MethodChannel('worship_chat/ind_test_ev'),
         isDesktopOverride: true,
-        cloudWriterOverride: (payload) async => pushedCloud = payload,
       );
 
       await service.pinSinglePhoto(
@@ -1547,7 +1486,6 @@ void main() {
 
       final localOnly = await service.createWidgetSlot(
         name: 'Private Mac Frame',
-        syncToCloud: false,
       );
       await service.pinSinglePhoto(
         HomeWidgetPhotoInput(
@@ -1560,45 +1498,17 @@ void main() {
         exclusive: true,
       );
 
-      // Cloud export must exclude local-only widget!
-      final cloudSlots = (pushedCloud?['slots'] as List?) ?? const [];
-      expect(cloudSlots.length, 1);
-      expect((cloudSlots.first as Map)['slotId'], HomeWidgetConfig.defaultSlotId);
-
-      // Stepping photo stays local and never pushes to cloud.
-      final pushBeforeStep = pushedCloud;
-      await service.nextPhoto(slotId: HomeWidgetConfig.defaultSlotId);
-      expect(identical(pushedCloud, pushBeforeStep), isTrue);
-
-      // Remote cloud update must preserve local-only slot & selectedSlotId!
-      final applied = await service.applyCloudPayload({
-        'selectedSlotId': HomeWidgetConfig.defaultSlotId,
-        'slots': [
-          {
-            'slotId': HomeWidgetConfig.defaultSlotId,
-            'name': 'Remote Renamed',
-            'photos': [
-              {
-                'id': 'synced_1',
-                'url': 'https://cdn.example.com/synced1.jpg',
-                'title': 'Synced Frame',
-              },
-            ],
-            'themePreset': 'rose',
-            'intervalSeconds': 300,
-          },
-        ],
-        'updatedAtMs': DateTime.now().millisecondsSinceEpoch + 99999,
-      });
-      expect(applied, isTrue);
-      expect(service.currentConfig.selectedSlotId, localOnly.slotId);
       expect(
         service.currentConfig.effectiveSlots.any((s) => s.slotId == localOnly.slotId),
         isTrue,
       );
       expect(
         service.currentConfig.slotById(HomeWidgetConfig.defaultSlotId).themePreset,
-        HomeWidgetThemePreset.rose,
+        HomeWidgetThemePreset.gold,
+      );
+      expect(
+        service.currentConfig.slotById(localOnly.slotId).themePreset,
+        HomeWidgetThemePreset.obsidian,
       );
 
       // Dynamic queendom & specific celebrant birthday filtering
@@ -1905,6 +1815,105 @@ void main() {
 
         expect(find.text('Trigger Local Widget Tap'), findsOneWidget);
         expect(find.byType(HomeWidgetSettingsScreen), findsNothing);
+      },
+    );
+
+    test('HomeWidgetTapAction.normalizeForKind forces photo widgets away from gallery/birthdays to openSettings', () {
+      expect(
+        HomeWidgetTapAction.normalizeForKind(
+          HomeWidgetTapAction.openGallery,
+          HomeWidgetKind.photo,
+        ),
+        HomeWidgetTapAction.openSettings,
+      );
+      expect(
+        HomeWidgetTapAction.normalizeForKind(
+          HomeWidgetTapAction.openBirthdays,
+          HomeWidgetKind.photo,
+        ),
+        HomeWidgetTapAction.openSettings,
+      );
+      expect(
+        HomeWidgetTapAction.normalizeForKind(null, HomeWidgetKind.photo),
+        HomeWidgetTapAction.openSettings,
+      );
+      expect(
+        HomeWidgetTapAction.normalizeForKind(
+          HomeWidgetTapAction.nextItem,
+          HomeWidgetKind.photo,
+        ),
+        HomeWidgetTapAction.nextItem,
+      );
+      expect(
+        HomeWidgetTapAction.normalizeForKind(
+          HomeWidgetTapAction.openGallery,
+          HomeWidgetKind.video,
+        ),
+        HomeWidgetTapAction.openGallery,
+      );
+    });
+
+    testWidgets(
+      'openWidgetGalleryTarget opens HomeWidgetSettingsScreen even when a photo widget payload includes groupId and openSettings=false',
+      (tester) async {
+        final photoSlot = await HomeWidgetService.instance.createWidgetSlot(
+          name: 'Album Photo Widget',
+          kind: HomeWidgetKind.photo,
+        );
+        expect(photoSlot.tapAction, HomeWidgetTapAction.openSettings);
+
+        final parsedLegacy = HomeWidgetSlot.fromJson({
+          'slotId': 'legacy_photo_1',
+          'kind': 'photo',
+          'tapAction': 'open_gallery',
+        });
+        expect(parsedLegacy?.tapAction, HomeWidgetTapAction.openSettings);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => ElevatedButton(
+                    onPressed: () {
+                      openWidgetGalleryTarget(
+                        context: ctx,
+                        target: HomeWidgetGalleryTarget(
+                          slotId: photoSlot.slotId,
+                          groupId: 'grp_album_1',
+                          groupName: 'Mystique Album',
+                          photoId: 'p_1',
+                          title: 'Album Photo',
+                          openSettings: false,
+                        ),
+                      );
+                    },
+                    child: const Text('Tap Album Photo Widget'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Tap Album Photo Widget'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(HomeWidgetSettingsScreen), findsOneWidget);
+        expect(find.text('Configure Album Photo Widget'), findsOneWidget);
+
+        // Dismiss auto-opened configure sheet and verify Behavior tab chips for photo widgets
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Behavior'));
+        await tester.tap(find.text('Behavior'));
+        await tester.pumpAndSettle();
+        expect(find.text('Open Settings'), findsOneWidget);
+        expect(find.text('Next Slide'), findsOneWidget);
+        expect(find.text('Do Nothing'), findsOneWidget);
+        expect(find.text('Open Gallery'), findsNothing);
+        expect(find.text('Open Birthdays'), findsNothing);
       },
     );
   });

@@ -548,7 +548,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(controller.offset, greaterThan(50.0));
-        expect(find.byType(Scrollbar), findsOneWidget);
+        expect(find.byType(Scrollbar), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

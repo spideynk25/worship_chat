@@ -552,8 +552,19 @@ void FlutterWindow::SetupDeviceChannel() {
                       read_double(*smap, "backgroundOpacity", 1.0);
                   slot.frame_width = read_double(*smap, "frameWidth", 260.0);
                   slot.frame_height = read_double(*smap, "frameHeight", 320.0);
-                  slot.tap_action =
-                      read_string(*smap, "tapAction", "open_gallery");
+                  const std::string default_tap =
+                      slot.kind == "birthday"
+                          ? "open_birthdays"
+                          : (slot.kind == "photo" ? "open_settings"
+                                                  : "open_gallery");
+                  std::string raw_tap =
+                      read_string(*smap, "tapAction", default_tap);
+                  if (slot.kind == "photo" &&
+                      (raw_tap == "open_gallery" ||
+                       raw_tap == "open_birthdays")) {
+                    raw_tap = "open_settings";
+                  }
+                  slot.tap_action = raw_tap;
                   slot.desktop_visible =
                       read_bool(*smap, "desktopWidgetVisible", false);
                   slot.always_on_top =

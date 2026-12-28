@@ -56,7 +56,6 @@ class _HomeWidgetSettingsScreenState
   HomeWidgetNativeStatus _nativeStatus = const HomeWidgetNativeStatus();
   _WidgetStudioTab _activeTab = _WidgetStudioTab.content;
   bool _isSyncing = false;
-  bool _isCloudSyncing = false;
   bool _didAutoOpenConfigure = false;
   String? _syncStatusText;
   List<HomeWidgetBirthdayInput> _cachedCalendarBirthdays = const [];
@@ -128,9 +127,6 @@ class _HomeWidgetSettingsScreenState
     if (initialId != null && initialId.isNotEmpty) {
       await HomeWidgetService.instance.selectSlot(initialId);
     }
-    if (Firebase.apps.isNotEmpty && (safeCurrentUserId() ?? '').isNotEmpty) {
-      unawaited(HomeWidgetService.instance.syncFromCloud());
-    }
     final status = await HomeWidgetService.instance.getNativeStatus();
     if (!mounted) return;
     setState(() => _nativeStatus = status);
@@ -146,96 +142,6 @@ class _HomeWidgetSettingsScreenState
         });
       }
     }
-  }
-
-  Future<void> _syncCloudNow() async {
-    if (_isCloudSyncing) return;
-    final uid = safeCurrentUserId() ?? '';
-    if (uid.isEmpty || Firebase.apps.isEmpty) {
-      AppSnackBar.warning(context, 'Sign in to sync widgets across devices.');
-      return;
-    }
-    setState(() => _isCloudSyncing = true);
-    try {
-      await HomeWidgetService.instance.syncFromCloud(force: true);
-      final status = await HomeWidgetService.instance.getNativeStatus();
-      if (!mounted) return;
-      setState(() => _nativeStatus = status);
-      final syncedSlots = HomeWidgetService.instance.currentConfig.effectiveSlots
-          .where((s) => s.syncToCloud)
-          .length;
-      AppSnackBar.success(
-        context,
-        'Synced $syncedSlots cloud-enabled widget${syncedSlots == 1 ? '' : 's'}.',
-        title: 'Cloud Synced',
-      );
-    } finally {
-      if (mounted) setState(() => _isCloudSyncing = false);
-    }
-  }
-
-  Future<void> _createNewWidget() async {
-    final spec = await showCreateWidgetSheet(context);
-    if (!mounted || spec == null) return;
-
-    if (spec.kind == HomeWidgetKind.birthday) {
-      setState(() {
-        _isSyncing = true;
-        _syncStatusText = 'Loading calendar birthdays & portraits...';
-      });
-      try {
-        final created = await HomeWidgetService.instance.createBirthdayWidgetSlot(
-          name: spec.name.isNotEmpty ? spec.name : null,
-          syncToCloud: spec.syncToCloud,
-        );
-        var count = 0;
-        try {
-          count = await syncBirthdaysFromWidgetRef(
-            ref,
-            slotId: created.slotId,
-            filter: 'all',
-          );
-        } catch (_) {}
-        final status = await HomeWidgetService.instance.getNativeStatus();
-        if (!mounted) return;
-        setState(() => _nativeStatus = status);
-        AppSnackBar.success(
-          context,
-          count > 0
-              ? 'Created "${created.name}" with $count birthday${count == 1 ? '' : 's'}.'
-              : 'Created "${created.name}".',
-          title: 'Birthday Widget Ready',
-        );
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isSyncing = false;
-            _syncStatusText = null;
-          });
-        }
-      }
-      return;
-    }
-
-    final created = await HomeWidgetService.instance.createWidgetSlot(
-      name: spec.name.isNotEmpty ? spec.name : null,
-      kind: spec.kind,
-      syncToCloud: spec.syncToCloud,
-    );
-    if (!mounted) return;
-    final status = await HomeWidgetService.instance.getNativeStatus();
-    if (!mounted) return;
-    setState(() {
-      _nativeStatus = status;
-      _activeTab = _WidgetStudioTab.content;
-    });
-    AppSnackBar.success(
-      context,
-      spec.kind == HomeWidgetKind.video
-          ? 'Created empty "${created.name}". Tap the widget to add a single video.'
-          : 'Created empty "${created.name}". Tap the widget to add photos, a bookmark, or galleries.',
-      title: 'Empty Widget Created',
-    );
   }
 
   Future<void> _openConfigureSheet(HomeWidgetSlot slot) async {
@@ -920,45 +826,6 @@ class _HomeWidgetSettingsScreenState
           ),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Sync Across Devices Now',
-            onPressed: _isCloudSyncing ? null : _syncCloudNow,
-            icon: _isCloudSyncing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFF38BDF8),
-                    ),
-                  )
-                : const Icon(
-                    Icons.cloud_sync_rounded,
-                    color: Color(0xFF38BDF8),
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: TextButton.icon(
-              onPressed: _isSyncing ? null : _createNewWidget,
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFFFD700),
-                backgroundColor:
-                    const Color(0xFFFFD700).withValues(alpha: 0.12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text(
-                'New Widget',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
       ),
       body: ValueListenableBuilder<HomeWidgetConfig>(
         valueListenable: HomeWidgetService.instance.configNotifier,
@@ -1321,15 +1188,6 @@ class _HomeWidgetSettingsScreenState
           spacing: 6,
           runSpacing: 6,
           children: [
-            _MiniMetaBadge(
-              icon: slot.syncToCloud
-                  ? Icons.cloud_done_rounded
-                  : Icons.phonelink_lock_rounded,
-              color: slot.syncToCloud
-                  ? const Color(0xFF38BDF8)
-                  : const Color(0xFFFFD700),
-              label: slot.syncToCloud ? 'Synced' : 'Local Only',
-            ),
             _MiniMetaBadge(
               icon: Icons.timer_outlined,
               color: Colors.white70,
@@ -2328,7 +2186,14 @@ class _HomeWidgetSettingsScreenState
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: HomeWidgetTapAction.all.map((action) {
+                  children: (slot.isPhotoWidget
+                          ? const [
+                              HomeWidgetTapAction.openSettings,
+                              HomeWidgetTapAction.nextItem,
+                              HomeWidgetTapAction.none,
+                            ]
+                          : HomeWidgetTapAction.all)
+                      .map((action) {
                     final selected = slot.tapAction == action;
                     return ChoiceChip(
                       label: Text(widgetTapActionLabel(action)),
@@ -2358,33 +2223,9 @@ class _HomeWidgetSettingsScreenState
           ),
         ]),
         const SizedBox(height: 18),
-        SettingsScreen.buildSectionTitle('INDEPENDENCE & DEVICE SYNC'),
+        SettingsScreen.buildSectionTitle('WIDGET ACTIONS'),
         const SizedBox(height: 10),
         SettingsScreen.buildCard([
-          _cardSwitchRow(
-            value: slot.syncToCloud,
-            activeColor: const Color(0xFF38BDF8),
-            title: 'Sync This Widget Across Devices',
-            subtitle: slot.syncToCloud
-                ? 'Playlist, theme & settings sync to your signed-in devices (current slide stays independent)'
-                : 'Local-only on this device — completely isolated from other devices',
-            onChanged: (v) => HomeWidgetService.instance.updatePreferences(
-              slotId: slot.slotId,
-              syncToCloud: v,
-            ),
-          ),
-          _rowDivider(indent: 14),
-          SettingsScreen.buildRow(
-            icon: Icons.cloud_sync_rounded,
-            iconColor: const Color(0xFF38BDF8),
-            title: _isCloudSyncing
-                ? 'Syncing Cloud Widget...'
-                : 'Sync Across Devices Now',
-            subtitle:
-                '${config.effectiveSlots.where((s) => s.syncToCloud).length} cloud-synced • ${config.effectiveSlots.where((s) => !s.syncToCloud).length} local-only',
-            onTap: _isCloudSyncing ? null : _syncCloudNow,
-          ),
-          _rowDivider(indent: 14),
           SettingsScreen.buildRow(
             icon: Icons.copy_rounded,
             iconColor: const Color(0xFFFFD700),
@@ -2699,7 +2540,7 @@ class _SlotLabelCol extends StatelessWidget {
           ),
         ),
         Text(
-          '$countLabel • ${slot.syncToCloud ? 'Synced' : 'Local'}',
+          countLabel,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(

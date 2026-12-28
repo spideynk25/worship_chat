@@ -9,6 +9,7 @@ class BookmarkModel {
   final String groupId;
   final String groupName;
   final DateTime bookmarkedAt;
+  final String? thumbnailUrl;
 
   BookmarkModel({
     required this.bookmarkId,
@@ -19,7 +20,15 @@ class BookmarkModel {
     required this.groupId,
     required this.groupName,
     required this.bookmarkedAt,
+    this.thumbnailUrl,
   });
+
+  /// Returns the lightweight thumbnail URL for grids when present, or falls
+  /// back to the full-resolution [imageUrl].
+  String get effectiveThumbnailUrl {
+    final thumb = thumbnailUrl?.trim() ?? '';
+    return thumb.isNotEmpty ? thumb : imageUrl;
+  }
 
   Map<String, dynamic> toMap() => {
         'bookmarkId': bookmarkId,
@@ -30,20 +39,26 @@ class BookmarkModel {
         'groupId': groupId,
         'groupName': groupName,
         'bookmarkedAt': bookmarkedAt.millisecondsSinceEpoch,
+        if (thumbnailUrl != null && thumbnailUrl!.trim().isNotEmpty)
+          'thumbnailUrl': thumbnailUrl!.trim(),
       };
 
-  factory BookmarkModel.fromMap(Map<String, dynamic> map) => BookmarkModel(
-        bookmarkId: map['bookmarkId'] ?? '',
-        userId: map['userId'] ?? '',
-        userName: map['userName'] ?? '',
-        userProfilePic: sanitizeMediaUrl(map['userProfilePic']?.toString()) ?? '',
-        imageUrl: sanitizeMediaUrl(map['imageUrl']?.toString()) ?? '',
-        groupId: map['groupId'] ?? '',
-        groupName: map['groupName'] ?? '',
-        bookmarkedAt: DateTime.fromMillisecondsSinceEpoch(
-          map['bookmarkedAt'] ?? 0,
-        ),
-      );
+  factory BookmarkModel.fromMap(Map<String, dynamic> map) {
+    final rawThumb = sanitizeMediaUrl(map['thumbnailUrl']?.toString());
+    return BookmarkModel(
+      bookmarkId: map['bookmarkId'] ?? '',
+      userId: map['userId'] ?? '',
+      userName: map['userName'] ?? '',
+      userProfilePic: sanitizeMediaUrl(map['userProfilePic']?.toString()) ?? '',
+      imageUrl: sanitizeMediaUrl(map['imageUrl']?.toString()) ?? '',
+      groupId: map['groupId'] ?? '',
+      groupName: map['groupName'] ?? '',
+      bookmarkedAt: DateTime.fromMillisecondsSinceEpoch(
+        map['bookmarkedAt'] ?? 0,
+      ),
+      thumbnailUrl: (rawThumb != null && rawThumb.isNotEmpty) ? rawThumb : null,
+    );
+  }
 }
 
 /// Collapses legacy per-user duplicate bookmark entries that point to the

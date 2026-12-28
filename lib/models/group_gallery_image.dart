@@ -29,6 +29,9 @@ class GroupGalleryImage extends HiveObject {
   @HiveField(7)
   final String mediaType; // 'image' or 'video'
 
+  @HiveField(8)
+  final String? thumbnailUrl;
+
   GroupGalleryImage({
     required this.imageId,
     required this.groupId,
@@ -38,7 +41,15 @@ class GroupGalleryImage extends HiveObject {
     required this.uploadedAt,
     this.caption,
     this.mediaType = 'image',
+    this.thumbnailUrl,
   });
+
+  /// Returns the lightweight thumbnail URL for grids when present, or falls
+  /// back to the full-resolution [imageUrl].
+  String get effectiveThumbnailUrl {
+    final thumb = thumbnailUrl?.trim() ?? '';
+    return thumb.isNotEmpty ? thumb : imageUrl;
+  }
 
   bool get isVideo =>
       mediaType == 'video' ||
@@ -62,11 +73,14 @@ class GroupGalleryImage extends HiveObject {
       'uploadedAt': uploadedAt.millisecondsSinceEpoch,
       'caption': caption,
       'mediaType': mediaType,
+      if (thumbnailUrl != null && thumbnailUrl!.trim().isNotEmpty)
+        'thumbnailUrl': thumbnailUrl!.trim(),
     };
   }
 
   factory GroupGalleryImage.fromMap(Map<String, dynamic> map) {
     final url = sanitizeMediaUrl(map['imageUrl']?.toString()) ?? '';
+    final rawThumb = sanitizeMediaUrl(map['thumbnailUrl']?.toString());
     final detectedIsVideo = url.contains('/video/upload') ||
         url.toLowerCase().endsWith('.mp4') ||
         url.toLowerCase().endsWith('.mov') ||
@@ -84,6 +98,7 @@ class GroupGalleryImage extends HiveObject {
           : DateTime.now(),
       caption: map['caption'],
       mediaType: map['mediaType'] ?? (detectedIsVideo ? 'video' : 'image'),
+      thumbnailUrl: (rawThumb != null && rawThumb.isNotEmpty) ? rawThumb : null,
     );
   }
 
@@ -96,6 +111,7 @@ class GroupGalleryImage extends HiveObject {
     DateTime? uploadedAt,
     String? caption,
     String? mediaType,
+    String? thumbnailUrl,
   }) {
     return GroupGalleryImage(
       imageId: imageId ?? this.imageId,
@@ -106,6 +122,7 @@ class GroupGalleryImage extends HiveObject {
       uploadedAt: uploadedAt ?? this.uploadedAt,
       caption: caption ?? this.caption,
       mediaType: mediaType ?? this.mediaType,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
     );
   }
 }

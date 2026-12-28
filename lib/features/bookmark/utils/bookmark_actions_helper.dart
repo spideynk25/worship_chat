@@ -216,7 +216,13 @@ Future<bool> openWidgetGalleryTarget({
   WidgetRef? ref,
   NavigatorState? navigator,
 }) async {
-  if (target.openSettings) {
+  final cleanSlotId = target.slotId.trim();
+  final matchedSlot = cleanSlotId.isNotEmpty
+      ? HomeWidgetService.instance.currentConfig.effectiveSlots
+          .where((s) => s.slotId == cleanSlotId)
+          .firstOrNull
+      : null;
+  if (target.openSettings || (matchedSlot != null && matchedSlot.isPhotoWidget)) {
     return _openWidgetSettingsScreen(
       context: context,
       target: target,
