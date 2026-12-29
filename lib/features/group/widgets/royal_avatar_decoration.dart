@@ -447,11 +447,14 @@ class _StardustVortexPainter extends CustomPainter {
     required double alpha,
     required Color accentColor,
   }) {
-    // Outer aura glow
-    final auraPaint = Paint()
-      ..color = accentColor.withValues(alpha: (alpha * 0.60).clamp(0.0, 1.0))
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
-    canvas.drawCircle(pos, size * 1.5, auraPaint);
+    // Lightweight concentric glow avoids 24 GPU MaskFilter.blur passes per avatar frame.
+    final outerAuraPaint = Paint()
+      ..color = accentColor.withValues(alpha: (alpha * 0.22).clamp(0.0, 1.0));
+    canvas.drawCircle(pos, size * 1.9, outerAuraPaint);
+
+    final innerAuraPaint = Paint()
+      ..color = accentColor.withValues(alpha: (alpha * 0.50).clamp(0.0, 1.0));
+    canvas.drawCircle(pos, size * 1.25, innerAuraPaint);
 
     // Inner bright/white core
     final corePaint = Paint()

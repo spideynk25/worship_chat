@@ -862,9 +862,15 @@ class FirebaseNotificationService {
             (data['messageId'] ?? data['id'])?.toString().trim();
 
         DateTime timeSent = DateTime.now();
-        if (data['timeSent'] != null) {
-          timeSent =
-              DateTime.tryParse(data['timeSent'].toString()) ?? DateTime.now();
+        final rawTime = data['timeSent'];
+        if (rawTime != null) {
+          final rawTimeStr = rawTime.toString().trim();
+          final epochMs = int.tryParse(rawTimeStr);
+          if (epochMs != null && epochMs > 0) {
+            timeSent = DateTime.fromMillisecondsSinceEpoch(epochMs);
+          } else {
+            timeSent = DateTime.tryParse(rawTimeStr) ?? DateTime.now();
+          }
         }
 
         final rawText = (data['text'] ?? data['body'] ?? '').toString();
@@ -986,9 +992,15 @@ class FirebaseNotificationService {
         if (senderId.isNotEmpty && senderId == currentUserId) return;
 
         DateTime timeSent = DateTime.now();
-        if (data['timeSent'] != null) {
-          timeSent =
-              DateTime.tryParse(data['timeSent'].toString()) ?? DateTime.now();
+        final rawTime = data['timeSent'];
+        if (rawTime != null) {
+          final rawTimeStr = rawTime.toString().trim();
+          final epochMs = int.tryParse(rawTimeStr);
+          if (epochMs != null && epochMs > 0) {
+            timeSent = DateTime.fromMillisecondsSinceEpoch(epochMs);
+          } else {
+            timeSent = DateTime.tryParse(rawTimeStr) ?? DateTime.now();
+          }
         }
 
         final rawText = (data['text'] ?? data['body'] ?? '').toString();
@@ -1111,7 +1123,10 @@ class FirebaseNotificationService {
       if (existingIndex >= 0) {
         final existing = contactMaps[existingIndex];
         final existingMs = (existing['timeSent'] as num?)?.toInt() ?? 0;
-        if (incomingMs >= existingMs) {
+        if (incomingMs > existingMs ||
+            (incomingMs == existingMs &&
+                lastMessage.isNotEmpty &&
+                existing['lastMessage']?.toString() != lastMessage)) {
           if (lastMessage.isNotEmpty) existing['lastMessage'] = lastMessage;
           existing['timeSent'] = incomingMs;
           existing['unseenCount'] = effectiveUnseen;

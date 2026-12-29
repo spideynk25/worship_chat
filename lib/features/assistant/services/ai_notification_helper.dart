@@ -45,7 +45,6 @@ class AiNotificationContext {
 }
 
 class _CharacterNotifStyle {
-  final String emoji;
   final String updateReadyTitle;
   final String updateRequiredTitle;
   final String updateReadyLine;
@@ -56,7 +55,6 @@ class _CharacterNotifStyle {
   final String genericLeadIn;
 
   const _CharacterNotifStyle({
-    required this.emoji,
     required this.updateReadyTitle,
     required this.updateRequiredTitle,
     required this.updateReadyLine,
@@ -74,59 +72,54 @@ class _CharacterNotifStyle {
 class AiNotificationHelper {
   AiNotificationHelper._();
 
-  static const String _fuckToyEmblem = '🖤';
-  static final Map<AiCharacterId, File> _avatarCache = {};
-  static final Map<AiCharacterId, Future<File?>> _inFlightAvatars = {};
+  static final Map<String, File> _avatarCache = {};
+  static final Map<String, Future<File?>> _inFlightAvatars = {};
 
   static const Map<AiCharacterId, _CharacterNotifStyle> _styles = {
     AiCharacterId.sakura: _CharacterNotifStyle(
-      emoji: _fuckToyEmblem,
-      updateReadyTitle: '$_fuckToyEmblem Sakura: Worship Chat v{ver} is ready!',
-      updateRequiredTitle: '$_fuckToyEmblem Sakura: Required Update v{ver}!',
+      updateReadyTitle: 'Sakura: Worship Chat v{ver} is ready',
+      updateRequiredTitle: 'Sakura: Required Update v{ver}',
       updateReadyLine:
-          "Worship Chat v{ver} is ready for Queen Anupama's sanctuary — let's update!",
+          "Worship Chat v{ver} is ready for Queen Anupama's sanctuary — let's update.",
       updateRequiredLine:
-          'Right away! Worship Chat v{ver} is a required update for Queen Anupama.',
-      wishTitlePrefix: '$_fuckToyEmblem Sakura: Mistress Wish Reminder',
+          'Worship Chat v{ver} is a required update for Queen Anupama.',
+      wishTitlePrefix: 'Sakura: Mistress Wish Reminder',
       wishLeadIn: "Queen Anupama's Fuck Toy reminder — ",
       progressLeadIn: 'Handling for Queen Anupama — ',
       genericLeadIn: 'Sakura (Fuck Toy of Queen Anupama) — ',
     ),
     AiCharacterId.hinata: _CharacterNotifStyle(
-      emoji: _fuckToyEmblem,
-      updateReadyTitle: '$_fuckToyEmblem Hinata: Update v{ver} Available',
-      updateRequiredTitle: '$_fuckToyEmblem Hinata: Important Update v{ver}',
+      updateReadyTitle: 'Hinata: Update v{ver} Available',
+      updateRequiredTitle: 'Hinata: Important Update v{ver}',
       updateReadyLine:
           "Worship Chat v{ver} is ready whenever you'd like to update for Queen Priyanka.",
       updateRequiredLine:
           'An important Worship Chat update (v{ver}) is needed right away for Queen Priyanka.',
-      wishTitlePrefix: '$_fuckToyEmblem Hinata: Mistress Wish Reminder',
+      wishTitlePrefix: 'Hinata: Mistress Wish Reminder',
       wishLeadIn: "Queen Priyanka's Fuck Toy reminder — ",
       progressLeadIn: 'Carefully handling for Queen Priyanka — ',
       genericLeadIn: 'Hinata (Fuck Toy of Queen Priyanka) — ',
     ),
     AiCharacterId.nami: _CharacterNotifStyle(
-      emoji: _fuckToyEmblem,
-      updateReadyTitle: '$_fuckToyEmblem Nami: Worship Chat v{ver} Ready!',
-      updateRequiredTitle: '$_fuckToyEmblem Nami: Required Update v{ver}!',
+      updateReadyTitle: 'Nami: Worship Chat v{ver} Ready',
+      updateRequiredTitle: 'Nami: Required Update v{ver}',
       updateReadyLine:
-          "Worship Chat v{ver} is out for Queen Pooja's sanctuary — let's grab it!",
+          "Worship Chat v{ver} is out for Queen Pooja's sanctuary — let's grab it.",
       updateRequiredLine:
-          'Important update! Upgrade to Worship Chat v{ver} right now for Queen Pooja.',
-      wishTitlePrefix: '$_fuckToyEmblem Nami: Mistress Wish Reminder',
+          'Important update: upgrade to Worship Chat v{ver} right now for Queen Pooja.',
+      wishTitlePrefix: 'Nami: Mistress Wish Reminder',
       wishLeadIn: "Queen Pooja's Fuck Toy reminder — ",
       progressLeadIn: 'Taking care of this for Queen Pooja — ',
       genericLeadIn: 'Nami (Fuck Toy of Queen Pooja) — ',
     ),
     AiCharacterId.makima: _CharacterNotifStyle(
-      emoji: _fuckToyEmblem,
-      updateReadyTitle: '$_fuckToyEmblem Makima: Update v{ver} Ready',
-      updateRequiredTitle: '$_fuckToyEmblem Makima: Mandatory Update v{ver}',
+      updateReadyTitle: 'Makima: Update v{ver} Ready',
+      updateRequiredTitle: 'Makima: Mandatory Update v{ver}',
       updateReadyLine:
           "Worship Chat v{ver} is waiting for Queen Rashmika whenever you're ready.",
       updateRequiredLine:
           'Worship Chat v{ver} is required now for Queen Rashmika. Allow me to apply it.',
-      wishTitlePrefix: '$_fuckToyEmblem Makima: Mistress Wish Reminder',
+      wishTitlePrefix: 'Makima: Mistress Wish Reminder',
       wishLeadIn: "Queen Rashmika's Fuck Toy reminder — ",
       progressLeadIn: 'Arranging cleanly for Queen Rashmika — ',
       genericLeadIn: 'Makima (Fuck Toy of Queen Rashmika) — ',
@@ -162,50 +155,58 @@ class AiNotificationHelper {
     }
   }
 
-  /// Resolves and caches a circular PNG portrait file for [profile].
-  /// Uses an in-memory cache so rapid progress updates never re-decode assets.
+  /// Resolves and caches a face-framed circular PNG portrait file for [profile]
+  /// matching the selected [outfit]. Uses an in-memory cache so rapid progress
+  /// updates never re-decode assets.
   static Future<File?> resolveAvatarFile(
     AiCharacterProfile profile, {
+    AiAvatarOutfit outfit = AiAvatarOutfit.classic,
     Directory? cacheDirOverride,
     AssetBundle? assetBundleOverride,
   }) async {
+    final assetPath = profile.assetPathForMood(
+      AiCompanionAvatarMood.idle,
+      outfit: outfit,
+    );
     if (cacheDirOverride == null && assetBundleOverride == null) {
-      final cached = _avatarCache[profile.id];
+      final cached = _avatarCache[assetPath];
       if (cached != null && cached.existsSync() && cached.lengthSync() > 0) {
         return cached;
       }
-      final existingFuture = _inFlightAvatars[profile.id];
+      final existingFuture = _inFlightAvatars[assetPath];
       if (existingFuture != null) {
         return existingFuture;
       }
     }
 
     final future = _createAndCacheAvatar(
-      profile,
+      assetPath,
       cacheDirOverride: cacheDirOverride,
       assetBundleOverride: assetBundleOverride,
     );
 
     if (cacheDirOverride == null && assetBundleOverride == null) {
-      _inFlightAvatars[profile.id] = future;
-      future.whenComplete(() => _inFlightAvatars.remove(profile.id));
+      _inFlightAvatars[assetPath] = future;
+      future.whenComplete(() => _inFlightAvatars.remove(assetPath));
     }
 
     return future;
   }
 
   static Future<File?> _createAndCacheAvatar(
-    AiCharacterProfile profile, {
+    String assetPath, {
     Directory? cacheDirOverride,
     AssetBundle? assetBundleOverride,
   }) async {
     final file = await NotificationMediaHelper.createCircularAvatarFromAsset(
-      assetPath: profile.assetPath,
+      assetPath: assetPath,
+      cropFraction: 0.76,
+      verticalAlign: 0.03,
       cacheDirOverride: cacheDirOverride,
       assetBundleOverride: assetBundleOverride,
     );
     if (file != null && cacheDirOverride == null && assetBundleOverride == null) {
-      _avatarCache[profile.id] = file;
+      _avatarCache[assetPath] = file;
     }
     return file;
   }
@@ -235,6 +236,7 @@ class AiNotificationHelper {
     final avatarFile = includeAvatar
         ? await resolveAvatarFile(
             profile,
+            outfit: settings.outfit,
             cacheDirOverride: cacheDirOverride,
             assetBundleOverride: assetBundleOverride,
           )
@@ -267,8 +269,8 @@ class AiNotificationHelper {
 
     if (!context.enabled) {
       final title = forceUpdate
-          ? '⚡ Required Update: Worship Chat v$cleanVersion'
-          : '✨ Worship Chat v$cleanVersion Available';
+          ? 'Required Update: Worship Chat v$cleanVersion'
+          : 'Worship Chat v$cleanVersion Available';
       final body = trimmedNotes.isNotEmpty
           ? trimmedNotes
           : 'Tap to download and install Build $versionCode.';
@@ -349,7 +351,7 @@ class AiNotificationHelper {
         : '';
 
     return AiNotificationCopy(
-      title: '${style.emoji} ${context.profile.shortName}: $rawTitle$pctText',
+      title: '${context.profile.shortName}: $rawTitle$pctText',
       body: '${style.progressLeadIn}$rawMessage',
       summaryText: '${context.profile.name} • ${context.profile.sanctuaryRole}',
     );
@@ -375,7 +377,7 @@ class AiNotificationHelper {
         .startsWith(context.profile.shortName.toLowerCase());
     final title = hasCharacterPrefix
         ? trimmedTitle
-        : '${style.emoji} ${context.profile.shortName}: $trimmedTitle';
+        : '${context.profile.shortName}: $trimmedTitle';
 
     return AiNotificationCopy(
       title: title,

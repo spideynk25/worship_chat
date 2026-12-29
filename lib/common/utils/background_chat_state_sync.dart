@@ -44,7 +44,9 @@ class BackgroundChatStateSync {
     required String messageType,
     required String text,
     String? fileMessageData,
+    bool isDeleted = false,
   }) {
+    if (isDeleted) return 'This message was deleted';
     final trimmedText = text.trim();
     switch (messageType.trim().toLowerCase()) {
       case 'image':

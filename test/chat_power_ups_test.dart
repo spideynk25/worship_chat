@@ -417,9 +417,12 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'grace');
-      await tester.pumpAndSettle();
-
+      await tester.pump();
+      // Match counter updates immediately before the debounced jump fires
       expect(find.text('2/2'), findsOneWidget);
+      expect(jumpedIds, isEmpty);
+
+      await tester.pump(const Duration(milliseconds: 220));
       expect(jumpedIds.last, 'a3');
 
       await tester.tap(find.byTooltip('Older match'));
@@ -438,6 +441,91 @@ void main() {
       await tester.tap(find.text('First grace note', findRichText: true));
       await tester.pumpAndSettle();
       expect(jumpedIds.last, 'a1');
+
+      controller.dispose();
+    });
+
+    testWidgets('ChatSearchToolbar debounces auto-jump during rapid typing and uses fast media parsing', (tester) async {
+      final jumpedIds = <String>[];
+      final t0 = DateTime(2026, 1, 1, 9, 0);
+      final messages = List.generate(
+        500,
+        (i) => ChatMessageSummary(
+          messageId: 'm_$i',
+          senderId: i.isEven ? 'u1' : 'u2',
+          senderLabel: i.isEven ? 'You' : 'Pooja',
+          text: i == 42
+              ? 'Special lantern prayer'
+              : (i % 3 == 0
+                  ? 'https://res.cloudinary.com/demo/image/upload/v$i/img.jpg'
+                  : 'Regular message $i'),
+          messageType: i % 3 == 0 ? 'image' : 'text',
+          fileMessageData: i % 3 == 0
+              ? '{"url":"https://res.cloudinary.com/demo/image/upload/v$i/img.jpg","groupId":"grp_${i ~/ 4}"}'
+              : null,
+          timeSent: t0.add(Duration(seconds: i)),
+          isMyMessage: i.isEven,
+        ),
+      );
+
+      final controller = ChatPowerUpController()
+        ..attachJumpHandler(jumpedIds.add)
+        ..updateMessages(messages)
+        ..openSearch();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ChatSearchToolbar(controller: controller),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), 'lan');
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.enterText(find.byType(TextField), 'lant');
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.enterText(find.byType(TextField), 'lantern');
+      await tester.pump();
+
+      // Instant match counter update, zero mid-typing scroll jumps
+      expect(find.text('1/1'), findsOneWidget);
+      expect(jumpedIds, isEmpty);
+
+      // Single debounced jump fires once after typing pauses
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(jumpedIds, ['m_42']);
+
+      // Fast media helpers handle plain URLs and JSON wrappers identically
+      expect(
+        ChatPowerUpHelper.extractMediaGroupId(
+          'https://res.cloudinary.com/demo/image/upload/v1/plain.jpg',
+        ),
+        isNull,
+      );
+      expect(
+        ChatPowerUpHelper.extractAttachmentUrl(
+          'https://res.cloudinary.com/demo/image/upload/v1/plain.jpg',
+        ),
+        'https://res.cloudinary.com/demo/image/upload/v1/plain.jpg',
+      );
+      expect(
+        ChatPowerUpHelper.extractMediaGroupId(
+          '{"url":"https://example.com/a.jpg","groupId":"g42"}',
+        ),
+        'g42',
+      );
+      expect(
+        ChatPowerUpHelper.extractAttachmentUrl(
+          '{"url":"https://example.com/a.jpg","groupId":"g42"}',
+        ),
+        'https://example.com/a.jpg',
+      );
 
       controller.dispose();
     });

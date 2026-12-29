@@ -74,6 +74,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   final Set<String> _dismissedBannerEventIds = {};
   late final Stream<GroupModel> _groupStream;
   late final Stream<Map<String, String>> _groupTypingStream;
+  late final Stream<List<Event>> _eventsStream;
   GroupModel? _currentGroup;
   StreamSubscription<GroupModel>? _groupSubscription;
   String? _currentChatBackgroundUrl;
@@ -599,6 +600,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     _loadCachedBackground();
     _groupController = ref.read(groupControllerProvider);
     _groupTypingStream = _groupController.getGroupTypingStatus(widget.groupId);
+    _eventsStream = ref.read(eventRepositoryProvider).eventsStream();
     WidgetsBinding.instance.addObserver(this);
     RoleplayService.instance.addListener(_onRoleplayServiceUpdated);
     _groupStream = FirebaseFirestore.instance
@@ -612,6 +614,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
         .cast<GroupModel>();
     _groupSubscription = _groupStream.listen((group) {
       if (mounted) {
+        final streamBg = group.chatBackgroundUrl;
+        final bgChanged = streamBg != null &&
+            streamBg.isNotEmpty &&
+            streamBg != _currentChatBackgroundUrl;
+        if (bgChanged) {
+          SharedPreferences.getInstance().then((prefs) {
+            prefs.setString('group_bg_${widget.groupId}', streamBg);
+          }).catchError((_) {});
+        }
         if (_currentGroup?.name != group.name ||
             _currentGroup?.groupPic != group.groupPic ||
             _currentGroup?.chatBackgroundUrl != group.chatBackgroundUrl ||
@@ -619,9 +630,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
             _currentGroup?.queendom != group.queendom ||
             _currentGroup?.wish != group.wish ||
             _currentGroup?.roleplayIntervalSeconds != group.roleplayIntervalSeconds ||
-            !listEquals(_currentGroup?.membersUid, group.membersUid)) {
+            !listEquals(_currentGroup?.membersUid, group.membersUid) ||
+            bgChanged) {
           setState(() {
             _currentGroup = group;
+            if (bgChanged) {
+              _currentChatBackgroundUrl = streamBg;
+            }
           });
         }
       }
@@ -1596,11 +1611,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
             stream: _groupStream,
             builder: (context, snapshot) {
               final streamBg = snapshot.data?.chatBackgroundUrl;
-              if (streamBg != null && streamBg.isNotEmpty) {
-                SharedPreferences.getInstance().then((prefs) {
-                  prefs.setString('group_bg_${widget.groupId}', streamBg);
-                }).catchError((_) {});
-              }
               final effectiveBg = sanitizeMediaUrl(
                 (streamBg != null && streamBg.isNotEmpty)
                     ? streamBg
@@ -1714,7 +1724,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
 
   Widget _buildGroupBirthdayMention() {
     return StreamBuilder<List<Event>>(
-      stream: ref.watch(eventRepositoryProvider).eventsStream(),
+      stream: _eventsStream,
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data == null) {
           return const SizedBox.shrink();

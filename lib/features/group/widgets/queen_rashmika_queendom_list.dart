@@ -1003,7 +1003,6 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                     fallbackText: widget.group.effectiveLivingPlace,
                   ),
                   accentColor: color,
-                  enableAnimation: false,
                   badge: QueendomFamilyEmblemHelper.buildFamilyEmblemBadge(
                     family: widget.group.family,
                     fallbackText: widget.group.effectiveLivingPlace,

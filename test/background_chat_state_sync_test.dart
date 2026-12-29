@@ -108,6 +108,14 @@ void main() {
       ),
       '🎭 Roleplay photo',
     );
+    expect(
+      BackgroundChatStateSync.formatLastMessagePreview(
+        messageType: 'image',
+        text: '',
+        isDeleted: true,
+      ),
+      'This message was deleted',
+    );
   });
 
   test('syncPendingBackgroundSummariesToHive merges 1-to-1 updates and sorts newest first', () async {
@@ -404,5 +412,40 @@ void main() {
     // Ensure listener helpers execute safely even with no mounted UI streams.
     ChatRepository.notifyContactListChanged();
     GroupRepository.notifyGroupListsChanged();
+  });
+
+  test('ingestNotificationDataIntoHive parses epoch-millis timeSent strings accurately', () async {
+    final sentAt = DateTime(2026, 12, 29, 9, 40, 0);
+    await FirebaseNotificationService.ingestNotificationDataIntoHive({
+      'type': 'chat',
+      'senderUid': 'anu_uid',
+      'receiverId': 'user_me_123',
+      'name': 'Anu Rashmika',
+      'messageId': 'msg_epoch_1',
+      'messageType': 'text',
+      'text': 'Epoch timestamp test',
+      'timeSent': sentAt.millisecondsSinceEpoch.toString(),
+    });
+
+    final contactsBox = Hive.box('contacts_cache');
+    final raw = contactsBox.get('user_chats_user_me_123') as List;
+    final anu = Map<String, dynamic>.from(raw.single as Map);
+    expect(anu['lastMessage'], 'Epoch timestamp test');
+    expect(anu['timeSent'], sentAt.millisecondsSinceEpoch);
+
+    // Same-timestamp update with new preview must overwrite previous text.
+    await FirebaseNotificationService.ingestNotificationDataIntoHive({
+      'type': 'chat',
+      'senderUid': 'anu_uid',
+      'receiverId': 'user_me_123',
+      'name': 'Anu Rashmika',
+      'messageId': 'msg_epoch_2',
+      'messageType': 'text',
+      'text': 'Updated text at same ms',
+      'timeSent': sentAt.millisecondsSinceEpoch.toString(),
+    });
+    final updatedRaw = contactsBox.get('user_chats_user_me_123') as List;
+    final updatedAnu = Map<String, dynamic>.from(updatedRaw.single as Map);
+    expect(updatedAnu['lastMessage'], 'Updated text at same ms');
   });
 }

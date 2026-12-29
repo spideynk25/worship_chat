@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer';
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -20,6 +18,7 @@ import 'package:worship_chat/features/chat/widgets/delete_message_dialog.dart';
 import 'package:worship_chat/features/chat/widgets/media_group_widget.dart';
 import 'package:worship_chat/features/chat/widgets/sender_message_card.dart';
 import 'package:worship_chat/features/group/controller/group_controller.dart';
+import 'package:worship_chat/features/group/repository/group_repository.dart';
 import 'package:worship_chat/models/group_chat_message_model.dart';
 import 'package:worship_chat/colors.dart';
 import 'package:worship_chat/common/widgets/user_avatar.dart';
@@ -53,7 +52,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
   final ScrollController messageController = ScrollController();
   final ChatScrollToBottomController _scrollBottomController =
       ChatScrollToBottomController();
-  final Set<String> _processedMessages = {};
+  final Set<String> _seenRequestedMessageIds = {};
   bool _isAtBottom = true;
   String? _lastMessageId;
   String _currentUserProfilePic = "";
@@ -170,6 +169,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
       _hasRecordedInitialIds = false;
       _initialMessageIds.clear();
       _newlyArrivedIds.clear();
+      _seenRequestedMessageIds.clear();
       _messageKeys.clear();
       _scrollBottomController.reset();
       _loadInitialCachedMessages();
@@ -436,21 +436,20 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
         final rows = computeVisibleRows();
         for (int i = 0; i < rows.length; i++) {
           if (rows[i].messages.any((m) => m.messageId == targetMessageId)) {
+            final primaries = rows
+                .map((r) => r.messages.first.messageId)
+                .toList(growable: false);
             return ChatRowLookup(
               rowCount: rows.length,
               targetRowIndex: i,
               primaryMessageId: rows[i].messages.first.messageId,
+              orderedPrimaryIds: primaries,
             );
           }
         }
         return null;
       },
-      orderedPrimaryIds: () {
-        final rows = computeVisibleRows();
-        return rows
-            .map((r) => r.messages.first.messageId)
-            .toList(growable: false);
-      },
+      orderedPrimaryIds: () => const [],
     );
   }
 
@@ -474,7 +473,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
       if (uid != null && uid.isNotEmpty) return uid;
     } catch (_) {}
     final providerUid = listen
-        ? ref.watch(userDataAuthProvider).value?.uid
+        ? ref.watch(userDataAuthProvider.select((v) => v.value?.uid))
         : ref.read(userDataAuthProvider).value?.uid;
     if (providerUid != null && providerUid.isNotEmpty) return providerUid;
     try {
@@ -484,25 +483,6 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
       }
     } catch (_) {}
     return null;
-  }
-
-  void _markMessageAsSeen(GroupChatMessageModel message) {
-    final currentUserId = _resolveCurrentUserId();
-
-    if (currentUserId != null &&
-        message.senderId != currentUserId &&
-        !message.isSeen &&
-        !_processedMessages.contains(message.messageId)) {
-      _processedMessages.add(message.messageId);
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref
-              .read(groupControllerProvider)
-              .setChatMessageSeen(context, widget.groupId, message.messageId);
-        }
-      });
-    }
   }
 
   void _scrollToBottom() {
@@ -551,31 +531,15 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
     return currentDate != previousDate;
   }
 
-  // ✅ Check if delivery, sending, seen, text, fileMessageData, or reactions changed on any message
-  bool _hasDeliveryOrSeenStatusChanged(List<GroupChatMessageModel> newMessages) {
-    if (_displayMessages.length != newMessages.length) return true;
-    for (int i = 0; i < newMessages.length; i++) {
-      final oldMsg = _displayMessages[i];
-      final newMsg = newMessages[i];
-      if (oldMsg.messageId != newMsg.messageId ||
-          oldMsg.messageType != newMsg.messageType ||
-          oldMsg.text != newMsg.text ||
-          oldMsg.fileMessageData != newMsg.fileMessageData ||
-          oldMsg.isEdited != newMsg.isEdited ||
-          oldMsg.isDeleted != newMsg.isDeleted ||
-          oldMsg.isPinned != newMsg.isPinned ||
-          oldMsg.pinnedAt != newMsg.pinnedAt ||
-          oldMsg.pinnedBy != newMsg.pinnedBy ||
-          !mapEquals(oldMsg.reactions, newMsg.reactions)) {
-        return true;
-      }
-      if (oldMsg.isSeen != newMsg.isSeen ||
-          oldMsg.isDelivered != newMsg.isDelivered ||
-          oldMsg.isSending != newMsg.isSending) {
-        return true;
-      }
-    }
-    return false;
+  bool _hasDeliveryOrSeenStatusChanged(
+    List<GroupChatMessageModel> newMessages,
+    String? currentUserId,
+  ) {
+    return GroupRepository.hasGroupMessageListChanged(
+      _displayMessages,
+      newMessages,
+      currentUserId: currentUserId,
+    );
   }
 
   void _onNewMessages(List<GroupChatMessageModel> newMessages) {
@@ -583,10 +547,20 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
 
     final currentUserId = _resolveCurrentUserId();
     if (currentUserId != null) {
-      final hasUnseenIncoming = newMessages.any(
-        (m) => m.senderId != currentUserId && !m.isSeen,
-      );
-      if (hasUnseenIncoming) {
+      final newlyUnseenIds = <String>[];
+      for (final m in newMessages) {
+        if (m.senderId != currentUserId &&
+            !m.isSeen &&
+            _seenRequestedMessageIds.add(m.messageId)) {
+          newlyUnseenIds.add(m.messageId);
+        }
+      }
+      if (newlyUnseenIds.isNotEmpty) {
+        if (_seenRequestedMessageIds.length > 500) {
+          _seenRequestedMessageIds
+            ..clear()
+            ..addAll(newlyUnseenIds);
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             ref
@@ -597,11 +571,11 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
       }
     }
 
-    // Skip redundant rebuild if incoming messages have no visual changes
-    if (_displayMessages.isNotEmpty && !_hasDeliveryOrSeenStatusChanged(newMessages)) {
+    // Skip redundant rebuild & power-up refresh if incoming messages have no visual changes
+    if (_displayMessages.isNotEmpty &&
+        !_hasDeliveryOrSeenStatusChanged(newMessages, currentUserId)) {
       _displayMessages = newMessages; // Silently update backing models
       _isInitialLoad = false;
-      _pushPowerUpMessages();
       return;
     }
 
@@ -610,7 +584,6 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
     final oldMessageCount = _displayMessages.length;
     final hasNewMessage = newMessages.length > oldMessageCount ||
         (newMessages.isNotEmpty && newLastMessageId != _lastMessageId);
-    final hasStatusChanges = _hasDeliveryOrSeenStatusChanged(newMessages);
     final addedCount = newMessages.length - _prevTotalMessages;
 
     int newTailCount = 0;
@@ -630,6 +603,9 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
     } else {
       for (final m in newMessages) {
         if (!_initialMessageIds.contains(m.messageId)) {
+          if (_newlyArrivedIds.length > 200) {
+            _newlyArrivedIds.clear();
+          }
           _newlyArrivedIds.add(m.messageId);
           _initialMessageIds.add(m.messageId);
         }
@@ -650,7 +626,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
     });
     _pushPowerUpMessages();
 
-    if (_isAtBottom && (hasNewMessage || hasStatusChanges)) {
+    if (_isAtBottom && hasNewMessage) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToBottom();
       });
@@ -810,16 +786,8 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
 
               if (currentUserId == null) return const SizedBox.shrink();
 
-              for (final m in row.messages) {
-                _markMessageAsSeen(m);
-              }
-
-              final rowReactionsKey = row.messages
-                  .map((m) =>
-                      '${m.isPinned}:${m.reactions.entries.map((e) => '${e.key}:${e.value}').join(',')}')
-                  .join(';');
-
-              final isNewlyArrived = row.messages.any((m) => _newlyArrivedIds.remove(m.messageId)) ||
+              final isNewlyArrived =
+                  row.messages.any((m) => _newlyArrivedIds.contains(m.messageId)) ||
                   (index == 0 &&
                       (DateTime.now()
                               .difference(row.messages.last.timeSent)
@@ -841,9 +809,7 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
               final rowWidget = RepaintBoundary(
                 key: ValueKey('group_item_$primaryMsgId'),
                 child: _GroupMessageItemWidget(
-                  key: ValueKey(
-                    '${row.key}_$rowReactionsKey',
-                  ),
+                  key: ValueKey('row_${row.key}'),
                   row: row,
                   isNewlySent: isNewlyArrived,
                   currentUserId: currentUserId,
@@ -937,27 +903,11 @@ class _GroupChatListWidgetState extends ConsumerState<GroupChatListWidget>
   }
 }
 
-String? _getGroupMediaId(String? fileMessageData) {
-  if (fileMessageData == null) return null;
-  try {
-    final map = jsonDecode(fileMessageData);
-    if (map is Map && map.containsKey('groupId')) {
-      return map['groupId']?.toString();
-    }
-  } catch (_) {}
-  return null;
-}
+String? _getGroupMediaId(String? fileMessageData) =>
+    ChatPowerUpHelper.extractMediaGroupId(fileMessageData);
 
-String _extractGroupFileUrl(String? fileMessageData) {
-  if (fileMessageData == null || fileMessageData.isEmpty) return '';
-  try {
-    final map = jsonDecode(fileMessageData);
-    if (map is Map && map.containsKey('url')) {
-      return map['url']?.toString() ?? '';
-    }
-  } catch (_) {}
-  return fileMessageData;
-}
+String _extractGroupFileUrl(String? fileMessageData) =>
+    ChatPowerUpHelper.extractAttachmentUrl(fileMessageData);
 
 /// A logical chat row in group chat – may contain 1 message or several grouped media messages.
 class _GroupChatRow {
@@ -975,7 +925,7 @@ class _GroupChatRow {
 
   String get key {
     if (messages.length == 1) return messages.first.messageId;
-    return '${groupId ?? messages.first.messageId}_${messages.length}';
+    return 'group_${groupId ?? messages.first.messageId}';
   }
 }
 
@@ -1052,16 +1002,11 @@ class _GroupMessageItemWidget extends ConsumerWidget {
         firstMsg.senderId == 'roleplay';
 
     if (isRoleplay) {
-      final reactionsKey = firstMsg.reactions.entries
-          .map((e) => '${e.key}:${e.value}')
-          .join('_');
       return Column(
         children: [
           if (showDateSeparator) _buildDateSeparator(firstMsg.timeSent),
           RoleplayMessageCard(
-            key: ValueKey(
-              'roleplay_${firstMsg.messageId}_${firstMsg.isPinned}_$reactionsKey',
-            ),
+            key: ValueKey('roleplay_${firstMsg.messageId}'),
             messageData: firstMsg,
             isNewlySent: isNewlySent,
             isPinned: firstMsg.isPinned,
@@ -1116,19 +1061,23 @@ class _GroupMessageItemWidget extends ConsumerWidget {
       );
     }
 
-    final senderUserAsync = isMyMessage
-        ? null
-        : ref.watch(userByIdStreamProvider(firstMsg.senderId));
     final senderPic = isMyMessage
         ? null
-        : resolveLiveUserProfilePic(senderUserAsync?.value, null);
-    final myUser = isMyMessage
-        ? ref.watch(userByIdStreamProvider(currentUserId)).value
-        : null;
+        : ref.watch(
+            userByIdStreamProvider(firstMsg.senderId).select(
+              (asyncVal) => resolveLiveUserProfilePic(asyncVal.value, null),
+            ),
+          );
     final myPic = isMyMessage
-        ? resolveLiveUserProfilePic(
-            myUser,
-            currentUserProfilePic.isNotEmpty ? currentUserProfilePic : null,
+        ? ref.watch(
+            userByIdStreamProvider(currentUserId).select(
+              (asyncVal) => resolveLiveUserProfilePic(
+                asyncVal.value,
+                currentUserProfilePic.isNotEmpty
+                    ? currentUserProfilePic
+                    : null,
+              ),
+            ),
           )
         : null;
 
@@ -1204,9 +1153,6 @@ class _GroupMessageItemWidget extends ConsumerWidget {
 
     // ── Single message row (original behaviour) ───────────────────────────────
     final messageData = firstMsg;
-    final reactionsKey = messageData.reactions.entries
-        .map((e) => '${e.key}:${e.value}')
-        .join('_');
     final extractedFileUrl = _extractGroupFileUrl(messageData.fileMessageData);
 
     return Column(
@@ -1219,9 +1165,7 @@ class _GroupMessageItemWidget extends ConsumerWidget {
                 children: [
                   Flexible(
                     child: MyMessageCard(
-                      key: ValueKey(
-                        'my_${messageData.messageId}_${messageData.isSending}_${messageData.isDelivered}_${messageData.isSeen}_${messageData.isPinned}_$reactionsKey',
-                      ),
+                      key: ValueKey('my_${messageData.messageId}'),
                       message: messageData.text,
                       date: timeSent,
                       messageType: messageData.messageType,
@@ -1319,9 +1263,7 @@ class _GroupMessageItemWidget extends ConsumerWidget {
                   _buildProfileAvatar(senderPic, false),
                   Flexible(
                     child: SenderMessageCard(
-                      key: ValueKey(
-                        'sender_${messageData.messageId}_${messageData.isPinned}_$reactionsKey',
-                      ),
+                      key: ValueKey('sender_${messageData.messageId}'),
                       message: messageData.text,
                       date: timeSent,
                       messageType: messageData.messageType,

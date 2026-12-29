@@ -41,6 +41,46 @@ class GroupRepository {
   final Ref ref;
   static final Map<String, List<void Function(List<GroupChatMessageModel>)>> _activeGroupChatListeners = {};
   static final List<VoidCallback> _activeGroupListListeners = [];
+  final Set<String> _markGroupAsSeenInFlight = {};
+  final Set<String> _markGroupAsSeenPending = {};
+
+  /// Returns true when [next] differs from [prev] in any field that can change
+  /// the visible group chat list. Delivery/sending/seen flags are compared only
+  /// for outgoing messages ([currentUserId]) so incoming open-chat optimistic
+  /// seen updates never cause duplicate rebuild loops.
+  static bool hasGroupMessageListChanged(
+    List<GroupChatMessageModel> prev,
+    List<GroupChatMessageModel> next, {
+    required String? currentUserId,
+  }) {
+    if (identical(prev, next)) return false;
+    if (prev.length != next.length) return true;
+    for (int i = 0; i < prev.length; i++) {
+      final p = prev[i];
+      final n = next[i];
+      if (p.messageId != n.messageId ||
+          p.senderId != n.senderId ||
+          p.messageType != n.messageType ||
+          p.text != n.text ||
+          p.isEdited != n.isEdited ||
+          p.isDeleted != n.isDeleted ||
+          p.isPinned != n.isPinned ||
+          p.pinnedAt != n.pinnedAt ||
+          p.pinnedBy != n.pinnedBy ||
+          p.fileMessageData != n.fileMessageData ||
+          !mapEquals(p.reactions, n.reactions)) {
+        return true;
+      }
+      if (currentUserId != null && p.senderId == currentUserId) {
+        if (p.isSeen != n.isSeen ||
+            p.isDelivered != n.isDelivered ||
+            p.isSending != n.isSending) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   static void notifyGroupChatListeners(String groupId, List<GroupChatMessageModel> messages) {
     final listeners = _activeGroupChatListeners[groupId];
@@ -569,41 +609,16 @@ class GroupRepository {
     final controller = StreamController<List<GroupChatMessageModel>>();
     final currentUserId = auth.currentUser?.uid;
 
-    bool areGroupMessagesEqual(
-      List<GroupChatMessageModel> prev,
-      List<GroupChatMessageModel> next,
-    ) {
-      if (identical(prev, next)) return true;
-      if (prev.length != next.length) return false;
-      for (int i = 0; i < prev.length; i++) {
-        final p = prev[i];
-        final n = next[i];
-        if (p.messageId != n.messageId ||
-            p.messageType != n.messageType ||
-            p.text != n.text ||
-            p.isEdited != n.isEdited ||
-            p.isDeleted != n.isDeleted ||
-            p.isPinned != n.isPinned ||
-            p.pinnedAt != n.pinnedAt ||
-            p.pinnedBy != n.pinnedBy ||
-            p.fileMessageData != n.fileMessageData ||
-            !mapEquals(p.reactions, n.reactions)) {
-          return false;
-        }
-        if (p.isSeen != n.isSeen ||
-            p.isDelivered != n.isDelivered ||
-            p.isSending != n.isSending) {
-          return false;
-        }
-      }
-      return true;
-    }
-
     List<GroupChatMessageModel>? lastEmitted;
 
     void emitGroupMessages(List<GroupChatMessageModel> msgs) {
       if (controller.isClosed) return;
-      if (lastEmitted != null && areGroupMessagesEqual(lastEmitted!, msgs)) {
+      if (lastEmitted != null &&
+          !hasGroupMessageListChanged(
+            lastEmitted!,
+            msgs,
+            currentUserId: currentUserId,
+          )) {
         return; // identical — skip duplicate initial build
       }
       lastEmitted = msgs;
@@ -1123,60 +1138,73 @@ class GroupRepository {
     final currentUserId = auth.currentUser?.uid;
     if (currentUserId == null || groupId.isEmpty) return;
 
-    FirebaseNotificationService.cancelNotificationsForChat(groupId);
+    if (_markGroupAsSeenInFlight.contains(groupId)) {
+      _markGroupAsSeenPending.add(groupId);
+      return;
+    }
+    _markGroupAsSeenInFlight.add(groupId);
 
-    // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
-    unawaited(
-      BackgroundChatStateSync.recordGroupMarkedRead(
+    try {
+      FirebaseNotificationService.cancelNotificationsForChat(groupId);
+
+      // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
+      unawaited(
+        BackgroundChatStateSync.recordGroupMarkedRead(
+          currentUserId: currentUserId,
+          groupId: groupId,
+        ),
+      );
+      await BackgroundChatStateSync.markGroupSeenInGroupsCache(
         currentUserId: currentUserId,
         groupId: groupId,
-      ),
-    );
-    await BackgroundChatStateSync.markGroupSeenInGroupsCache(
-      currentUserId: currentUserId,
-      groupId: groupId,
-    );
-    notifyGroupListsChanged();
+      );
+      notifyGroupListsChanged();
 
-    // 1. Immediately clear unseen badge on the group document for current user
-    try {
-      await firestore.collection('groups').doc(groupId).update({
-        'unseenMessages.$currentUserId': false,
-      });
-      log('✅ Cleared unseen badge on group $groupId for user $currentUserId');
-    } catch (e) {
-      log('Note: could not update group unseenMessages: $e');
-    }
-
-    // 2. Find any unseen messages not sent by current user and mark them as seen
-    try {
-      final unreadDocs = await firestore
-          .collection('groups')
-          .doc(groupId)
-          .collection('chats')
-          .where('isSeen', isEqualTo: false)
-          .get();
-
-      final toUpdate = unreadDocs.docs.where((doc) {
-        final data = doc.data();
-        return data['senderId'] != currentUserId;
-      }).toList();
-
-      if (toUpdate.isNotEmpty) {
-        log('👁️ Found ${toUpdate.length} unread group messages to mark seen');
-        final batch = firestore.batch();
-        for (var doc in toUpdate) {
-          batch.update(doc.reference, {'isSeen': true, 'isDelivered': true});
-        }
-        await batch.commit();
-        log('✅ Batch marked ${toUpdate.length} group messages as seen in Firestore');
+      // 1. Immediately clear unseen badge on the group document for current user
+      try {
+        await firestore.collection('groups').doc(groupId).update({
+          'unseenMessages.$currentUserId': false,
+        });
+        log('✅ Cleared unseen badge on group $groupId for user $currentUserId');
+      } catch (e) {
+        log('Note: could not update group unseenMessages: $e');
       }
-    } catch (e) {
-      log('❌ Error batch marking group messages seen in Firestore: $e');
-    }
 
-    // 3. Update Hive cache
-    await _markGroupSeenInHive(groupId, currentUserId);
+      // 2. Find any unseen messages not sent by current user and mark them as seen
+      try {
+        final unreadDocs = await firestore
+            .collection('groups')
+            .doc(groupId)
+            .collection('chats')
+            .where('isSeen', isEqualTo: false)
+            .get();
+
+        final toUpdate = unreadDocs.docs.where((doc) {
+          final data = doc.data();
+          return data['senderId'] != currentUserId;
+        }).toList();
+
+        if (toUpdate.isNotEmpty) {
+          log('👁️ Found ${toUpdate.length} unread group messages to mark seen');
+          final batch = firestore.batch();
+          for (var doc in toUpdate) {
+            batch.update(doc.reference, {'isSeen': true, 'isDelivered': true});
+          }
+          await batch.commit();
+          log('✅ Batch marked ${toUpdate.length} group messages as seen in Firestore');
+        }
+      } catch (e) {
+        log('❌ Error batch marking group messages seen in Firestore: $e');
+      }
+
+      // 3. Update Hive cache
+      await _markGroupSeenInHive(groupId, currentUserId);
+    } finally {
+      _markGroupAsSeenInFlight.remove(groupId);
+      if (_markGroupAsSeenPending.remove(groupId)) {
+        unawaited(markGroupAsSeen(groupId));
+      }
+    }
   }
 
   Future<void> _markGroupSeenInHive(String groupId, String currentUserId) async {

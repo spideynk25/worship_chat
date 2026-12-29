@@ -95,8 +95,8 @@ void main() {
           releaseNotes: 'Performance boost',
           forceUpdate: false,
         );
-        expect(updateCopy.title, startsWith('🖤 '));
-        expect(updateCopy.title, contains(profile.shortName));
+        expect(updateCopy.title, startsWith('${profile.shortName}: '));
+        expect(updateCopy.title, isNot(contains('🖤')));
         expect(updateCopy.title, contains('2.4.0'));
         expect(updateCopy.body, contains('Performance boost'));
         expect(
@@ -110,8 +110,8 @@ void main() {
           versionCode: 43,
           forceUpdate: true,
         );
-        expect(forceCopy.title, startsWith('🖤 '));
-        expect(forceCopy.title, contains(profile.shortName));
+        expect(forceCopy.title, startsWith('${profile.shortName}: '));
+        expect(forceCopy.title, isNot(contains('🖤')));
         expect(forceCopy.title, contains('2.5.0'));
         expect(forceCopy.body, contains('Build 43'));
 
@@ -120,8 +120,8 @@ void main() {
           rawTitle: '👑 Royal Wish Alert (90% Deadline)',
           rawBody: "You haven't wished Samantha! Only 10% left.",
         );
-        expect(wishCopy.title, startsWith('🖤 '));
-        expect(wishCopy.title, contains(profile.shortName));
+        expect(wishCopy.title, startsWith('${profile.shortName}: '));
+        expect(wishCopy.title, isNot(contains('🖤')));
         expect(wishCopy.title, contains('(90%)'));
         expect(wishCopy.body, contains('Samantha'));
         expect(
@@ -136,8 +136,8 @@ void main() {
           progress: 2,
           maxProgress: 4,
         );
-        expect(progressCopy.title, startsWith('🖤 '));
-        expect(progressCopy.title, contains(profile.shortName));
+        expect(progressCopy.title, startsWith('${profile.shortName}: '));
+        expect(progressCopy.title, isNot(contains('🖤')));
         expect(progressCopy.title, contains('Uploading to Gallery'));
         expect(progressCopy.title, contains('50%'));
         expect(progressCopy.body, contains('Uploading 2 of 4 photos...'));
@@ -151,8 +151,8 @@ void main() {
           rawTitle: 'System Maintenance',
           rawBody: 'All servers online.',
         );
-        expect(genericCopy.title, startsWith('🖤 '));
-        expect(genericCopy.title, contains(profile.shortName));
+        expect(genericCopy.title, startsWith('${profile.shortName}: '));
+        expect(genericCopy.title, isNot(contains('🖤')));
         expect(genericCopy.body, contains('All servers online.'));
         expect(
           genericCopy.summaryText,
@@ -192,7 +192,7 @@ void main() {
           versionName: '1.2.3',
           versionCode: 12,
         );
-        expect(updateCopy.title, '✨ Worship Chat v1.2.3 Available');
+        expect(updateCopy.title, 'Worship Chat v1.2.3 Available');
         expect(updateCopy.title, isNot(contains('Sakura')));
 
         final wishCopy = AiNotificationHelper.formatWishReminder(
@@ -355,7 +355,8 @@ void main() {
         notifData['platformSpecifics'] as Map,
       );
 
-      expect(notifData['title'].toString(), startsWith('🖤 Makima: '));
+      expect(notifData['title'].toString(), startsWith('Makima: '));
+      expect(notifData['title'].toString(), isNot(contains('🖤')));
       expect(notifData['title'].toString(), isNot(contains('🦊')));
       expect(notifData['title'].toString(), contains('50%'));
       expect(
@@ -424,7 +425,7 @@ void main() {
           args['platformSpecifics'] as Map,
         );
 
-        expect(args['title'].toString(), '✨ Worship Chat v2.0.2 Available');
+        expect(args['title'].toString(), 'Worship Chat v2.0.2 Available');
         expect(platform['largeIcon'], isNull);
         expect(platform['subText'], isNull);
       },

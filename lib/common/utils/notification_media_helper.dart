@@ -296,28 +296,39 @@ class NotificationMediaHelper {
     }
   }
 
-  /// Decodes raw image bytes, center-crops to a square, applies an anti-aliased
+  /// Decodes raw image bytes, crops to a square (supporting [cropFraction] zoom
+  /// and [verticalAlign] in `[0.0, 1.0]` so vertical portraits frame the face
+  /// cleanly instead of cutting into the chest), applies an anti-aliased
   /// circular mask at [sizePx], and writes the resulting PNG to [targetFile].
   static Future<File?> writeCircularAvatarFromBytes({
     required Uint8List rawBytes,
     required File targetFile,
     int sizePx = 192,
+    double cropFraction = 1.0,
+    double verticalAlign = 0.5,
   }) async {
     if (rawBytes.isEmpty) return null;
     final decoded = img.decodeImage(rawBytes);
     if (decoded == null) return null;
 
-    final minDim = math.min(decoded.width, decoded.height);
-    final cropX = (decoded.width - minDim) ~/ 2;
-    final cropY = (decoded.height - minDim) ~/ 2;
-    final square = (decoded.width == minDim && decoded.height == minDim)
-        ? decoded
+    final baked = img.bakeOrientation(decoded);
+    final minDim = math.min(baked.width, baked.height);
+    final clampedZoom = cropFraction.clamp(0.4, 1.0);
+    final cropSize = (minDim * clampedZoom).round().clamp(1, minDim);
+    final maxOffsetX = baked.width - cropSize;
+    final maxOffsetY = baked.height - cropSize;
+    final cropX = (maxOffsetX / 2.0).round().clamp(0, maxOffsetX);
+    final cropY = (maxOffsetY * verticalAlign.clamp(0.0, 1.0))
+        .round()
+        .clamp(0, maxOffsetY);
+    final square = (baked.width == cropSize && baked.height == cropSize)
+        ? baked
         : img.copyCrop(
-            decoded,
+            baked,
             x: cropX,
             y: cropY,
-            width: minDim,
-            height: minDim,
+            width: cropSize,
+            height: cropSize,
           );
 
     final resized = (square.width == sizePx && square.height == sizePx)
@@ -326,7 +337,7 @@ class NotificationMediaHelper {
             square,
             width: sizePx,
             height: sizePx,
-            interpolation: img.Interpolation.linear,
+            interpolation: img.Interpolation.average,
           );
 
     final circular = _maskCircle(resized, sizePx);
@@ -340,15 +351,23 @@ class NotificationMediaHelper {
 
   /// Loads a bundled Flutter asset image, circular-crops it into a PNG file,
   /// and caches it for system notifications (e.g. AI companion notifications).
+  ///
+  /// Defaults to a portrait-aware upper-face crop (`cropFraction: 0.76`,
+  /// `verticalAlign: 0.03`) so vertical 3:4 character portraits clearly frame
+  /// the character's face instead of cropping onto the torso.
   static Future<File?> createCircularAvatarFromAsset({
     required String assetPath,
     int sizePx = 192,
+    double cropFraction = 0.76,
+    double verticalAlign = 0.03,
     Directory? cacheDirOverride,
     AssetBundle? assetBundleOverride,
   }) async {
     try {
       final cacheDir = await _resolveCacheDir(cacheDirOverride);
-      final hash = _hashKey('asset:$assetPath');
+      final hash = _hashKey(
+        'asset:$assetPath:z${cropFraction.toStringAsFixed(2)}:v${verticalAlign.toStringAsFixed(2)}',
+      );
       final cacheFile =
           File(p.join(cacheDir.path, 'asset_avatar_${hash}_$sizePx.png'));
 
@@ -365,6 +384,8 @@ class NotificationMediaHelper {
         rawBytes: bytes,
         targetFile: cacheFile,
         sizePx: sizePx,
+        cropFraction: cropFraction,
+        verticalAlign: verticalAlign,
       );
       if (file == null) return null;
       await _pruneCacheDir(cacheDir);

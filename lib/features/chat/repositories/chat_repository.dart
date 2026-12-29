@@ -47,6 +47,47 @@ class ChatRepository {
   final FirebaseAuth auth;
   static final Map<String, List<void Function(List<OneToOneMessageModel>)>> _activeChatListeners = {};
   static final List<VoidCallback> _activeContactListListeners = [];
+  final Set<String> _deliveryAckedOrInFlight = {};
+  final Set<String> _markChatAsSeenInFlight = {};
+  final Set<String> _markChatAsSeenPending = {};
+
+  /// Returns true when [next] differs from [prev] in any field that can change
+  /// the visible chat list. Delivery/sending/seen flags are compared only for
+  /// outgoing messages ([currentUserId]), because incoming bubbles do not render
+  /// delivery ticks and flipping them on open previously caused double rebuilds.
+  static bool hasMessageListChanged(
+    List<OneToOneMessageModel> prev,
+    List<OneToOneMessageModel> next, {
+    required String? currentUserId,
+  }) {
+    if (identical(prev, next)) return false;
+    if (prev.length != next.length) return true;
+    for (int i = 0; i < prev.length; i++) {
+      final p = prev[i];
+      final n = next[i];
+      if (p.messageId != n.messageId ||
+          p.senderId != n.senderId ||
+          p.messageType != n.messageType ||
+          p.text != n.text ||
+          p.isEdited != n.isEdited ||
+          p.isDeleted != n.isDeleted ||
+          p.isPinned != n.isPinned ||
+          p.pinnedAt != n.pinnedAt ||
+          p.pinnedBy != n.pinnedBy ||
+          p.fileMessageData != n.fileMessageData ||
+          !mapEquals(p.reactions, n.reactions)) {
+        return true;
+      }
+      if (currentUserId != null && p.senderId == currentUserId) {
+        if (p.isSeen != n.isSeen ||
+            p.isDelivered != n.isDelivered ||
+            p.isSending != n.isSending) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   static void notifyChatListeners(String localKey, List<OneToOneMessageModel> messages) {
     final listeners = _activeChatListeners[localKey];
@@ -357,35 +398,53 @@ class ChatRepository {
                 }
               }
 
-              // Check if Hive messages cache has an even newer message.
+              // Check if Hive messages cache has an even newer message (or an
+              // edited/deleted update at the same timestamp).
               try {
                 if (Hive.isBoxOpen('messages')) {
                   final msgsBox = Hive.box('messages');
                   final cachedMsgs = msgsBox.get('${currentUserId}_$targetUid');
                   if (cachedMsgs is List && cachedMsgs.isNotEmpty) {
-                    final lastItem = cachedMsgs.last;
-                    OneToOneMessageModel? parsedLast;
-                    if (lastItem is OneToOneMessageModel) {
-                      parsedLast = lastItem;
-                    } else if (lastItem is Map) {
-                      parsedLast = OneToOneMessageModel.fromMap(
-                          Map<String, dynamic>.from(lastItem));
-                    }
-                    if (parsedLast != null) {
-                      if (effectiveTimeSent == null ||
-                          parsedLast.timeSent.isAfter(effectiveTimeSent)) {
-                        effectiveTimeSent = parsedLast.timeSent;
-                        effectiveLastMessage =
-                            BackgroundChatStateSync.formatLastMessagePreview(
-                          messageType: parsedLast.messageType,
-                          text: parsedLast.text,
-                          fileMessageData: parsedLast.fileMessageData,
+                    OneToOneMessageModel? newestMsg;
+                    for (final item in cachedMsgs) {
+                      OneToOneMessageModel? candidate;
+                      if (item is OneToOneMessageModel) {
+                        candidate = item;
+                      } else if (item is Map) {
+                        candidate = OneToOneMessageModel.fromMap(
+                          Map<String, dynamic>.from(item),
                         );
-                        if (parsedLast.receiverId == currentUserId &&
-                            !parsedLast.isSeen) {
-                          effectiveUnseen = true;
-                        } else if (parsedLast.senderId == currentUserId) {
-                          effectiveUnseen = false;
+                      }
+                      if (candidate == null) continue;
+                      if (newestMsg == null ||
+                          !candidate.timeSent.isBefore(newestMsg.timeSent)) {
+                        newestMsg = candidate;
+                      }
+                    }
+                    if (newestMsg != null) {
+                      final formattedNewest =
+                          BackgroundChatStateSync.formatLastMessagePreview(
+                        messageType: newestMsg.messageType,
+                        text: newestMsg.text,
+                        fileMessageData: newestMsg.fileMessageData,
+                        isDeleted: newestMsg.isDeleted,
+                      );
+                      final isNewer = effectiveTimeSent == null ||
+                          newestMsg.timeSent.isAfter(effectiveTimeSent);
+                      final isSameTimeUpdated = effectiveTimeSent != null &&
+                          newestMsg.timeSent
+                              .isAtSameMomentAs(effectiveTimeSent) &&
+                          effectiveLastMessage != formattedNewest;
+                      if (isNewer || isSameTimeUpdated) {
+                        effectiveTimeSent = newestMsg.timeSent;
+                        effectiveLastMessage = formattedNewest;
+                        if (isNewer) {
+                          if (newestMsg.receiverId == currentUserId &&
+                              !newestMsg.isSeen) {
+                            effectiveUnseen = true;
+                          } else if (newestMsg.senderId == currentUserId) {
+                            effectiveUnseen = false;
+                          }
                         }
                       }
                     }
@@ -478,9 +537,37 @@ class ChatRepository {
             }
           }
 
+          // Re-check latest local cache entries right before persisting so any
+          // send/edit/delete/mark-read written while awaiting Firestore user
+          // docs is never overwritten by an older in-flight snapshot.
+          final latestCacheByUid = <String, ChatContact>{
+            for (final c in getCachedContacts(isAllChats: false)) c.uid: c,
+          };
+          final mergedContacts = contacts.map((contact) {
+            final latest = latestCacheByUid[contact.uid];
+            if (latest == null || latest.timeSent == null) return contact;
+            final latestMs = latest.timeSent!.millisecondsSinceEpoch;
+            final contactMs = contact.timeSent?.millisecondsSinceEpoch ?? 0;
+            if (latestMs > contactMs) {
+              return ChatContact(
+                name: contact.name.isNotEmpty ? contact.name : latest.name,
+                profilePic: contact.profilePic ?? latest.profilePic,
+                uid: contact.uid,
+                timeSent: latest.timeSent,
+                lastMessage: (latest.lastMessage ?? '').isNotEmpty
+                    ? latest.lastMessage
+                    : contact.lastMessage,
+                fcmToken: contact.fcmToken,
+                unseenCount: latest.unseenCount,
+                chatBackgroundUrl: contact.chatBackgroundUrl,
+              );
+            }
+            return contact;
+          }).toList();
+
           final filtered = _applyReadWatermarksToContacts(
             currentUserId,
-            contacts
+            mergedContacts
                 .where((chatContact) =>
                     chatContact.uid.isNotEmpty &&
                     chatContact.uid != currentUserId)
@@ -569,41 +656,16 @@ class ChatRepository {
 
     final controller = StreamController<List<OneToOneMessageModel>>();
 
-    bool areMessagesEqual(
-      List<OneToOneMessageModel> prev,
-      List<OneToOneMessageModel> next,
-    ) {
-      if (identical(prev, next)) return true;
-      if (prev.length != next.length) return false;
-      for (int i = 0; i < prev.length; i++) {
-        final p = prev[i];
-        final n = next[i];
-        if (p.messageId != n.messageId ||
-            p.messageType != n.messageType ||
-            p.text != n.text ||
-            p.isEdited != n.isEdited ||
-            p.isDeleted != n.isDeleted ||
-            p.isPinned != n.isPinned ||
-            p.pinnedAt != n.pinnedAt ||
-            p.pinnedBy != n.pinnedBy ||
-            p.fileMessageData != n.fileMessageData ||
-            !mapEquals(p.reactions, n.reactions)) {
-          return false;
-        }
-        if (p.isSeen != n.isSeen ||
-            p.isDelivered != n.isDelivered ||
-            p.isSending != n.isSending) {
-          return false;
-        }
-      }
-      return true;
-    }
-
     List<OneToOneMessageModel>? lastEmitted;
 
     void emitIfChanged(List<OneToOneMessageModel> msgs) {
       if (controller.isClosed) return;
-      if (lastEmitted != null && areMessagesEqual(lastEmitted!, msgs)) {
+      if (lastEmitted != null &&
+          !hasMessageListChanged(
+            lastEmitted!,
+            msgs,
+            currentUserId: currentUserId,
+          )) {
         return; // identical — skip duplicate initial build
       }
       lastEmitted = msgs;
@@ -841,11 +903,13 @@ class ChatRepository {
     required String receiverUserId,
     required OneToOneMessageModel lastMsg,
     required bool hasUnseen,
+    bool forceReplace = false,
   }) {
     final formatted = BackgroundChatStateSync.formatLastMessagePreview(
       messageType: lastMsg.messageType,
       text: lastMsg.text,
       fileMessageData: lastMsg.fileMessageData,
+      isDeleted: lastMsg.isDeleted,
     );
     final lastMsgMs = lastMsg.timeSent.millisecondsSinceEpoch;
     final readAtMs = BackgroundChatStateSync.getChatReadWatermark(
@@ -874,39 +938,132 @@ class ChatRepository {
         final contactsBox = Hive.box('contacts_cache');
         final cacheKey = 'user_chats_$currentUid';
         final cachedRaw = contactsBox.get(cacheKey, defaultValue: []);
+        final List<Map<String, dynamic>> contactMaps = [];
         if (cachedRaw is List) {
-          final List<Map<String, dynamic>> contactMaps = [];
           for (final item in cachedRaw) {
             if (item is Map) {
               contactMaps.add(Map<String, dynamic>.from(item));
             }
           }
-          final idx =
-              contactMaps.indexWhere((c) => c['uid'] == receiverUserId);
-          if (idx >= 0) {
-            final existingMs =
-                (contactMaps[idx]['timeSent'] as num?)?.toInt() ?? 0;
-            final existingLast = contactMaps[idx]['lastMessage']?.toString();
-            final existingUnseen = contactMaps[idx]['unseenCount'];
-            if (lastMsgMs > existingMs ||
-                (lastMsgMs == existingMs &&
-                    (existingLast != formatted ||
-                        existingUnseen != effectiveHasUnseen))) {
-              contactMaps[idx]['lastMessage'] = formatted;
-              contactMaps[idx]['timeSent'] = lastMsgMs;
-              contactMaps[idx]['unseenCount'] = effectiveHasUnseen;
-              contactMaps.sort((a, b) {
-                final tA = (a['timeSent'] as num?)?.toInt() ?? 0;
-                final tB = (b['timeSent'] as num?)?.toInt() ?? 0;
-                return tB.compareTo(tA);
-              });
-              contactsBox.put(cacheKey, contactMaps);
-              notifyContactListChanged();
-            }
+        }
+        final idx = contactMaps.indexWhere((c) => c['uid'] == receiverUserId);
+        bool changed = false;
+        if (idx >= 0) {
+          final existingMs =
+              (contactMaps[idx]['timeSent'] as num?)?.toInt() ?? 0;
+          final existingLast = contactMaps[idx]['lastMessage']?.toString();
+          final existingUnseen = contactMaps[idx]['unseenCount'];
+          if (forceReplace ||
+              lastMsgMs > existingMs ||
+              (lastMsgMs == existingMs &&
+                  (existingLast != formatted ||
+                      existingUnseen != effectiveHasUnseen))) {
+            contactMaps[idx]['lastMessage'] = formatted;
+            contactMaps[idx]['timeSent'] = lastMsgMs;
+            contactMaps[idx]['unseenCount'] = effectiveHasUnseen;
+            changed = true;
           }
+        } else {
+          contactMaps.add({
+            'uid': receiverUserId,
+            'name': '',
+            'profilePic': null,
+            'timeSent': lastMsgMs,
+            'lastMessage': formatted,
+            'fcmToken': '',
+            'unseenCount': effectiveHasUnseen,
+            'chatBackgroundUrl': '',
+          });
+          changed = true;
+        }
+        if (changed) {
+          contactMaps.sort((a, b) {
+            final tA = (a['timeSent'] as num?)?.toInt() ?? 0;
+            final tB = (b['timeSent'] as num?)?.toInt() ?? 0;
+            return tB.compareTo(tA);
+          });
+          contactsBox.put(cacheKey, contactMaps);
+          notifyContactListChanged();
         }
       }
     } catch (_) {}
+  }
+
+  /// Recomputes and syncs a chat's last message preview after an edit or delete.
+  void _syncAfterMessageMutation({
+    required String currentUid,
+    required String receiverUserId,
+    required List<OneToOneMessageModel> messages,
+    required String mutatedMessageId,
+    bool alsoUpdateReceiver = false,
+    bool forceReplace = false,
+  }) {
+    if (messages.isEmpty) {
+      if (!forceReplace) return;
+      fireStore
+          .collection('users')
+          .doc(currentUid)
+          .collection('chats')
+          .doc(receiverUserId)
+          .set({'lastMessage': '', 'unseenCount': false}, SetOptions(merge: true))
+          .catchError((_) {});
+      if (Hive.isBoxOpen('contacts_cache')) {
+        final box = Hive.box('contacts_cache');
+        final key = 'user_chats_$currentUid';
+        final raw = box.get(key, defaultValue: []);
+        if (raw is List) {
+          final updated = <Map<String, dynamic>>[];
+          for (final item in raw) {
+            if (item is Map) {
+              final copy = Map<String, dynamic>.from(item);
+              if (copy['uid'] == receiverUserId) {
+                copy['lastMessage'] = '';
+                copy['unseenCount'] = false;
+              }
+              updated.add(copy);
+            }
+          }
+          box.put(key, updated);
+          notifyContactListChanged();
+        }
+      }
+      return;
+    }
+
+    final sorted = List<OneToOneMessageModel>.from(messages)
+      ..sort((a, b) => a.timeSent.compareTo(b.timeSent));
+    final newest = sorted.last;
+    if (!forceReplace && newest.messageId != mutatedMessageId) {
+      return;
+    }
+
+    _syncContactLastMessage(
+      currentUid: currentUid,
+      receiverUserId: receiverUserId,
+      lastMsg: newest,
+      hasUnseen: sorted.any((m) => m.receiverId == currentUid && !m.isSeen),
+      forceReplace: forceReplace,
+    );
+
+    if (alsoUpdateReceiver && newest.messageId == mutatedMessageId) {
+      final preview = BackgroundChatStateSync.formatLastMessagePreview(
+        messageType: newest.messageType,
+        text: newest.text,
+        fileMessageData: newest.fileMessageData,
+        isDeleted: newest.isDeleted,
+      );
+      fireStore
+          .collection('users')
+          .doc(receiverUserId)
+          .collection('chats')
+          .doc(currentUid)
+          .set({
+        'lastMessage': preview,
+        'timeSent': newest.timeSent.millisecondsSinceEpoch,
+      }, SetOptions(merge: true)).catchError((e) {
+        log('Note: Error updating receiver lastMessage after mutation: $e');
+      });
+    }
   }
 
   List<OneToOneMessageModel> _processFirestoreOnly(
@@ -939,11 +1096,12 @@ class ChatRepository {
     });
   }
 
-  void _markMessageAsDelivered(
+  Future<bool> _markMessageAsDelivered(
     String senderId,
     String receiverId,
     String messageId,
   ) async {
+    bool updatedAny = false;
     try {
       await fireStore
           .collection('users')
@@ -953,6 +1111,7 @@ class ChatRepository {
           .collection('messages')
           .doc(messageId)
           .update({'isDelivered': true});
+      updatedAny = true;
     } catch (_) {}
 
     try {
@@ -964,23 +1123,42 @@ class ChatRepository {
           .collection('messages')
           .doc(messageId)
           .update({'isDelivered': true});
+      updatedAny = true;
     } catch (_) {}
+
+    return updatedAny;
   }
 
   /// Fire-and-forget: marks undelivered incoming messages as delivered.
-  /// Runs via microtask so it does NOT block stream emission or cause
-  /// the stream to re-trigger from the resulting Firestore writes.
+  /// Runs via microtask and deduplicates per-message IDs so repeated Firestore
+  /// snapshots never trigger redundant delivery write storms.
   void _acknowledgeDelivery(
     List<OneToOneMessageModel> messages,
     String currentUserId,
   ) {
     final undelivered = messages
-        .where((m) => m.receiverId == currentUserId && !m.isDelivered && !m.isSeen)
+        .where(
+          (m) =>
+              m.receiverId == currentUserId &&
+              !m.isDelivered &&
+              !m.isSeen &&
+              !_deliveryAckedOrInFlight.contains(m.messageId),
+        )
         .toList();
     if (undelivered.isEmpty) return;
+    if (_deliveryAckedOrInFlight.length > 500) {
+      _deliveryAckedOrInFlight.clear();
+    }
+    for (final m in undelivered) {
+      _deliveryAckedOrInFlight.add(m.messageId);
+    }
     Future.microtask(() async {
       for (final m in undelivered) {
-        _markMessageAsDelivered(m.senderId, currentUserId, m.messageId);
+        final ok =
+            await _markMessageAsDelivered(m.senderId, currentUserId, m.messageId);
+        if (!ok) {
+          _deliveryAckedOrInFlight.remove(m.messageId);
+        }
       }
     });
   }
@@ -1021,74 +1199,69 @@ class ChatRepository {
   }) async {
     log("_saveDataToContactsSubCollection $fcmToken");
 
-    String lastMessage;
-    switch (messageType) {
-      case "image":
-        lastMessage = "📷 Photo";
-        break;
-      case "video":
-        lastMessage = "📽️ Video";
-        break;
-      case "gif":
-        lastMessage = "🎮 Gif";
-        break;
-      case "document":
-        lastMessage = "📄 ${text.isNotEmpty ? text : 'Document'}";
-        break;
-      case "location":
-        lastMessage = "📍 Location";
-        break;
-      case "live_location":
-        lastMessage = "📡 Live Location";
-        break;
-      default:
-        lastMessage = text.trim().isNotEmpty ? text.trim() : "New message";
-    }
+    final lastMessage = BackgroundChatStateSync.formatLastMessagePreview(
+      messageType: messageType,
+      text: text,
+    );
 
     final currentUserId = auth.currentUser?.uid;
     if (currentUserId == null) return;
 
+    // Fetch FCM token independently so a token failure/timeout never blocks
+    // updating lastMessage for either user in Firestore.
+    String myToken = '';
     try {
       // Backend notify/index.js targets FCM registration tokens rather than FIDs.
-      // ignore: deprecated_member_use
-      final myToken = await FirebaseMessaging.instance.getToken() ?? '';
+      myToken = await FirebaseMessaging.instance
+              // ignore: deprecated_member_use
+              .getToken()
+              .timeout(const Duration(seconds: 3)) ??
+          '';
+    } catch (e) {
+      log('Note: Could not fetch sender FCM token for contact update: $e');
+    }
 
-      // The receiver's contact entry on the receiver's device should keep their own wallpaper.
-      // Passing null ensures toMap() omits chatBackgroundUrl so merge: true never overwrites it.
-      var receiverChatContact = ChatContact(
-        name: senderUserData.name ?? 'User',
-        profilePic: senderUserData.profilePic,
-        uid: currentUserId,
-        timeSent: timeSent,
-        lastMessage: lastMessage,
-        fcmToken: myToken,
-        unseenCount: true,
-        chatBackgroundUrl: null,
-      );
+    // The receiver's contact entry on the receiver's device should keep their own wallpaper.
+    // Passing null ensures toMap() omits chatBackgroundUrl so merge: true never overwrites it.
+    final receiverChatContact = ChatContact(
+      name: senderUserData.name ?? 'User',
+      profilePic: senderUserData.profilePic,
+      uid: currentUserId,
+      timeSent: timeSent,
+      lastMessage: lastMessage,
+      fcmToken: myToken,
+      unseenCount: true,
+      chatBackgroundUrl: null,
+    );
 
+    try {
       await fireStore
           .collection('users')
           .doc(receiverUserId)
           .collection('chats')
           .doc(currentUserId)
           .set(receiverChatContact.toMap(), SetOptions(merge: true));
+    } catch (e) {
+      log('Error saving receiver contact lastMessage: $e');
+    }
 
-      // The sender's contact entry updates chatBackgroundUrl only if non-null and non-empty.
-      final validBg = (chatBackgroundUrl != null && chatBackgroundUrl.trim().isNotEmpty)
-          ? chatBackgroundUrl.trim()
-          : null;
+    // The sender's contact entry updates chatBackgroundUrl only if non-null and non-empty.
+    final validBg = (chatBackgroundUrl != null && chatBackgroundUrl.trim().isNotEmpty)
+        ? chatBackgroundUrl.trim()
+        : null;
 
-      var senderChatContact = ChatContact(
-        name: receiverUserData?.name ?? 'User',
-        profilePic: receiverUserData?.profilePic,
-        uid: receiverUserId,
-        timeSent: timeSent,
-        lastMessage: lastMessage,
-        fcmToken: fcmToken,
-        unseenCount: false,
-        chatBackgroundUrl: validBg,
-      );
+    final senderChatContact = ChatContact(
+      name: receiverUserData?.name ?? 'User',
+      profilePic: receiverUserData?.profilePic,
+      uid: receiverUserId,
+      timeSent: timeSent,
+      lastMessage: lastMessage,
+      fcmToken: fcmToken,
+      unseenCount: false,
+      chatBackgroundUrl: validBg,
+    );
 
+    try {
       await fireStore
           .collection('users')
           .doc(currentUserId)
@@ -1096,7 +1269,7 @@ class ChatRepository {
           .doc(receiverUserId)
           .set(senderChatContact.toMap(), SetOptions(merge: true));
     } catch (e) {
-      log('Error saving to contacts: $e');
+      log('Error saving sender contact lastMessage: $e');
     }
   }
 
@@ -1658,6 +1831,7 @@ class ChatRepository {
       } else {
         messages.add(message);
       }
+      messages.sort((a, b) => a.timeSent.compareTo(b.timeSent));
       await box.put(localKey, messages);
       log('🕒 Saved optimistic sending message to Hive: ${message.messageId}');
 
@@ -1766,73 +1940,86 @@ class ChatRepository {
     final currentUserId = auth.currentUser?.uid;
     if (currentUserId == null || partnerUserId.isEmpty) return;
 
-    FirebaseNotificationService.cancelNotificationsForChat(partnerUserId);
+    if (_markChatAsSeenInFlight.contains(partnerUserId)) {
+      _markChatAsSeenPending.add(partnerUserId);
+      return;
+    }
+    _markChatAsSeenInFlight.add(partnerUserId);
 
-    // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
-    unawaited(
-      BackgroundChatStateSync.recordOneToOneMarkedRead(
+    try {
+      FirebaseNotificationService.cancelNotificationsForChat(partnerUserId);
+
+      // 0. Clear local badge & record cross-isolate read watermark immediately (0ms)
+      unawaited(
+        BackgroundChatStateSync.recordOneToOneMarkedRead(
+          currentUserId: currentUserId,
+          partnerUid: partnerUserId,
+        ),
+      );
+      await BackgroundChatStateSync.markOneToOneSeenInContactsCache(
         currentUserId: currentUserId,
         partnerUid: partnerUserId,
-      ),
-    );
-    await BackgroundChatStateSync.markOneToOneSeenInContactsCache(
-      currentUserId: currentUserId,
-      partnerUid: partnerUserId,
-    );
-    notifyContactListChanged();
+      );
+      notifyContactListChanged();
 
-    // 1. Immediately clear contact unseenCount for current user
-    try {
-      await fireStore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('chats')
-          .doc(partnerUserId)
-          .update({'unseenCount': false});
-      log('✅ Contact unseenCount reset to false for $partnerUserId');
-    } catch (e) {
-      log('Note: could not update contact unseenCount: $e');
-    }
-
-    // 2. Query all unread messages received by current user in this chat
-    try {
-      final unreadDocs = await fireStore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('chats')
-          .doc(partnerUserId)
-          .collection('messages')
-          .where('receiverId', isEqualTo: currentUserId)
-          .where('isSeen', isEqualTo: false)
-          .get();
-
-      if (unreadDocs.docs.isNotEmpty) {
-        log('👁️ Found ${unreadDocs.docs.length} unread messages to mark as seen');
-        final batch = fireStore.batch();
-        for (var doc in unreadDocs.docs) {
-          final messageId = doc.id;
-          // Receiver's doc
-          batch.update(doc.reference, {'isSeen': true, 'isDelivered': true});
-
-          // Sender's doc
-          final senderMessageRef = fireStore
-              .collection('users')
-              .doc(partnerUserId)
-              .collection('chats')
-              .doc(currentUserId)
-              .collection('messages')
-              .doc(messageId);
-          batch.update(senderMessageRef, {'isSeen': true, 'isDelivered': true});
-        }
-        await batch.commit();
-        log('✅ Batch marked ${unreadDocs.docs.length} messages as seen in Firestore');
+      // 1. Immediately clear contact unseenCount for current user
+      try {
+        await fireStore
+            .collection('users')
+            .doc(currentUserId)
+            .collection('chats')
+            .doc(partnerUserId)
+            .update({'unseenCount': false});
+        log('✅ Contact unseenCount reset to false for $partnerUserId');
+      } catch (e) {
+        log('Note: could not update contact unseenCount: $e');
       }
-    } catch (e) {
-      log('❌ Error batch marking messages as seen in Firestore: $e');
-    }
 
-    // 3. Immediately update Hive cache
-    await _markChatSeenInHive(currentUserId, partnerUserId);
+      // 2. Query all unread messages received by current user in this chat
+      try {
+        final unreadDocs = await fireStore
+            .collection('users')
+            .doc(currentUserId)
+            .collection('chats')
+            .doc(partnerUserId)
+            .collection('messages')
+            .where('receiverId', isEqualTo: currentUserId)
+            .where('isSeen', isEqualTo: false)
+            .get();
+
+        if (unreadDocs.docs.isNotEmpty) {
+          log('👁️ Found ${unreadDocs.docs.length} unread messages to mark as seen');
+          final batch = fireStore.batch();
+          for (var doc in unreadDocs.docs) {
+            final messageId = doc.id;
+            // Receiver's doc
+            batch.update(doc.reference, {'isSeen': true, 'isDelivered': true});
+
+            // Sender's doc
+            final senderMessageRef = fireStore
+                .collection('users')
+                .doc(partnerUserId)
+                .collection('chats')
+                .doc(currentUserId)
+                .collection('messages')
+                .doc(messageId);
+            batch.update(senderMessageRef, {'isSeen': true, 'isDelivered': true});
+          }
+          await batch.commit();
+          log('✅ Batch marked ${unreadDocs.docs.length} messages as seen in Firestore');
+        }
+      } catch (e) {
+        log('❌ Error batch marking messages as seen in Firestore: $e');
+      }
+
+      // 3. Immediately update Hive cache
+      await _markChatSeenInHive(currentUserId, partnerUserId);
+    } finally {
+      _markChatAsSeenInFlight.remove(partnerUserId);
+      if (_markChatAsSeenPending.remove(partnerUserId)) {
+        unawaited(markChatAsSeen(partnerUserId));
+      }
+    }
   }
 
   Future<void> _markChatSeenInHive(String currentUserId, String partnerUserId) async {
@@ -2134,6 +2321,13 @@ class ChatRepository {
           );
           await box.put(localKey, messages);
           notifyChatListeners(localKey, messages);
+          _syncAfterMessageMutation(
+            currentUid: currentUserId,
+            receiverUserId: receiverUserId,
+            messages: messages,
+            mutatedMessageId: messageId,
+            alsoUpdateReceiver: true,
+          );
         }
       }
     } catch (e) {
@@ -2262,6 +2456,13 @@ class ChatRepository {
         messages.removeWhere((m) => m.messageId == messageId);
         await box.put(localKey, messages);
         notifyChatListeners(localKey, messages);
+        _syncAfterMessageMutation(
+          currentUid: currentUserId,
+          receiverUserId: receiverUserId,
+          messages: messages,
+          mutatedMessageId: messageId,
+          forceReplace: true,
+        );
       }
     } catch (e) {
       log('❌ Error removing from Hive cache for deleteForMe: $e');
@@ -2309,6 +2510,13 @@ class ChatRepository {
           );
           await box.put(localKey, messages);
           notifyChatListeners(localKey, messages);
+          _syncAfterMessageMutation(
+            currentUid: currentUserId,
+            receiverUserId: receiverUserId,
+            messages: messages,
+            mutatedMessageId: messageId,
+            alsoUpdateReceiver: true,
+          );
         }
       }
     } catch (e) {

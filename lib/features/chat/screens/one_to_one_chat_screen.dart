@@ -64,6 +64,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
   // Calling ref.watch(chatControllerProvider) in build() re-runs the full
   // build whenever a message is sent, causing the whole screen to blink.
   Stream<bool> _typingStream = Stream.value(false);
+  Stream<UserModel> _peerUserStream = const Stream.empty();
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _backgroundSubscription;
   String? _currentChatBackgroundUrl;
   final ChatPowerUpController _powerUpController = ChatPowerUpController();
@@ -89,6 +90,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
     // ConsumerStatefulWidget). Using ref.read (not watch) means
     // chatControllerProvider notifications will NOT trigger build().
     _typingStream = _chatController!.getTypingStatus(widget.uid);
+    _peerUserStream = _authController!.userDataById(widget.uid);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(displayOrHideImage());
@@ -127,6 +129,15 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
       );
       _chatController?.markChatAsSeen(widget.uid);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant OneToOneChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid && AppCapabilities.current.chatEnabled) {
+      _typingStream = _chatController!.getTypingStatus(widget.uid);
+      _peerUserStream = _authController!.userDataById(widget.uid);
+    }
   }
 
   @override
@@ -431,8 +442,7 @@ class _OneToOneChatScreenState extends ConsumerState<OneToOneChatScreen>
                 ),
               Expanded(
                 child: StreamBuilder<UserModel>(
-                  stream:
-                      ref.read(authControllerProvider).userDataById(widget.uid),
+                  stream: _peerUserStream,
                   builder: (context, snapshot) {
                     final user = snapshot.data;
                     final displayName =

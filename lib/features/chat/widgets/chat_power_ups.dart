@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -120,6 +121,10 @@ class ChatPowerUpHelper {
     r'^(?:https?://|file://|/data/|/storage/|/var/|/Users/)',
     caseSensitive: false,
   );
+  static final RegExp _whitespaceRegex = RegExp(r'\s+');
+  static final Map<String, String> _attachmentUrlCache = {};
+  static final Map<String, String?> _mediaGroupIdCache = {};
+  static const int _maxParseCacheEntries = 1000;
 
   static bool isPhotoMessage(ChatMessageSummary m) {
     return m.messageType == 'image' ||
@@ -164,19 +169,59 @@ class ChatPowerUpHelper {
     return false;
   }
 
-  static String _extractAttachmentUrl(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return '';
+  /// Extracts the actual media URL from [raw] (plain URL or JSON wrapper)
+  /// without throwing [FormatException] on plain URLs.
+  static String extractAttachmentUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
     final trimmed = raw.trim();
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      try {
-        final map = jsonDecode(trimmed);
-        if (map is Map && map['url'] != null) {
-          return map['url'].toString().trim();
-        }
-      } catch (_) {}
+    if (trimmed.isEmpty) return '';
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+      return trimmed;
     }
-    return trimmed;
+    final cached = _attachmentUrlCache[trimmed];
+    if (cached != null) return cached;
+    String resolved = trimmed;
+    try {
+      final map = jsonDecode(trimmed);
+      if (map is Map && map['url'] != null) {
+        resolved = map['url'].toString().trim();
+      }
+    } catch (_) {}
+    if (_attachmentUrlCache.length >= _maxParseCacheEntries) {
+      _attachmentUrlCache.clear();
+    }
+    _attachmentUrlCache[trimmed] = resolved;
+    return resolved;
   }
+
+  /// Extracts a grouped-media `groupId` from [raw] without calling `jsonDecode`
+  /// on plain URLs or throwing [FormatException].
+  static String? extractMediaGroupId(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('{') ||
+        !trimmed.endsWith('}') ||
+        !trimmed.contains('"groupId"')) {
+      return null;
+    }
+    if (_mediaGroupIdCache.containsKey(trimmed)) {
+      return _mediaGroupIdCache[trimmed];
+    }
+    String? resolved;
+    try {
+      final map = jsonDecode(trimmed);
+      if (map is Map && map.containsKey('groupId')) {
+        resolved = map['groupId']?.toString();
+      }
+    } catch (_) {}
+    if (_mediaGroupIdCache.length >= _maxParseCacheEntries) {
+      _mediaGroupIdCache.clear();
+    }
+    _mediaGroupIdCache[trimmed] = resolved;
+    return resolved;
+  }
+
+  static String _extractAttachmentUrl(String? raw) => extractAttachmentUrl(raw);
 
   static bool _looksLikeRawAttachmentText(
     String candidate,
@@ -205,29 +250,36 @@ class ChatPowerUpHelper {
   }
 
   static String _extractFileLabel(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return '';
+    if (raw == null || raw.isEmpty) return '';
     final trimmed = raw.trim();
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      try {
-        final map = jsonDecode(trimmed);
-        if (map is Map) {
-          final pieces = <String>[];
-          for (final key in [
-            'fileName',
-            'name',
-            'title',
-            'address',
-            'caption',
-          ]) {
-            final v = map[key]?.toString().trim() ?? '';
-            if (v.isNotEmpty && !_rawUriRegex.hasMatch(v)) {
-              pieces.add(v);
-            }
-          }
-          return pieces.join(' ');
-        }
-      } catch (_) {}
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return '';
+    // Skip jsonDecode for media-group wrappers that carry no searchable metadata.
+    if (!trimmed.contains('"fileName"') &&
+        !trimmed.contains('"name"') &&
+        !trimmed.contains('"title"') &&
+        !trimmed.contains('"address"') &&
+        !trimmed.contains('"caption"')) {
+      return '';
     }
+    try {
+      final map = jsonDecode(trimmed);
+      if (map is Map) {
+        final pieces = <String>[];
+        for (final key in [
+          'fileName',
+          'name',
+          'title',
+          'address',
+          'caption',
+        ]) {
+          final v = map[key]?.toString().trim() ?? '';
+          if (v.isNotEmpty && !_rawUriRegex.hasMatch(v)) {
+            pieces.add(v);
+          }
+        }
+        return pieces.join(' ');
+      }
+    } catch (_) {}
     // Never return raw CDN URLs or filesystem paths as searchable metadata.
     return '';
   }
@@ -243,7 +295,7 @@ class ChatPowerUpHelper {
   static String previewText(ChatMessageSummary m) {
     if (m.isDeleted) return 'This message was deleted';
 
-    final rawCollapsed = m.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final rawCollapsed = m.text.replaceAll(_whitespaceRegex, ' ').trim();
     final isAttachment =
         isPhotoMessage(m) || isVideoMessage(m) || isFileMessage(m);
     final cleanText = (isAttachment &&
@@ -339,29 +391,85 @@ class ChatPowerUpHelper {
   }) {
     final q = query.trim().toLowerCase();
     final matches = <ChatMessageSummary>[];
+    DateTime? prevTime;
+    bool needsSort = false;
 
     for (final m in messages) {
       if (m.isDeleted) continue;
       if (!matchesFilter(m, filter)) continue;
       if (q.isEmpty) {
+        if (prevTime != null && m.timeSent.isBefore(prevTime)) {
+          needsSort = true;
+        }
+        prevTime = m.timeSent;
         matches.add(m);
         continue;
       }
 
-      final textMatch =
-          _cleanSearchableBody(m).toLowerCase().contains(q);
-      final metaText = _extractFileLabel(m.fileMessageData).toLowerCase();
-      final metaMatch = metaText.contains(q);
-      final senderMatch =
-          !m.isMyMessage && m.senderLabel.toLowerCase().contains(q);
+      var matched = _cleanSearchableBody(m).toLowerCase().contains(q);
+      if (!matched) {
+        matched = _extractFileLabel(m.fileMessageData).toLowerCase().contains(q);
+      }
+      if (!matched && !m.isMyMessage) {
+        matched = m.senderLabel.toLowerCase().contains(q);
+      }
 
-      if (textMatch || metaMatch || senderMatch) {
+      if (matched) {
+        if (prevTime != null && m.timeSent.isBefore(prevTime)) {
+          needsSort = true;
+        }
+        prevTime = m.timeSent;
         matches.add(m);
       }
     }
 
-    matches.sort((a, b) => a.timeSent.compareTo(b.timeSent));
+    if (needsSort) {
+      matches.sort((a, b) => a.timeSent.compareTo(b.timeSent));
+    }
     return matches;
+  }
+}
+
+class _IndexedSearchMessage {
+  final ChatMessageSummary summary;
+  final String lowerBody;
+  final String lowerMeta;
+  final String lowerSender;
+  final bool isPhoto;
+  final bool isVideo;
+  final bool isFile;
+  final bool isLink;
+  final bool isText;
+
+  const _IndexedSearchMessage({
+    required this.summary,
+    required this.lowerBody,
+    required this.lowerMeta,
+    required this.lowerSender,
+    required this.isPhoto,
+    required this.isVideo,
+    required this.isFile,
+    required this.isLink,
+    required this.isText,
+  });
+
+  bool matchesFilter(ChatSearchFilter filter) {
+    return switch (filter) {
+      ChatSearchFilter.all => true,
+      ChatSearchFilter.photos => isPhoto,
+      ChatSearchFilter.videos => isVideo,
+      ChatSearchFilter.links => isLink,
+      ChatSearchFilter.files => isFile,
+      ChatSearchFilter.text => isText,
+      ChatSearchFilter.pinned => summary.isPinned,
+    };
+  }
+
+  bool matchesQuery(String lowerQuery) {
+    if (lowerQuery.isEmpty) return true;
+    return lowerBody.contains(lowerQuery) ||
+        lowerMeta.contains(lowerQuery) ||
+        (!summary.isMyMessage && lowerSender.contains(lowerQuery));
   }
 }
 
@@ -436,12 +544,24 @@ class ChatSearchToolbar extends StatefulWidget {
 }
 
 class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
+  static const Duration _typingJumpDebounce = Duration(milliseconds: 180);
+
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   ChatSearchFilter _filter = ChatSearchFilter.all;
   int _activeMatchIdx = -1;
   String? _activeMatchId;
   String? _lastSignature;
+
+  // Lazy per-snapshot search index and memoized result cache (built only while
+  // search is open so closed chats incur zero overhead and build() never re-scans).
+  List<ChatMessageSummary>? _indexedSource;
+  List<_IndexedSearchMessage> _indexedMessages = const [];
+  List<ChatMessageSummary>? _cachedSource;
+  String _cachedQuery = '';
+  ChatSearchFilter _cachedFilter = ChatSearchFilter.all;
+  List<ChatMessageSummary> _cachedMatches = const [];
+  Timer? _jumpDebounceTimer;
 
   @override
   void initState() {
@@ -451,10 +571,86 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
 
   @override
   void dispose() {
+    _jumpDebounceTimer?.cancel();
     widget.controller.searchOpenNotifier.removeListener(_onSearchOpenChanged);
     _textController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _clearSearchCache() {
+    _indexedSource = null;
+    _indexedMessages = const [];
+    _cachedSource = null;
+    _cachedQuery = '';
+    _cachedFilter = ChatSearchFilter.all;
+    _cachedMatches = const [];
+  }
+
+  void _ensureIndex(List<ChatMessageSummary> allMessages) {
+    if (identical(_indexedSource, allMessages)) return;
+    _indexedSource = allMessages;
+    final indexed = <_IndexedSearchMessage>[];
+    DateTime? prevTime;
+    bool needsSort = false;
+    for (final m in allMessages) {
+      if (m.isDeleted) continue;
+      final isPhoto = ChatPowerUpHelper.isPhotoMessage(m);
+      final isVideo = ChatPowerUpHelper.isVideoMessage(m);
+      final isFile = ChatPowerUpHelper.isFileMessage(m);
+      final isLink = ChatPowerUpHelper.isLinkMessage(m);
+      final isText = m.messageType == 'text' ||
+          m.messageType == 'wish' ||
+          m.messageType == 'story';
+      if (prevTime != null && m.timeSent.isBefore(prevTime)) {
+        needsSort = true;
+      }
+      prevTime = m.timeSent;
+      indexed.add(
+        _IndexedSearchMessage(
+          summary: m,
+          lowerBody: ChatPowerUpHelper._cleanSearchableBody(m).toLowerCase(),
+          lowerMeta:
+              ChatPowerUpHelper._extractFileLabel(m.fileMessageData).toLowerCase(),
+          lowerSender: m.isMyMessage ? '' : m.senderLabel.toLowerCase(),
+          isPhoto: isPhoto,
+          isVideo: isVideo,
+          isFile: isFile,
+          isLink: isLink,
+          isText: isText,
+        ),
+      );
+    }
+    if (needsSort) {
+      indexed.sort((a, b) => a.summary.timeSent.compareTo(b.summary.timeSent));
+    }
+    _indexedMessages = indexed;
+  }
+
+  List<ChatMessageSummary> _getMatches(
+    List<ChatMessageSummary> allMessages,
+    String query,
+    ChatSearchFilter filter,
+  ) {
+    if (identical(_cachedSource, allMessages) &&
+        _cachedQuery == query &&
+        _cachedFilter == filter) {
+      return _cachedMatches;
+    }
+    _ensureIndex(allMessages);
+    final q = query.trim().toLowerCase();
+    final matches = <ChatMessageSummary>[];
+    for (final entry in _indexedMessages) {
+      if (!entry.matchesFilter(filter)) continue;
+      if (q.isEmpty || entry.matchesQuery(q)) {
+        matches.add(entry.summary);
+      }
+    }
+    _cachedSource = allMessages;
+    _cachedQuery = query;
+    _cachedFilter = filter;
+    _cachedMatches = matches;
+    return matches;
   }
 
   void _onSearchOpenChanged() {
@@ -463,7 +659,9 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
         if (mounted) _focusNode.requestFocus();
       });
     } else {
+      _jumpDebounceTimer?.cancel();
       _textController.clear();
+      _clearSearchCache();
       if (mounted) {
         setState(() {
           _filter = ChatSearchFilter.all;
@@ -480,6 +678,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
     List<ChatMessageSummary> matches,
     int index,
   ) {
+    _jumpDebounceTimer?.cancel();
     if (matches.isEmpty) return;
     final wrapped = ((index % matches.length) + matches.length) % matches.length;
     final target = matches[wrapped];
@@ -492,14 +691,12 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
 
   void _onQueryOrFilterChanged(
     String newQuery,
-    List<ChatMessageSummary> allMessages,
-  ) {
+    List<ChatMessageSummary> allMessages, {
+    bool debounceJump = false,
+  }) {
+    _jumpDebounceTimer?.cancel();
     widget.controller.searchQueryNotifier.value = newQuery;
-    final matches = ChatPowerUpHelper.searchMessages(
-      allMessages,
-      query: newQuery,
-      filter: _filter,
-    );
+    final matches = _getMatches(allMessages, newQuery, _filter);
     final hasActiveSearch =
         newQuery.trim().isNotEmpty || _filter != ChatSearchFilter.all;
     final firstId = matches.isNotEmpty ? matches.first.messageId : '';
@@ -522,7 +719,18 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
       _activeMatchId = newestId;
       _lastSignature = signature;
     });
-    widget.controller.jumpToMessage(newestId);
+    if (debounceJump) {
+      // Wait briefly after the last keystroke so typing a word triggers one
+      // scroll/pagination jump instead of thrashing on every character.
+      _jumpDebounceTimer = Timer(_typingJumpDebounce, () {
+        if (!mounted || !widget.controller.searchOpenNotifier.value) return;
+        if (_activeMatchId == newestId) {
+          widget.controller.jumpToMessage(newestId);
+        }
+      });
+    } else {
+      widget.controller.jumpToMessage(newestId);
+    }
   }
 
   IconData _iconForSearchResult(ChatMessageSummary m) {
@@ -537,7 +745,8 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
   }
 
   void _showMatchesSheet(List<ChatMessageSummary> matches) {
-    final reversed = matches.reversed.toList();
+    final reversed = matches.reversed.toList(growable: false);
+    final dateFormat = DateFormat('MMM d, h:mm a');
     final q = _textController.text.trim();
     final sheetTitle = _filter != ChatSearchFilter.all && q.isEmpty
         ? '${reversed.length} ${_filter.label}'
@@ -622,7 +831,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                               ),
                             ),
                             Text(
-                              DateFormat('MMM d, h:mm a').format(m.timeSent),
+                              dateFormat.format(m.timeSent),
                               style: TextStyle(
                                 color: Colors.grey[500],
                                 fontSize: 11,
@@ -639,11 +848,10 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                           ),
                         ),
                         onTap: () {
+                          _jumpDebounceTimer?.cancel();
                           Navigator.pop(ctx);
-                          final originalIdx = matches.indexWhere(
-                            (item) => item.messageId == m.messageId,
-                          );
-                          if (originalIdx >= 0) {
+                          final originalIdx = matches.length - 1 - idx;
+                          if (originalIdx >= 0 && originalIdx < matches.length) {
                             setState(() {
                               _activeMatchIdx = originalIdx;
                               _activeMatchId = m.messageId;
@@ -673,11 +881,7 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
           valueListenable: widget.controller.messagesNotifier,
           builder: (context, allMessages, _) {
             final query = _textController.text;
-            final matches = ChatPowerUpHelper.searchMessages(
-              allMessages,
-              query: query,
-              filter: _filter,
-            );
+            final matches = _getMatches(allMessages, query, _filter);
 
             final hasActiveSearch =
                 query.trim().isNotEmpty || _filter != ChatSearchFilter.all;
@@ -777,8 +981,11 @@ class _ChatSearchToolbarState extends State<ChatSearchToolbar> {
                                       );
                                     }
                                   },
-                                  onChanged: (v) =>
-                                      _onQueryOrFilterChanged(v, allMessages),
+                                  onChanged: (v) => _onQueryOrFilterChanged(
+                                    v,
+                                    allMessages,
+                                    debounceJump: true,
+                                  ),
                                 ),
                               ),
                               if (showCounter)
@@ -1536,11 +1743,13 @@ class ChatRowLookup {
   final int rowCount;
   final int targetRowIndex;
   final String primaryMessageId;
+  final List<String>? orderedPrimaryIds;
 
   const ChatRowLookup({
     required this.rowCount,
     required this.targetRowIndex,
     required this.primaryMessageId,
+    this.orderedPrimaryIds,
   });
 }
 
@@ -1612,7 +1821,7 @@ class ChatListJumpHelper {
 
     final targetReverseIdx = (lookup.rowCount - 1 - lookup.targetRowIndex)
         .clamp(0, lookup.rowCount - 1);
-    final primaries = orderedPrimaryIds();
+    final primaries = lookup.orderedPrimaryIds ?? orderedPrimaryIds();
     int? minMountedRev;
     int? maxMountedRev;
     for (int rowIdx = 0; rowIdx < primaries.length; rowIdx++) {
