@@ -6,9 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
 import 'package:worship_chat/common/utils/utils.dart';
+import 'package:worship_chat/features/assistant/providers/ai_live_progress.dart';
 
 typedef ThumbnailBackfillDownloader = Future<Uint8List?> Function(String url);
 typedef ThumbnailBackfillGenerator = Future<Uint8List?> Function(
@@ -153,9 +155,10 @@ class CloudinaryThumbnailBackfillService {
   );
 
   bool _cancelRequested = false;
+  bool _runInFlight = false;
 
   void cancel() {
-    if (!progressNotifier.value.isRunning) return;
+    if (!_runInFlight && !progressNotifier.value.isRunning) return;
     _cancelRequested = true;
     progressNotifier.value = progressNotifier.value.copyWith(
       cancelRequested: true,
@@ -357,141 +360,220 @@ class CloudinaryThumbnailBackfillService {
 
   /// Backfills thumbnails for up to [maxImages] pending unique URLs (or all if
   /// `null`), uploading each thumbnail directly to the photo's original
-  /// Cloudinary account.
+  /// Cloudinary account inside [BackgroundTaskService] so work keeps running
+  /// when the user leaves Settings, minimizes the app, or locks the screen.
   Future<CloudinaryBackfillProgress> runBackfill({
     int? maxImages,
     ThumbnailBackfillScanResult? scanResult,
   }) async {
-    if (progressNotifier.value.isRunning) return progressNotifier.value;
+    if (_runInFlight || progressNotifier.value.isRunning) {
+      return progressNotifier.value;
+    }
+    _runInFlight = true;
     _cancelRequested = false;
 
-    final effectiveScan = scanResult ?? await scanPending();
-    final queue = maxImages != null && maxImages > 0
-        ? effectiveScan.items.take(maxImages).toList()
-        : List<ThumbnailBackfillItem>.from(effectiveScan.items);
-
-    if (queue.isEmpty) {
-      final doneState = progressNotifier.value.copyWith(
-        isRunning: false,
-        totalTargets: 0,
-        processed: 0,
-        statusMessage: 'No pending photos to backfill.',
-      );
-      progressNotifier.value = doneState;
-      return doneState;
-    }
-
-    final skippedUrls = await _loadSkippedUrls();
-    final existingThumbs = <String, String>{
-      ...effectiveScan.knownThumbsByUrl,
-    };
-    progressNotifier.value = CloudinaryBackfillProgress(
+    String finalStatus = 'No pending photos to backfill.';
+    final taskId = await BackgroundTaskService.instance.startTask(
+      title: 'Uploading Old Thumbnails',
+      initialMessage: scanResult == null
+          ? 'Scanning old photos...'
+          : 'Preparing old photos...',
+      kind: AiLiveTaskKind.galleryUpload,
+      targetLabel: 'Cloudinary Thumbnails',
+    );
+    progressNotifier.value = progressNotifier.value.copyWith(
       isRunning: true,
-      totalTargets: queue.length,
-      statusMessage: 'Preparing ${queue.length} photo(s)...',
-      lastScan: effectiveScan,
+      cancelRequested: false,
+      statusMessage: scanResult == null
+          ? 'Scanning old photos...'
+          : 'Preparing old photos...',
     );
 
-    int nextIdx = 0;
-    int processed = 0;
-    int uploaded = 0;
-    int reused = 0;
-    int skipped = 0;
-    int failed = 0;
-    final uploadedByCloud = <String, int>{
-      for (final acc in CloudinaryStorageConfig.accounts) acc.cloudName: 0,
-    };
+    try {
+      final effectiveScan = scanResult ?? await scanPending();
+      final queue = maxImages != null && maxImages > 0
+          ? effectiveScan.items.take(maxImages).toList()
+          : List<ThumbnailBackfillItem>.from(effectiveScan.items);
 
-    void emitProgress(String status) {
-      progressNotifier.value = progressNotifier.value.copyWith(
+      if (queue.isEmpty) {
+        finalStatus = 'No pending photos to backfill.';
+        final doneState = progressNotifier.value.copyWith(
+          isRunning: false,
+          cancelRequested: false,
+          totalTargets: 0,
+          processed: 0,
+          statusMessage: finalStatus,
+        );
+        progressNotifier.value = doneState;
+        await BackgroundTaskService.instance.completeTask(
+          taskId,
+          title: 'Uploading Old Thumbnails',
+          message: finalStatus,
+          success: true,
+        );
+        return doneState;
+      }
+
+      final skippedUrls = await _loadSkippedUrls();
+      final existingThumbs = <String, String>{
+        ...effectiveScan.knownThumbsByUrl,
+      };
+      progressNotifier.value = CloudinaryBackfillProgress(
         isRunning: true,
-        cancelRequested: _cancelRequested,
         totalTargets: queue.length,
+        statusMessage: 'Preparing ${queue.length} photo(s)...',
+        lastScan: effectiveScan,
+      );
+      unawaited(
+        BackgroundTaskService.instance.updateProgress(
+          taskId,
+          title: 'Uploading Old Thumbnails',
+          message: 'Preparing ${queue.length} photo(s)...',
+          progress: 0,
+          maxProgress: queue.length,
+        ),
+      );
+
+      int nextIdx = 0;
+      int processed = 0;
+      int uploaded = 0;
+      int reused = 0;
+      int skipped = 0;
+      int failed = 0;
+      final uploadedByCloud = <String, int>{
+        for (final acc in CloudinaryStorageConfig.accounts) acc.cloudName: 0,
+      };
+
+      void emitProgress(String status, {String? cloudName}) {
+        progressNotifier.value = progressNotifier.value.copyWith(
+          isRunning: true,
+          cancelRequested: _cancelRequested,
+          totalTargets: queue.length,
+          processed: processed,
+          uploaded: uploaded,
+          reused: reused,
+          skipped: skipped,
+          failed: failed,
+          uploadedByCloud: Map<String, int>.unmodifiable(uploadedByCloud),
+          statusMessage: status,
+        );
+        if (cloudName != null) {
+          BackgroundTaskService.instance.updateLiveContext(
+            taskId,
+            currentItemLabel:
+                CloudinaryStorageConfig.accountFor(cloudName).label,
+          );
+        }
+        unawaited(
+          BackgroundTaskService.instance.updateProgress(
+            taskId,
+            title: 'Uploading Old Thumbnails',
+            message: status,
+            progress: processed,
+            maxProgress: queue.length,
+          ),
+        );
+      }
+
+      Future<void> worker() async {
+        while (!_cancelRequested) {
+          final idx = nextIdx;
+          if (idx >= queue.length) break;
+          nextIdx++;
+
+          final item = queue[idx];
+          try {
+            String? thumbUrl = existingThumbs[item.imageUrl];
+            if (thumbUrl != null && thumbUrl.isNotEmpty) {
+              reused++;
+            } else {
+              final rawBytes = await _downloader(item.imageUrl);
+              if (rawBytes == null || rawBytes.isEmpty) {
+                failed++;
+                continue;
+              }
+              final thumbBytes = await _generator(rawBytes);
+              if (thumbBytes == null || thumbBytes.isEmpty) {
+                skipped++;
+                skippedUrls.add(item.imageUrl);
+                continue;
+              }
+              final fileStem =
+                  'thumb_${DateTime.now().millisecondsSinceEpoch}_$idx';
+              thumbUrl = await _uploader(
+                thumbBytes,
+                targetCloudName: item.cloudName,
+                filename: '$fileStem.jpg',
+              );
+              if (thumbUrl == null || thumbUrl.isEmpty) {
+                failed++;
+                continue;
+              }
+              existingThumbs[item.imageUrl] = thumbUrl;
+              uploaded++;
+              uploadedByCloud[item.cloudName] =
+                  (uploadedByCloud[item.cloudName] ?? 0) + 1;
+            }
+
+            await Future.wait(
+              item.docRefs.map(
+                (ref) => ref.update({'thumbnailUrl': thumbUrl}),
+              ),
+            );
+          } catch (_) {
+            failed++;
+          } finally {
+            processed++;
+            emitProgress(
+              'Processed $processed of ${queue.length} '
+              '($uploaded uploaded • $skipped skipped • $failed failed)',
+              cloudName: item.cloudName,
+            );
+          }
+        }
+      }
+
+      final workerCount = math.max(1, math.min(maxConcurrent, queue.length));
+      await Future.wait(List.generate(workerCount, (_) => worker()));
+      await _saveSkippedUrls(skippedUrls);
+
+      finalStatus = _cancelRequested
+          ? 'Stopped at $processed/${queue.length}: $uploaded uploaded, $skipped skipped, $failed failed.'
+          : 'Done: $uploaded uploaded, $reused reused, $skipped skipped, $failed failed.';
+      final finalState = progressNotifier.value.copyWith(
+        isRunning: false,
+        cancelRequested: false,
         processed: processed,
         uploaded: uploaded,
         reused: reused,
         skipped: skipped,
         failed: failed,
         uploadedByCloud: Map<String, int>.unmodifiable(uploadedByCloud),
-        statusMessage: status,
+        statusMessage: finalStatus,
       );
+      progressNotifier.value = finalState;
+      await BackgroundTaskService.instance.completeTask(
+        taskId,
+        title: 'Uploading Old Thumbnails',
+        message: finalStatus,
+        success: true,
+      );
+      return finalState;
+    } catch (e) {
+      progressNotifier.value = progressNotifier.value.copyWith(
+        isRunning: false,
+        cancelRequested: false,
+        statusMessage: 'Backfill failed: $e',
+      );
+      await BackgroundTaskService.instance.completeTask(
+        taskId,
+        title: 'Uploading Old Thumbnails',
+        message: 'Thumbnail backfill failed: $e',
+        success: false,
+      );
+      rethrow;
+    } finally {
+      _runInFlight = false;
     }
-
-    Future<void> worker() async {
-      while (!_cancelRequested) {
-        final idx = nextIdx;
-        if (idx >= queue.length) break;
-        nextIdx++;
-
-        final item = queue[idx];
-        try {
-          String? thumbUrl = existingThumbs[item.imageUrl];
-          if (thumbUrl != null && thumbUrl.isNotEmpty) {
-            reused++;
-          } else {
-            final rawBytes = await _downloader(item.imageUrl);
-            if (rawBytes == null || rawBytes.isEmpty) {
-              failed++;
-              continue;
-            }
-            final thumbBytes = await _generator(rawBytes);
-            if (thumbBytes == null || thumbBytes.isEmpty) {
-              skipped++;
-              skippedUrls.add(item.imageUrl);
-              continue;
-            }
-            final fileStem = 'thumb_${DateTime.now().millisecondsSinceEpoch}_$idx';
-            thumbUrl = await _uploader(
-              thumbBytes,
-              targetCloudName: item.cloudName,
-              filename: '$fileStem.jpg',
-            );
-            if (thumbUrl == null || thumbUrl.isEmpty) {
-              failed++;
-              continue;
-            }
-            existingThumbs[item.imageUrl] = thumbUrl;
-            uploaded++;
-            uploadedByCloud[item.cloudName] =
-                (uploadedByCloud[item.cloudName] ?? 0) + 1;
-          }
-
-          await Future.wait(
-            item.docRefs.map(
-              (ref) => ref.update({'thumbnailUrl': thumbUrl}),
-            ),
-          );
-        } catch (_) {
-          failed++;
-        } finally {
-          processed++;
-          emitProgress(
-            'Processed $processed of ${queue.length} '
-            '($uploaded uploaded • $skipped skipped • $failed failed)',
-          );
-        }
-      }
-    }
-
-    final workerCount = math.max(1, math.min(maxConcurrent, queue.length));
-    await Future.wait(List.generate(workerCount, (_) => worker()));
-    await _saveSkippedUrls(skippedUrls);
-
-    final finalStatus = _cancelRequested
-        ? 'Stopped at $processed/${queue.length}: $uploaded uploaded, $skipped skipped, $failed failed.'
-        : 'Done: $uploaded uploaded, $reused reused, $skipped skipped, $failed failed.';
-    final finalState = progressNotifier.value.copyWith(
-      isRunning: false,
-      cancelRequested: false,
-      processed: processed,
-      uploaded: uploaded,
-      reused: reused,
-      skipped: skipped,
-      failed: failed,
-      uploadedByCloud: Map<String, int>.unmodifiable(uploadedByCloud),
-      statusMessage: finalStatus,
-    );
-    progressNotifier.value = finalState;
-    return finalState;
   }
 }

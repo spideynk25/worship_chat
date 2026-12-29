@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worship_chat/common/utils/background_task_service.dart';
 import 'package:worship_chat/common/utils/cloudinary_storage_service.dart';
 import 'package:worship_chat/common/utils/cloudinary_thumbnail_backfill_service.dart';
 import 'package:worship_chat/common/utils/file_messages.dart';
@@ -331,6 +333,57 @@ void main() {
       expect(result.uploaded, 2);
       expect(uploads, 2);
       expect(refs[2].lastUpdate, isNull);
+    });
+
+    test('runs inside BackgroundTaskService and ignores overlapping runs', () async {
+      BackgroundTaskService.instance.resetForTests();
+      final enteredDownloader = Completer<void>();
+      final gate = Completer<void>();
+      var taskStartedActive = false;
+      var downloadCalls = 0;
+
+      final service = CloudinaryThumbnailBackfillService(
+        downloader: (_) async {
+          downloadCalls++;
+          taskStartedActive = BackgroundTaskService.instance.hasActiveTasks;
+          if (!enteredDownloader.isCompleted) enteredDownloader.complete();
+          await gate.future;
+          return Uint8List.fromList([1, 2]);
+        },
+        generator: (_) async => Uint8List.fromList([3, 4]),
+        uploader: (_, {required targetCloudName, required filename}) async =>
+            'https://res.cloudinary.com/$targetCloudName/image/upload/$filename',
+      );
+
+      final scan = ThumbnailBackfillScanResult(
+        items: [
+          ThumbnailBackfillItem(
+            imageUrl:
+                'https://res.cloudinary.com/debeuo9x0/image/upload/v1/bg.jpg',
+            cloudName: CloudinaryStorageConfig.priyankaPoojaCloudName,
+            docRefs: [_FakeDocRef('groups/g1/gallery/bg1')],
+          ),
+        ],
+        alreadyDoneCount: 0,
+        pendingByCloud: const {
+          CloudinaryStorageConfig.priyankaPoojaCloudName: 1,
+        },
+      );
+
+      final firstRun = service.runBackfill(scanResult: scan);
+      await enteredDownloader.future;
+      expect(BackgroundTaskService.instance.hasActiveTasks, isTrue);
+
+      // Concurrent trigger must be ignored
+      await service.runBackfill(scanResult: scan);
+      expect(downloadCalls, 1);
+
+      gate.complete();
+      final result = await firstRun;
+      expect(result.uploaded, 1);
+      expect(taskStartedActive, isTrue);
+      expect(BackgroundTaskService.instance.hasActiveTasks, isFalse);
+      BackgroundTaskService.instance.resetForTests();
     });
   });
 }

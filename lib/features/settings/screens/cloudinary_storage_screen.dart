@@ -515,7 +515,7 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Uploads ~420px JPEG thumbs back to each photo\'s matching cloud (0 transforms)',
+                          'Uploads ~420px JPEG thumbs back to each photo\'s matching cloud (0 transforms). Runs in background even if you leave or lock the screen.',
                           style: TextStyle(
                             color: Colors.white60,
                             fontSize: 11.5,
