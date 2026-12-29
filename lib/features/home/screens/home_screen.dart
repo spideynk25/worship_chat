@@ -94,6 +94,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final GlobalKey _pageViewKey = GlobalKey();
   final GlobalKey _pageViewExpandedKey = GlobalKey();
   late int _selectedIndex;
+  late final ValueNotifier<int> _selectedIndexNotifier;
+  late final ValueNotifier<int> _settledIndexNotifier;
+  bool _isPageScrolling = false;
   late final PageController _pageController;
   StreamSubscription? _shareSubscription;
   StreamSubscription<DocumentSnapshot>? _userSubscription;
@@ -157,6 +160,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final count = _screens.length;
     final defaultIndex = AppCapabilities.current.chatEnabled ? 1 : 0;
     _selectedIndex = (widget.initialIndex ?? defaultIndex).clamp(0, count - 1);
+    _selectedIndexNotifier = ValueNotifier<int>(_selectedIndex);
+    _settledIndexNotifier = ValueNotifier<int>(_selectedIndex);
     DashboardPage.activeDashboardNotifier.value = _selectedIndex == 0;
     _pageController = PageController(initialPage: _selectedIndex);
     _eventsStream =
@@ -358,6 +363,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       } catch (_) {}
     }
     _pageController.dispose();
+    _selectedIndexNotifier.dispose();
+    _settledIndexNotifier.dispose();
     _shareSubscription?.cancel();
     _userSubscription?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleHomeHardwareKey);
@@ -515,13 +522,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _onItemTapped(int index) {
     if (_selectedIndex == index) return;
+    final previousIndex = _selectedIndex;
     HapticFeedback.selectionClick();
-    setState(() {
-      _selectedIndex = index;
-    });
+    _selectedIndex = index;
+    _selectedIndexNotifier.value = index;
     DashboardPage.activeDashboardNotifier.value = index == 0;
-    if (_pageController.hasClients) {
+    if (!_pageController.hasClients) {
+      _settledIndexNotifier.value = index;
+      return;
+    }
+    final isAdjacent = (index - previousIndex).abs() == 1;
+    if (!AppCapabilities.current.isDesktop && isAdjacent) {
+      _isPageScrolling = true;
+      _pageController
+          .animateToPage(
+            index,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            if (!mounted) return;
+            _isPageScrolling = false;
+            _settledIndexNotifier.value = _selectedIndex;
+          });
+    } else {
+      _isPageScrolling = false;
       _pageController.jumpToPage(index);
+      _settledIndexNotifier.value = index;
     }
   }
 
@@ -529,10 +556,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_isResizingViewport) return;
     if (_selectedIndex != index) {
       HapticFeedback.selectionClick();
-      setState(() {
-        _selectedIndex = index;
-      });
+      _selectedIndex = index;
+      _selectedIndexNotifier.value = index;
       DashboardPage.activeDashboardNotifier.value = index == 0;
+      if (!_isPageScrolling) {
+        _settledIndexNotifier.value = index;
+      }
     }
   }
 
@@ -551,6 +580,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         if (page == null || (page - _selectedIndex).abs() > 0.01) {
           _pageController.jumpToPage(_selectedIndex);
         }
+        _settledIndexNotifier.value = _selectedIndex;
       });
     }
     _lastViewportSize = viewportSize;
@@ -608,7 +638,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               if (isWide) ...[
                 RepaintBoundary(
                   child: _HomeScreenNavHost(
-                    selectedIndex: _selectedIndex,
+                    selectedIndexListenable: _selectedIndexNotifier,
                     onItemTapped: _onItemTapped,
                     isWide: true,
                     isExpandedDesktopSidebar:
@@ -641,23 +671,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   left: !isWide,
                   right: true,
                   bottom: false,
-                  child: PageView.builder(
-                    key: _pageViewKey,
-                    controller: _pageController,
-                    onPageChanged: _onPageChanged,
-                    physics: AppCapabilities.current.isDesktop
-                        ? const NeverScrollableScrollPhysics()
-                        : const BouncingScrollPhysics(),
-                    itemCount: screens.length,
-                    itemBuilder: (context, index) {
-                      return TickerMode(
-                        enabled: index == _selectedIndex,
-                        child: _KeepAlivePage(
-                          key: ValueKey('home_keep_alive_$index'),
-                          child: screens[index],
-                        ),
-                      );
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.depth != 0) return false;
+                      if (notification is ScrollStartNotification) {
+                        _isPageScrolling = true;
+                      } else if (notification is ScrollEndNotification) {
+                        _isPageScrolling = false;
+                        if (_settledIndexNotifier.value != _selectedIndex) {
+                          _settledIndexNotifier.value = _selectedIndex;
+                        }
+                      }
+                      return false;
                     },
+                    child: RepaintBoundary(
+                      child: PageView.builder(
+                        key: _pageViewKey,
+                        controller: _pageController,
+                        onPageChanged: _onPageChanged,
+                        physics: AppCapabilities.current.isDesktop
+                            ? const NeverScrollableScrollPhysics()
+                            : const BouncingScrollPhysics(),
+                        itemCount: screens.length,
+                        itemBuilder: (context, index) {
+                          return ValueListenableBuilder<int>(
+                            valueListenable: _settledIndexNotifier,
+                            child: RepaintBoundary(
+                              child: _KeepAlivePage(
+                                key: ValueKey('home_keep_alive_$index'),
+                                child: screens[index],
+                              ),
+                            ),
+                            builder: (context, settledIndex, child) {
+                              return TickerMode(
+                                enabled: index == settledIndex,
+                                child: child!,
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -667,7 +721,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ? null
               : RepaintBoundary(
                   child: _HomeScreenNavHost(
-                    selectedIndex: _selectedIndex,
+                    selectedIndexListenable: _selectedIndexNotifier,
                     onItemTapped: _onItemTapped,
                     isWide: false,
                     chatContactsStream: _chatContactsStream,
@@ -675,13 +729,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     rashmikaGroupsStream: _rashmikaGroupsStream,
                   ),
                 ),
-          floatingActionButton: (isChatEnabled && _selectedIndex == 1)
-              ? FloatingActionButton(
-                  onPressed: () {
-                    Navigator.pushNamed(context, AllUserScreen.routeName);
+          floatingActionButton: isChatEnabled
+              ? ValueListenableBuilder<int>(
+                  valueListenable: _selectedIndexNotifier,
+                  child: FloatingActionButton(
+                    onPressed: () {
+                      Navigator.pushNamed(context, AllUserScreen.routeName);
+                    },
+                    backgroundColor: tabColor,
+                    child: const Icon(Icons.comment, color: Colors.white),
+                  ),
+                  builder: (context, selectedIndex, child) {
+                    return selectedIndex == 1 ? child! : const SizedBox.shrink();
                   },
-                  backgroundColor: tabColor,
-                  child: const Icon(Icons.comment, color: Colors.white),
                 )
               : null,
         );
@@ -1435,7 +1495,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _HomeScreenNavHost extends ConsumerStatefulWidget {
-  final int selectedIndex;
+  final ValueNotifier<int> selectedIndexListenable;
   final ValueChanged<int> onItemTapped;
   final bool isWide;
   final bool isExpandedDesktopSidebar;
@@ -1447,7 +1507,7 @@ class _HomeScreenNavHost extends ConsumerStatefulWidget {
   final Stream<List<GroupModel>>? rashmikaGroupsStream;
 
   const _HomeScreenNavHost({
-    required this.selectedIndex,
+    required this.selectedIndexListenable,
     required this.onItemTapped,
     required this.isWide,
     this.isExpandedDesktopSidebar = false,
@@ -1470,11 +1530,33 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
   List<ChatContact> _initialContacts = const [];
   List<GroupModel> _initialPoojaGroups = const [];
   List<GroupModel> _initialRashmikaGroups = const [];
+  bool _navIconsPrecached = false;
 
   @override
   void initState() {
     super.initState();
     _syncStreams();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_navIconsPrecached) {
+      _navIconsPrecached = true;
+      for (final asset in const [
+        'assets/images/queen_pooja_nav_active.jpg',
+        'assets/images/queen_pooja_nav_inactive.jpg',
+        'assets/images/queen_rashmika_nav_active.jpg',
+        'assets/images/queen_rashmika_nav_inactive.jpg',
+      ]) {
+        unawaited(
+          precacheImage(
+            ResizeImage(AssetImage(asset), width: 108),
+            context,
+          ).catchError((_) {}),
+        );
+      }
+    }
   }
 
   @override
@@ -1581,23 +1663,31 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
         ),
       ];
 
-      return widget.isWide
-          ? (widget.isExpandedDesktopSidebar
-              ? _HomeScreenDesktopSidebar(
-                  selectedIndex: widget.selectedIndex,
-                  onItemTapped: widget.onItemTapped,
+      return ValueListenableBuilder<int>(
+        valueListenable: widget.selectedIndexListenable,
+        builder: (context, selectedIndex, _) {
+          return widget.isWide
+              ? (widget.isExpandedDesktopSidebar
+                  ? _HomeScreenDesktopSidebar(
+                      selectedIndex: selectedIndex,
+                      onItemTapped: widget.onItemTapped,
+                      navItems: navItems,
+                      onCollapse: widget.onToggleSidebarCollapsed,
+                      onOpenCommandPalette: widget.onOpenCommandPalette,
+                    )
+                  : _HomeScreenSideNavRail(
+                      selectedIndex: selectedIndex,
+                      onItemTapped: widget.onItemTapped,
+                      navItems: navItems,
+                      canExpand: widget.canToggleDesktopSidebar,
+                      onExpand: widget.onToggleSidebarCollapsed,
+                    ))
+              : _buildModernBottomNavBar(
                   navItems: navItems,
-                  onCollapse: widget.onToggleSidebarCollapsed,
-                  onOpenCommandPalette: widget.onOpenCommandPalette,
-                )
-              : _HomeScreenSideNavRail(
-                  selectedIndex: widget.selectedIndex,
-                  onItemTapped: widget.onItemTapped,
-                  navItems: navItems,
-                  canExpand: widget.canToggleDesktopSidebar,
-                  onExpand: widget.onToggleSidebarCollapsed,
-                ))
-          : _buildModernBottomNavBar(navItems: navItems);
+                  selectedIndex: selectedIndex,
+                );
+        },
+      );
     }
 
     final currentUserUid =
@@ -1675,23 +1765,32 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
                   ),
                 ];
 
-                return widget.isWide
-                    ? (widget.isExpandedDesktopSidebar
-                        ? _HomeScreenDesktopSidebar(
-                            selectedIndex: widget.selectedIndex,
-                            onItemTapped: widget.onItemTapped,
+                return ValueListenableBuilder<int>(
+                  valueListenable: widget.selectedIndexListenable,
+                  builder: (context, selectedIndex, _) {
+                    return widget.isWide
+                        ? (widget.isExpandedDesktopSidebar
+                            ? _HomeScreenDesktopSidebar(
+                                selectedIndex: selectedIndex,
+                                onItemTapped: widget.onItemTapped,
+                                navItems: navItems,
+                                onCollapse: widget.onToggleSidebarCollapsed,
+                                onOpenCommandPalette:
+                                    widget.onOpenCommandPalette,
+                              )
+                            : _HomeScreenSideNavRail(
+                                selectedIndex: selectedIndex,
+                                onItemTapped: widget.onItemTapped,
+                                navItems: navItems,
+                                canExpand: widget.canToggleDesktopSidebar,
+                                onExpand: widget.onToggleSidebarCollapsed,
+                              ))
+                        : _buildModernBottomNavBar(
                             navItems: navItems,
-                            onCollapse: widget.onToggleSidebarCollapsed,
-                            onOpenCommandPalette: widget.onOpenCommandPalette,
-                          )
-                        : _HomeScreenSideNavRail(
-                            selectedIndex: widget.selectedIndex,
-                            onItemTapped: widget.onItemTapped,
-                            navItems: navItems,
-                            canExpand: widget.canToggleDesktopSidebar,
-                            onExpand: widget.onToggleSidebarCollapsed,
-                          ))
-                    : _buildModernBottomNavBar(navItems: navItems);
+                            selectedIndex: selectedIndex,
+                          );
+                  },
+                );
               },
             );
           },
@@ -1700,7 +1799,10 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
     );
   }
 
-  Widget _buildModernBottomNavBar({required List<_NavBarItemConfig> navItems}) {
+  Widget _buildModernBottomNavBar({
+    required List<_NavBarItemConfig> navItems,
+    required int selectedIndex,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF14131B),
@@ -1731,21 +1833,18 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: List.generate(navItems.length, (index) {
                 final item = navItems[index];
-                final isSelected = widget.selectedIndex == index;
+                final isSelected = selectedIndex == index;
 
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    widget.onItemTapped(index);
-                  },
+                  onTap: () => widget.onItemTapped(index),
                   child: Semantics(
                     label: item.label,
                     button: true,
                     selected: isSelected,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeInOutCubic,
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOutCubic,
                       height: 44,
                       alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(
@@ -1755,24 +1854,17 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
                           ? BoxDecoration(
                               gradient: LinearGradient(
                                 colors: [
-                                  tabColor.withValues(alpha: 0.22),
-                                  accentOrange.withValues(alpha: 0.12),
+                                  tabColor.withValues(alpha: 0.24),
+                                  accentOrange.withValues(alpha: 0.14),
                                 ],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: tabColor.withValues(alpha: 0.45),
+                                color: tabColor.withValues(alpha: 0.55),
                                 width: 1,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: tabColor.withValues(alpha: 0.18),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
                             )
                           : BoxDecoration(
                               borderRadius: BorderRadius.circular(18),
@@ -1799,7 +1891,7 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
     const size = 34.0;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+      duration: const Duration(milliseconds: 160),
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -1808,34 +1900,18 @@ class _HomeScreenNavHostState extends ConsumerState<_HomeScreenNavHost> {
           color: isSelected ? tabColor : Colors.white.withValues(alpha: 0.55),
           width: isSelected ? 2.0 : 1.4,
         ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: tabColor.withValues(alpha: 0.5),
-                  blurRadius: 8,
-                  spreadRadius: 1.5,
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
       ),
       child: ClipOval(
-        child: Opacity(
-          opacity: isSelected ? 1.0 : 0.88,
-          child: Image.asset(
-            asset,
-            width: size,
-            height: size,
-            cacheWidth: 108,
-            fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.35),
-            filterQuality: FilterQuality.medium,
-          ),
+        child: Image.asset(
+          asset,
+          width: size,
+          height: size,
+          cacheWidth: 108,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.35),
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          opacity: AlwaysStoppedAnimation<double>(isSelected ? 1.0 : 0.88),
         ),
       ),
     );
@@ -1986,13 +2062,10 @@ class _HomeScreenSideNavRail extends StatelessWidget {
                       cursor: SystemMouseCursors.click,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          onItemTapped(index);
-                        },
+                        onTap: () => onItemTapped(index),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeInOutCubic,
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
                           padding: EdgeInsets.symmetric(
                             vertical: isShortLandscape ? 6 : 10,
                             horizontal: 4,
@@ -2001,24 +2074,17 @@ class _HomeScreenSideNavRail extends StatelessWidget {
                               ? BoxDecoration(
                                   gradient: LinearGradient(
                                     colors: [
-                                      tabColor.withValues(alpha: 0.22),
-                                      accentOrange.withValues(alpha: 0.12),
+                                      tabColor.withValues(alpha: 0.24),
+                                      accentOrange.withValues(alpha: 0.14),
                                     ],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
                                   borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                    color: tabColor.withValues(alpha: 0.45),
+                                    color: tabColor.withValues(alpha: 0.55),
                                     width: 1,
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: tabColor.withValues(alpha: 0.18),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
                                 )
                               : BoxDecoration(
                                   borderRadius: BorderRadius.circular(16),
@@ -2263,10 +2329,7 @@ class _HomeScreenDesktopSidebar extends ConsumerWidget {
                       item: navItems[index],
                       isSelected: selectedIndex == index,
                       shortcutLabel: '$modKey${index + 1}',
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onItemTapped(index);
-                      },
+                      onTap: () => onItemTapped(index),
                     ),
                     const SizedBox(height: 4),
                   ],

@@ -305,7 +305,7 @@ class _ResponsiveQueendomCardListState
             child: ListView.builder(
               key: widget.listKey,
               controller: scrollController,
-              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              scrollCacheExtent: const ScrollCacheExtent.pixels(250),
               keyboardDismissBehavior: widget.keyboardDismissBehavior,
               padding: widget.padding,
               itemCount: widget.itemCount,
@@ -324,7 +324,7 @@ class _ResponsiveQueendomCardListState
               child: ListView.builder(
                 key: widget.listKey,
                 controller: scrollController,
-                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                scrollCacheExtent: const ScrollCacheExtent.pixels(250),
                 keyboardDismissBehavior: widget.keyboardDismissBehavior,
                 padding: const EdgeInsets.fromLTRB(20, 16, 22, 28),
                 itemCount: rowCount,

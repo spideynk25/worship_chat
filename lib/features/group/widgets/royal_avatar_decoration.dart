@@ -301,19 +301,23 @@ class _StardustVortexPainter extends CustomPainter {
         final ringR =
             crownSize * 0.65 * (1.0 - Curves.easeInQuad.transform(ringP));
         if (ringR > 3.0 && ringAlpha > 0.02) {
+          // Layered strokes avoid per-frame MaskFilter.blur GPU passes.
+          final outerRingPaint = Paint()
+            ..color = accentColor.withValues(alpha: ringAlpha * 0.35)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2;
+          final ringRect = Rect.fromCenter(
+            center: center,
+            width: ringR * 2.0,
+            height: ringR * 1.25,
+          );
+          canvas.drawOval(ringRect, outerRingPaint);
+
           final ringPaint = Paint()
             ..color = accentColor.withValues(alpha: ringAlpha)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
-          canvas.drawOval(
-            Rect.fromCenter(
-              center: center,
-              width: ringR * 2.0,
-              height: ringR * 1.25,
-            ),
-            ringPaint,
-          );
+            ..strokeWidth = 1.2;
+          canvas.drawOval(ringRect, ringPaint);
         }
       }
 
@@ -658,12 +662,13 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
   Widget _buildCrownArtwork({
     required String crownAsset,
     required double crownSize,
+    double opacity = 1.0,
   }) {
     final resolvedFamily = CrownFamilyMountSpec3d.resolveFamily(widget.family);
     if (resolvedFamily != null &&
         crownSize >= 54.0 &&
         CrownFamilyMountSpec3d.isRankCrownAsset(crownAsset)) {
-      return Royal3dCrownWidget(
+      final artwork = Royal3dCrownWidget(
         assetPath: crownAsset,
         position: widget.position,
         emoji: widget.emoji,
@@ -675,6 +680,8 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
         enableInspect: false,
         glowColor: widget.accentColor,
       );
+      if (opacity >= 0.999) return artwork;
+      return Opacity(opacity: opacity.clamp(0.0, 1.0), child: artwork);
     }
     return Image.asset(
       crownAsset,
@@ -682,6 +689,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       height: crownSize,
       cacheWidth: (crownSize * 3).round().clamp(64, 320),
       fit: BoxFit.contain,
+      opacity: opacity >= 0.999 ? null : AlwaysStoppedAnimation<double>(opacity.clamp(0.0, 1.0)),
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
   }
@@ -701,84 +709,106 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       onTap: widget.onTap,
       behavior: HitTestBehavior.opaque,
       child: RepaintBoundary(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final t = widget.enableAnimation ? _controller.value : 0.6;
+        child: SizedBox(
+          width: diameter + 16,
+          height: diameter + 16,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              // ── Pulsing Aura Border Ring (isolated from static avatar child) ──
+              if (widget.showAuraRing)
+                RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _controller,
+                    builder: (_, _) {
+                      final t = widget.enableAnimation ? _controller.value : 0.6;
+                      return _buildAuraRing(diameter, t, widget.accentColor);
+                    },
+                  ),
+                ),
 
-            return SizedBox(
-              width: diameter + 16,
-              height: diameter + 16,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: [
-                  // ── Pulsing Aura Border Ring ─────────────────────────────────
-                  if (widget.showAuraRing)
-                    _buildAuraRing(diameter, t, widget.accentColor),
+              // ── Core Avatar Child (never rebuilt on crown animation ticks) ────
+              widget.child,
 
-                  // ── Core Avatar Child ─────────────────────────────────────────
-                  widget.child,
-
-                  // ── Animated Crown Decoration ────────────────────────────────
-                  if (crownAsset != null)
-                    widget.animationStyle ==
-                            RoyalCrownAnimationStyle.convergeAndCreate
-                        ? _buildConvergeCrown(
-                            crownAsset: crownAsset,
-                            crownSize: crownSize,
-                            crownTopOffset: crownTopOffset,
-                            t: t,
-                            accentColor: widget.accentColor,
-                            showSparkles: showSparkles,
-                          )
-                        : _buildFloatBreatheCrown(
-                            crownAsset: crownAsset,
-                            crownSize: crownSize,
-                            crownTopOffset: crownTopOffset,
-                            t: t,
-                            accentColor: widget.accentColor,
-                            showSparkles: showSparkles,
-                          ),
-
-                  // ── Optional Zoom / Action / Unread / Position Badge ──────────
-                  if (widget.badge != null)
-                    Positioned(
-                      bottom: widget.badgeBottomOffset ?? 0,
-                      right: widget.badgeRightOffset ?? 0,
-                      child: widget.badge!,
+              // ── Animated Crown Decoration ─────────────────────────────────────
+              if (crownAsset != null)
+                Positioned(
+                  top: crownTopOffset,
+                  child: RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: _controller,
+                      builder: (_, _) {
+                        final t =
+                            widget.enableAnimation ? _controller.value : 0.6;
+                        return widget.animationStyle ==
+                                RoyalCrownAnimationStyle.convergeAndCreate
+                            ? _buildConvergeCrown(
+                                crownAsset: crownAsset,
+                                crownSize: crownSize,
+                                t: t,
+                                accentColor: widget.accentColor,
+                                showSparkles: showSparkles,
+                              )
+                            : _buildFloatBreatheCrown(
+                                crownAsset: crownAsset,
+                                crownSize: crownSize,
+                                t: t,
+                                accentColor: widget.accentColor,
+                                showSparkles: showSparkles,
+                              );
+                      },
                     ),
-                ],
-              ),
-            );
-          },
+                  ),
+                ),
+
+              // ── Optional Badge (never rebuilt on crown animation ticks) ───────
+              if (widget.badge != null)
+                Positioned(
+                  bottom: widget.badgeBottomOffset ?? 0,
+                  right: widget.badgeRightOffset ?? 0,
+                  child: widget.badge!,
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  /// Builds the pulsing outer aura border around the avatar circle.
+  /// Builds the pulsing outer aura border around the avatar circle without
+  /// dynamic per-frame BoxShadow blur shaders.
   Widget _buildAuraRing(double diameter, double t, Color accentColor) {
-    // Smooth breathing alpha across the loop
-    final ringAlpha = (0.45 + 0.45 * math.sin(t * math.pi * 2)).clamp(0.2, 0.95);
-    final glowRadius = (6.0 + 10.0 * math.sin(t * math.pi * 2)).clamp(4.0, 18.0);
+    final wave = math.sin(t * math.pi * 2);
+    final ringAlpha = (0.45 + 0.45 * wave).clamp(0.2, 0.95);
+    final haloAlpha = (0.20 + 0.16 * wave).clamp(0.08, 0.40);
 
     return Container(
-      width: diameter + 8,
-      height: diameter + 8,
+      width: diameter + 12,
+      height: diameter + 12,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(
-          color: accentColor.withValues(alpha: ringAlpha),
-          width: 2.2,
+        gradient: RadialGradient(
+          colors: [
+            accentColor.withValues(alpha: 0.0),
+            accentColor.withValues(alpha: haloAlpha),
+            accentColor.withValues(alpha: 0.0),
+          ],
+          stops: const [0.68, 0.86, 1.0],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: accentColor.withValues(alpha: (0.35 * ringAlpha).clamp(0.0, 1.0)),
-            blurRadius: glowRadius,
-            spreadRadius: 1.5,
+      ),
+      child: Center(
+        child: Container(
+          width: diameter + 8,
+          height: diameter + 8,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: accentColor.withValues(alpha: ringAlpha),
+              width: 2.2,
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -791,55 +821,51 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
   Widget _buildConvergeCrown({
     required String crownAsset,
     required double crownSize,
-    required double crownTopOffset,
     required double t,
     required Color accentColor,
     required bool showSparkles,
   }) {
     final showFlash = t >= 0.34 && t <= 0.48;
 
-    return Positioned(
-      top: crownTopOffset,
-      child: SizedBox(
-        width: crownSize,
-        height: crownSize,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            // ── Swirling Stardust Dots & Celestial Vortex ─────────────────────
-            CustomPaint(
-              size: Size(crownSize, crownSize),
-              painter: _StardustVortexPainter(
-                t: t,
-                crownSize: crownSize,
-                accentColor: accentColor,
-              ),
+    return SizedBox(
+      width: crownSize,
+      height: crownSize,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          // ── Swirling Stardust Dots & Celestial Vortex ───────────────────────
+          CustomPaint(
+            size: Size(crownSize, crownSize),
+            painter: _StardustVortexPainter(
+              t: t,
+              crownSize: crownSize,
+              accentColor: accentColor,
             ),
+          ),
 
-            // ── Collision Flash Burst & Shockwave ─────────────────────────────
-            if (showFlash)
-              _buildFlashBurst(
-                crownSize: crownSize,
-                t: t,
-                accentColor: accentColor,
-              ),
-
-            // ── Unified Forged 3D Crown ───────────────────────────────────────
-            _buildUnifiedCrown(
-              crownAsset: crownAsset,
+          // ── Collision Flash Burst & Shockwave ───────────────────────────────
+          if (showFlash)
+            _buildFlashBurst(
               crownSize: crownSize,
               t: t,
               accentColor: accentColor,
-              showSparkles: showSparkles,
             ),
-          ],
-        ),
+
+          // ── Unified Forged 3D Crown ─────────────────────────────────────────
+          _buildUnifiedCrown(
+            crownAsset: crownAsset,
+            crownSize: crownSize,
+            t: t,
+            accentColor: accentColor,
+            showSparkles: showSparkles,
+          ),
+        ],
       ),
     );
   }
 
-  /// Renders the flash burst and shockwave ring upon collision.
+  /// Renders the flash burst upon collision without saveLayer or blur shadows.
   Widget _buildFlashBurst({
     required double crownSize,
     required double t,
@@ -849,28 +875,18 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
     final flashOpacity = math.sin(flashNorm * math.pi).clamp(0.0, 1.0);
     final flashDiameter = crownSize * (0.5 + 1.1 * flashNorm);
 
-    return Opacity(
-      opacity: flashOpacity,
-      child: Container(
-        width: flashDiameter,
-        height: flashDiameter,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [
-              Colors.white,
-              accentColor.withValues(alpha: 0.8),
-              accentColor.withValues(alpha: 0.0),
-            ],
-            stops: const [0.0, 0.45, 1.0],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.white.withValues(alpha: 0.8 * flashOpacity),
-              blurRadius: 20.0,
-              spreadRadius: 4.0,
-            ),
+    return Container(
+      width: flashDiameter,
+      height: flashDiameter,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: flashOpacity),
+            accentColor.withValues(alpha: 0.78 * flashOpacity),
+            accentColor.withValues(alpha: 0.0),
           ],
+          stops: const [0.0, 0.45, 1.0],
         ),
       ),
     );
@@ -884,14 +900,12 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
     required Color accentColor,
     required bool showSparkles,
   }) {
-    // Hidden during incoming swirl vortex (pre-warmed for instant GPU display)
+    // Hidden during incoming swirl vortex (pre-warmed without saveLayer Opacity)
     if (t < 0.36) {
-      return Opacity(
+      return _buildCrownArtwork(
+        crownAsset: crownAsset,
+        crownSize: crownSize,
         opacity: 0.0,
-        child: _buildCrownArtwork(
-          crownAsset: crownAsset,
-          crownSize: crownSize,
-        ),
       );
     }
 
@@ -912,6 +926,7 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       crownOpacity = 1.0 - Curves.easeInOut.transform(dissolveNorm);
       dissolveScale = 1.0 + 0.08 * dissolveNorm;
     }
+    final clampedOpacity = crownOpacity.clamp(0.0, 1.0);
 
     // Sparkles twinkle between 0.45 and 0.80
     final sparkleAlpha = (t >= 0.42 && t <= 0.80)
@@ -922,65 +937,60 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
       offset: Offset(0, -hoverBob),
       child: Transform.scale(
         scale: (0.7 + 0.3 * popScale) * dissolveScale,
-        child: Opacity(
-          opacity: crownOpacity.clamp(0.0, 1.0),
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              // Radiant golden glow backdrop
-              Container(
-                width: crownSize * 0.85,
-                height: crownSize * 0.85,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withValues(alpha: 0.50 * crownOpacity),
-                      blurRadius: 18.0,
-                      spreadRadius: 3.0,
-                    ),
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            // Radiant golden glow backdrop via RadialGradient (zero GPU blur pass)
+            Container(
+              width: crownSize * 1.15,
+              height: crownSize * 1.15,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    accentColor.withValues(alpha: 0.48 * clampedOpacity),
+                    accentColor.withValues(alpha: 0.18 * clampedOpacity),
+                    accentColor.withValues(alpha: 0.0),
                   ],
+                  stops: const [0.0, 0.55, 1.0],
                 ),
               ),
+            ),
 
-              // Bespoke 3D Royal Crown Asset
-              _buildCrownArtwork(
-                crownAsset: crownAsset,
-                crownSize: crownSize,
+            // Bespoke 3D Royal Crown Asset
+            _buildCrownArtwork(
+              crownAsset: crownAsset,
+              crownSize: crownSize,
+              opacity: clampedOpacity,
+            ),
+
+            // Left & right micro-sparkle twinkles (alpha baked into Icon color)
+            if (showSparkles && sparkleAlpha > 0.05) ...[
+              Positioned(
+                top: 2,
+                left: -4,
+                child: Icon(
+                  Icons.auto_awesome,
+                  size: crownSize * 0.24,
+                  color: const Color(0xFFFFF9C4).withValues(
+                    alpha: (sparkleAlpha * clampedOpacity).clamp(0.0, 1.0),
+                  ),
+                ),
               ),
-
-              // Left micro-sparkle twinkle
-              if (showSparkles && sparkleAlpha > 0.05) ...[
-                Positioned(
-                  top: 2,
-                  left: -4,
-                  child: Opacity(
-                    opacity: (sparkleAlpha * crownOpacity).clamp(0.0, 1.0),
-                    child: Icon(
-                      Icons.auto_awesome,
-                      size: crownSize * 0.24,
-                      color: const Color(0xFFFFF9C4),
-                    ),
+              Positioned(
+                top: 4,
+                right: -4,
+                child: Icon(
+                  Icons.star_rounded,
+                  size: crownSize * 0.22,
+                  color: const Color(0xFFFFE082).withValues(
+                    alpha: (sparkleAlpha * 0.85 * clampedOpacity).clamp(0.0, 1.0),
                   ),
                 ),
-                // Right micro-sparkle twinkle
-                Positioned(
-                  top: 4,
-                  right: -4,
-                  child: Opacity(
-                    opacity:
-                        (sparkleAlpha * 0.85 * crownOpacity).clamp(0.0, 1.0),
-                    child: Icon(
-                      Icons.star_rounded,
-                      size: crownSize * 0.22,
-                      color: const Color(0xFFFFE082),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -990,71 +1000,67 @@ class _RoyalAvatarDecorationState extends State<RoyalAvatarDecoration>
   Widget _buildFloatBreatheCrown({
     required String crownAsset,
     required double crownSize,
-    required double crownTopOffset,
     required double t,
     required Color accentColor,
     required bool showSparkles,
   }) {
-    final fadeVal = 0.25 + 0.75 * math.sin(t * math.pi);
+    final fadeVal = (0.25 + 0.75 * math.sin(t * math.pi)).clamp(0.0, 1.0);
     final floatVal = -3.5 * math.sin(t * math.pi);
     final scaleVal = 0.95 + 0.08 * math.sin(t * math.pi);
 
-    return Positioned(
-      top: crownTopOffset + floatVal,
+    return Transform.translate(
+      offset: Offset(0, floatVal),
       child: Transform.scale(
         scale: scaleVal,
-        child: Opacity(
-          opacity: fadeVal.clamp(0.0, 1.0),
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: crownSize * 0.85,
-                height: crownSize * 0.85,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withValues(alpha: 0.50 * fadeVal),
-                      blurRadius: 18.0,
-                      spreadRadius: 3.0,
-                    ),
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: crownSize * 1.15,
+              height: crownSize * 1.15,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    accentColor.withValues(alpha: 0.48 * fadeVal),
+                    accentColor.withValues(alpha: 0.18 * fadeVal),
+                    accentColor.withValues(alpha: 0.0),
                   ],
+                  stops: const [0.0, 0.55, 1.0],
                 ),
               ),
-              _buildCrownArtwork(
-                crownAsset: crownAsset,
-                crownSize: crownSize,
+            ),
+            _buildCrownArtwork(
+              crownAsset: crownAsset,
+              crownSize: crownSize,
+              opacity: fadeVal,
+            ),
+            if (showSparkles) ...[
+              Positioned(
+                top: 2,
+                left: -4,
+                child: Icon(
+                  Icons.auto_awesome,
+                  size: crownSize * 0.24,
+                  color: const Color(0xFFFFF9C4).withValues(
+                    alpha: (fadeVal * 0.9).clamp(0.0, 1.0),
+                  ),
+                ),
               ),
-              if (showSparkles) ...[
-                Positioned(
-                  top: 2,
-                  left: -4,
-                  child: Opacity(
-                    opacity: (fadeVal * 0.9).clamp(0.0, 1.0),
-                    child: Icon(
-                      Icons.auto_awesome,
-                      size: crownSize * 0.24,
-                      color: const Color(0xFFFFF9C4),
-                    ),
+              Positioned(
+                top: 4,
+                right: -4,
+                child: Icon(
+                  Icons.star_rounded,
+                  size: crownSize * 0.22,
+                  color: const Color(0xFFFFE082).withValues(
+                    alpha: (fadeVal * 0.8).clamp(0.0, 1.0),
                   ),
                 ),
-                Positioned(
-                  top: 4,
-                  right: -4,
-                  child: Opacity(
-                    opacity: (fadeVal * 0.8).clamp(0.0, 1.0),
-                    child: Icon(
-                      Icons.star_rounded,
-                      size: crownSize * 0.22,
-                      color: const Color(0xFFFFE082),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

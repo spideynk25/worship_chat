@@ -859,15 +859,6 @@ class _QueendomGroupCardState extends State<_QueendomGroupCard>
                           color: color.withValues(alpha: animVal),
                           width: 2,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: color.withValues(
-                              alpha: animVal * 0.5,
-                            ),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
                       ),
                       child: child,
                     );
