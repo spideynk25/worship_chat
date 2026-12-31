@@ -432,9 +432,10 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
     );
   }
 
-  Future<void> _scanOldPhotos() async {
+  Future<void> _scanOldPhotos({bool includeSkipped = false}) async {
     try {
-      await CloudinaryThumbnailBackfillService.instance.scanPending();
+      await CloudinaryThumbnailBackfillService.instance
+          .scanPending(includeSkipped: includeSkipped);
     } catch (e) {
       if (!mounted) return;
       AppSnackBar.error(context, 'Failed to scan old photos: $e');
@@ -446,9 +447,15 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
       final result =
           await CloudinaryThumbnailBackfillService.instance.runBackfill(
         maxImages: _backfillBatchLimit,
+        scanResult:
+            CloudinaryThumbnailBackfillService.instance.progressNotifier.value.lastScan,
       );
       if (!mounted) return;
-      AppSnackBar.success(context, result.statusMessage);
+      if (result.pausedByQuota) {
+        AppSnackBar.info(context, result.statusMessage);
+      } else {
+        AppSnackBar.success(context, result.statusMessage);
+      }
     } catch (e) {
       if (!mounted) return;
       AppSnackBar.error(context, 'Thumbnail backfill failed: $e');
@@ -589,6 +596,41 @@ class _CloudinaryStorageScreenState extends State<CloudinaryStorageScreen> {
                             ),
                           ),
                         ),
+                      if (scan.skippedPreviouslyCount > 0) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${formatCloudinaryFileCount(scan.skippedPreviouslyCount)} previously skipped (already small/GIF)',
+                                style: TextStyle(
+                                  color: Colors.grey[500],
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: isBusy
+                                  ? null
+                                  : () => _scanOldPhotos(includeSkipped: true),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                              ),
+                              child: const Text(
+                                'Retry Skipped',
+                                style: TextStyle(
+                                  color: _accentSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

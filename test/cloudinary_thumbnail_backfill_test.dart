@@ -29,6 +29,23 @@ class _FakeDocRef extends Fake
   }
 }
 
+// ignore: subtype_of_sealed_class, must_be_immutable
+class _QuotaFailingDocRef extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  final String docPath;
+
+  _QuotaFailingDocRef(this.docPath);
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    throw FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'resource-exhausted',
+      message: 'Quota exceeded.',
+    );
+  }
+}
+
 class _FakeBinaryWriter extends Fake implements BinaryWriter {
   final List<dynamic> _tokens = [];
 
@@ -384,6 +401,112 @@ void main() {
       expect(taskStartedActive, isTrue);
       expect(BackgroundTaskService.instance.hasActiveTasks, isFalse);
       BackgroundTaskService.instance.resetForTests();
+    });
+
+    test('distinguishes decode failures from already-small skips without poisoning skipped cache', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final service = CloudinaryThumbnailBackfillService(
+        downloader: (_) async => Uint8List.fromList([1, 2, 3]),
+        resultGenerator: (raw) async => const ThumbnailGenerationResult(
+          skipReason: ThumbnailSkipReason.decodeFailed,
+        ),
+        uploader: (_, {required targetCloudName, required filename}) async =>
+            null,
+      );
+
+      final scan = ThumbnailBackfillScanResult(
+        items: [
+          ThumbnailBackfillItem(
+            imageUrl:
+                'https://res.cloudinary.com/debeuo9x0/image/upload/v1/webp.webp',
+            cloudName: CloudinaryStorageConfig.priyankaPoojaCloudName,
+            docRefs: [_FakeDocRef('groups/g1/gallery/w1')],
+          ),
+        ],
+        alreadyDoneCount: 0,
+        pendingByCloud: const {
+          CloudinaryStorageConfig.priyankaPoojaCloudName: 1,
+        },
+      );
+
+      final result = await service.runBackfill(scanResult: scan);
+      expect(result.skipped, 1);
+      expect(result.skippedUnsupported, 1);
+      expect(result.skippedAlreadySmall, 0);
+      expect(result.statusMessage, contains('1 unsupported'));
+      expect(
+        prefs.getStringList('cloudinary_thumb_backfill_skipped_v2'),
+        isEmpty,
+      );
+      // Unsupported item stays eligible on retry instead of disappearing.
+      expect(result.lastScan?.totalPending, 1);
+    });
+
+    test('pauses cleanly on Firestore resource-exhausted and caches uploaded thumbUrl for reuse', () async {
+      var uploads = 0;
+      final service = CloudinaryThumbnailBackfillService(
+        downloader: (_) async => Uint8List.fromList([1, 2, 3]),
+        resultGenerator: (_) async => ThumbnailGenerationResult(
+          bytes: Uint8List.fromList([9, 8, 7]),
+        ),
+        uploader: (_, {required targetCloudName, required filename}) async {
+          uploads++;
+          return 'https://res.cloudinary.com/$targetCloudName/image/upload/$filename';
+        },
+      );
+
+      final quotaRef = _QuotaFailingDocRef('groups/g1/gallery/q1');
+      final secondRef = _FakeDocRef('groups/g1/gallery/q2');
+      final url1 =
+          'https://res.cloudinary.com/debeuo9x0/image/upload/v1/q1.jpg';
+      final url2 =
+          'https://res.cloudinary.com/debeuo9x0/image/upload/v1/q2.jpg';
+
+      final scan = ThumbnailBackfillScanResult(
+        items: [
+          ThumbnailBackfillItem(
+            imageUrl: url1,
+            cloudName: CloudinaryStorageConfig.priyankaPoojaCloudName,
+            docRefs: [quotaRef],
+          ),
+          ThumbnailBackfillItem(
+            imageUrl: url2,
+            cloudName: CloudinaryStorageConfig.priyankaPoojaCloudName,
+            docRefs: [secondRef],
+          ),
+        ],
+        alreadyDoneCount: 0,
+        pendingByCloud: const {
+          CloudinaryStorageConfig.priyankaPoojaCloudName: 2,
+        },
+      );
+
+      final paused = await service.runBackfill(scanResult: scan);
+      expect(paused.pausedByQuota, isTrue);
+      expect(paused.processed, 1);
+      expect(uploads, 1); // Stopped immediately without wasting bandwidth on item 2
+      expect(paused.statusMessage, contains('Firestore quota'));
+
+      // Re-running after quota resets reuses the cached thumbUrl for item 1.
+      final recoveredRef = _FakeDocRef('groups/g1/gallery/q1');
+      final resumed = await service.runBackfill(
+        scanResult: ThumbnailBackfillScanResult(
+          items: [
+            ThumbnailBackfillItem(
+              imageUrl: url1,
+              cloudName: CloudinaryStorageConfig.priyankaPoojaCloudName,
+              docRefs: [recoveredRef],
+            ),
+          ],
+          alreadyDoneCount: 0,
+          pendingByCloud: const {
+            CloudinaryStorageConfig.priyankaPoojaCloudName: 1,
+          },
+        ),
+      );
+      expect(resumed.reused, 1);
+      expect(uploads, 1); // Zero re-upload!
+      expect(recoveredRef.lastUpdate?['thumbnailUrl'], isNotNull);
     });
   });
 }

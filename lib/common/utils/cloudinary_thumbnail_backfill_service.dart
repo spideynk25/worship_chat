@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -40,14 +41,18 @@ class ThumbnailBackfillItem {
 class ThumbnailBackfillScanResult {
   final List<ThumbnailBackfillItem> items;
   final int alreadyDoneCount;
+  final int skippedPreviouslyCount;
   final Map<String, int> pendingByCloud;
   final Map<String, String> knownThumbsByUrl;
+  final bool hitQuotaLimit;
 
   const ThumbnailBackfillScanResult({
     required this.items,
     required this.alreadyDoneCount,
     required this.pendingByCloud,
+    this.skippedPreviouslyCount = 0,
     this.knownThumbsByUrl = const {},
+    this.hitQuotaLimit = false,
   });
 
   int get totalPending => items.length;
@@ -65,7 +70,10 @@ class CloudinaryBackfillProgress {
   final int uploaded;
   final int reused;
   final int skipped;
+  final int skippedAlreadySmall;
+  final int skippedUnsupported;
   final int failed;
+  final bool pausedByQuota;
   final Map<String, int> uploadedByCloud;
   final String statusMessage;
   final ThumbnailBackfillScanResult? lastScan;
@@ -79,7 +87,10 @@ class CloudinaryBackfillProgress {
     this.uploaded = 0,
     this.reused = 0,
     this.skipped = 0,
+    this.skippedAlreadySmall = 0,
+    this.skippedUnsupported = 0,
     this.failed = 0,
+    this.pausedByQuota = false,
     this.uploadedByCloud = const {},
     this.statusMessage = '',
     this.lastScan,
@@ -97,7 +108,10 @@ class CloudinaryBackfillProgress {
     int? uploaded,
     int? reused,
     int? skipped,
+    int? skippedAlreadySmall,
+    int? skippedUnsupported,
     int? failed,
+    bool? pausedByQuota,
     Map<String, int>? uploadedByCloud,
     String? statusMessage,
     ThumbnailBackfillScanResult? lastScan,
@@ -111,7 +125,10 @@ class CloudinaryBackfillProgress {
       uploaded: uploaded ?? this.uploaded,
       reused: reused ?? this.reused,
       skipped: skipped ?? this.skipped,
+      skippedAlreadySmall: skippedAlreadySmall ?? this.skippedAlreadySmall,
+      skippedUnsupported: skippedUnsupported ?? this.skippedUnsupported,
       failed: failed ?? this.failed,
+      pausedByQuota: pausedByQuota ?? this.pausedByQuota,
       uploadedByCloud: uploadedByCloud ?? this.uploadedByCloud,
       statusMessage: statusMessage ?? this.statusMessage,
       lastScan: lastScan ?? this.lastScan,
@@ -132,20 +149,37 @@ class CloudinaryThumbnailBackfillService {
     ThumbnailBackfillDownloader? downloader,
     ThumbnailBackfillGenerator? generator,
     ThumbnailBackfillUploader? uploader,
-    this.maxConcurrent = 3,
+    Future<ThumbnailGenerationResult> Function(Uint8List rawBytes)?
+        resultGenerator,
+    this.maxConcurrent = 1,
   })  : _firestoreOverride = firestore,
         _downloader = downloader ?? _defaultDownloadBytes,
-        _generator = generator ?? _defaultGenerateThumbnail,
+        _resultGenerator = resultGenerator ??
+            (generator != null
+                ? ((bytes) async {
+                    final out = await generator(bytes);
+                    return ThumbnailGenerationResult(
+                      bytes: out,
+                      skipReason: out == null || out.isEmpty
+                          ? ThumbnailSkipReason.decodeFailed
+                          : null,
+                    );
+                  })
+                : _defaultGenerateThumbnailResult),
         _uploader = uploader ?? _defaultUploadThumbnail;
 
   static final CloudinaryThumbnailBackfillService instance =
       CloudinaryThumbnailBackfillService();
 
-  static const String _skippedPrefsKey = 'cloudinary_thumb_backfill_skipped_v1';
+  // v2 un-skips URLs previously poisoned by v1 decode/null bugs.
+  static const String _skippedPrefsKey = 'cloudinary_thumb_backfill_skipped_v2';
+  static const String _uploadedThumbsCacheKey =
+      'cloudinary_thumb_backfill_uploaded_map_v1';
 
   final FirebaseFirestore? _firestoreOverride;
   final ThumbnailBackfillDownloader _downloader;
-  final ThumbnailBackfillGenerator _generator;
+  final Future<ThumbnailGenerationResult> Function(Uint8List rawBytes)
+      _resultGenerator;
   final ThumbnailBackfillUploader _uploader;
   final int maxConcurrent;
 
@@ -187,8 +221,54 @@ class CloudinaryThumbnailBackfillService {
     }
   }
 
-  static Future<Uint8List?> _defaultGenerateThumbnail(Uint8List rawBytes) {
-    return compute(generateThumbnailBytes, rawBytes);
+  static Future<ThumbnailGenerationResult> _defaultGenerateThumbnailResult(
+    Uint8List rawBytes,
+  ) {
+    return generateThumbnailWithNativeCodec(rawBytes);
+  }
+
+  static bool _isQuotaExceededError(Object error) {
+    if (error is FirebaseException) {
+      final code = error.code.toLowerCase();
+      if (code == 'resource-exhausted' || code == 'resource_exhausted') {
+        return true;
+      }
+    }
+    final msg = error.toString().toLowerCase();
+    return msg.contains('resource_exhausted') ||
+        msg.contains('resource-exhausted') ||
+        msg.contains('quota exceeded');
+  }
+
+  Future<Map<String, String>> _loadCachedUploadedThumbs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_uploadedThumbsCacheKey);
+      if (raw == null || raw.isEmpty) return <String, String>{};
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return {
+          for (final entry in decoded.entries)
+            if (entry.key is String && entry.value is String)
+              entry.key as String: entry.value as String,
+        };
+      }
+    } catch (_) {}
+    return <String, String>{};
+  }
+
+  Future<void> _saveCachedUploadedThumbs(Map<String, String> thumbs) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var toStore = thumbs;
+      if (thumbs.length > 3000) {
+        final entries = thumbs.entries.toList();
+        toStore = Map<String, String>.fromEntries(
+          entries.sublist(entries.length - 3000),
+        );
+      }
+      await prefs.setString(_uploadedThumbsCacheKey, jsonEncode(toStore));
+    } catch (_) {}
   }
 
   static Future<String?> _defaultUploadThumbnail(
@@ -269,10 +349,16 @@ class CloudinaryThumbnailBackfillService {
     try {
       final skippedUrls =
           includeSkipped ? <String>{} : await _loadSkippedUrls();
-      final knownThumbsByUrl = <String, String>{};
+      if (includeSkipped) {
+        await _saveSkippedUrls(<String>{});
+      }
+      final cachedUploaded = await _loadCachedUploadedThumbs();
+      final knownThumbsByUrl = <String, String>{...cachedUploaded};
       final refsByUrl = <String, List<DocumentReference<Map<String, dynamic>>>>{};
       final cloudByUrl = <String, String>{};
       int alreadyDoneCount = 0;
+      int skippedPreviouslyCount = 0;
+      bool hitQuotaLimit = false;
 
       void registerDoc(
         DocumentReference<Map<String, dynamic>> ref,
@@ -292,7 +378,10 @@ class CloudinaryThumbnailBackfillService {
           alreadyDoneCount++;
           return;
         }
-        if (skippedUrls.contains(canonicalUrl)) return;
+        if (skippedUrls.contains(canonicalUrl)) {
+          skippedPreviouslyCount++;
+          return;
+        }
 
         final cloud = extractCloudinaryCloudName(canonicalUrl);
         if (cloud == null) return;
@@ -300,19 +389,28 @@ class CloudinaryThumbnailBackfillService {
         refsByUrl.putIfAbsent(canonicalUrl, () => []).add(ref);
       }
 
-      // 1. Scan all groups/*/gallery docs.
-      final groupsSnap = await db.collection('groups').get();
-      for (final groupDoc in groupsSnap.docs) {
-        final gallerySnap = await groupDoc.reference.collection('gallery').get();
-        for (final doc in gallerySnap.docs) {
+      // 1. Scan all groups/*/gallery docs, stopping cleanly on quota limit.
+      try {
+        final groupsSnap = await db.collection('groups').get();
+        for (final groupDoc in groupsSnap.docs) {
+          final gallerySnap =
+              await groupDoc.reference.collection('gallery').get();
+          for (final doc in gallerySnap.docs) {
+            registerDoc(doc.reference, doc.data());
+          }
+        }
+
+        // 2. Scan bookmarks docs so shared URLs reuse the same thumbnail.
+        final bookmarksSnap = await db.collection('bookmarks').get();
+        for (final doc in bookmarksSnap.docs) {
           registerDoc(doc.reference, doc.data());
         }
-      }
-
-      // 2. Scan bookmarks docs so shared URLs reuse the same thumbnail.
-      final bookmarksSnap = await db.collection('bookmarks').get();
-      for (final doc in bookmarksSnap.docs) {
-        registerDoc(doc.reference, doc.data());
+      } catch (e) {
+        if (_isQuotaExceededError(e)) {
+          hitQuotaLimit = true;
+        } else {
+          rethrow;
+        }
       }
 
       // Link any docs that share a URL whose thumbnail already exists on
@@ -338,21 +436,33 @@ class CloudinaryThumbnailBackfillService {
       final result = ThumbnailBackfillScanResult(
         items: pendingItems,
         alreadyDoneCount: alreadyDoneCount,
+        skippedPreviouslyCount: skippedPreviouslyCount,
         pendingByCloud: pendingByCloud,
         knownThumbsByUrl: Map<String, String>.unmodifiable(knownThumbsByUrl),
+        hitQuotaLimit: hitQuotaLimit,
       );
+      final statusMsg = hitQuotaLimit
+          ? (pendingItems.isEmpty
+              ? 'Firestore daily read quota exceeded. Try again after quota resets.'
+              : 'Firestore quota reached after finding ${pendingItems.length} photo(s). Retry after quota resets.')
+          : (pendingItems.isEmpty
+              ? 'All eligible Cloudinary photos already have thumbnails.'
+              : 'Found ${pendingItems.length} photo(s) needing thumbnails.');
       progressNotifier.value = progressNotifier.value.copyWith(
         isScanning: false,
+        pausedByQuota: hitQuotaLimit,
         lastScan: result,
-        statusMessage: pendingItems.isEmpty
-            ? 'All eligible Cloudinary photos already have thumbnails.'
-            : 'Found ${pendingItems.length} photo(s) needing thumbnails.',
+        statusMessage: statusMsg,
       );
       return result;
     } catch (e) {
+      final isQuota = _isQuotaExceededError(e);
       progressNotifier.value = progressNotifier.value.copyWith(
         isScanning: false,
-        statusMessage: 'Scan failed: $e',
+        pausedByQuota: isQuota,
+        statusMessage: isQuota
+            ? 'Firestore daily read quota exceeded. Try again after quota resets.'
+            : 'Scan failed: $e',
       );
       rethrow;
     }
@@ -390,16 +500,24 @@ class CloudinaryThumbnailBackfillService {
     );
 
     try {
-      final effectiveScan = scanResult ?? await scanPending();
+      // Reuse the last scan snapshot instead of re-reading all 50K+ Firestore
+      // docs on every Start Backfill tap.
+      final existingScan = scanResult ?? progressNotifier.value.lastScan;
+      final effectiveScan = (existingScan != null && existingScan.items.isNotEmpty)
+          ? existingScan
+          : await scanPending();
       final queue = maxImages != null && maxImages > 0
           ? effectiveScan.items.take(maxImages).toList()
           : List<ThumbnailBackfillItem>.from(effectiveScan.items);
 
       if (queue.isEmpty) {
-        finalStatus = 'No pending photos to backfill.';
+        finalStatus = effectiveScan.hitQuotaLimit
+            ? 'Firestore daily read quota exceeded. Try again after quota resets.'
+            : 'No pending photos to backfill.';
         final doneState = progressNotifier.value.copyWith(
           isRunning: false,
           cancelRequested: false,
+          pausedByQuota: effectiveScan.hitQuotaLimit,
           totalTargets: 0,
           processed: 0,
           statusMessage: finalStatus,
@@ -409,15 +527,20 @@ class CloudinaryThumbnailBackfillService {
           taskId,
           title: 'Uploading Old Thumbnails',
           message: finalStatus,
-          success: true,
+          success: !effectiveScan.hitQuotaLimit,
         );
         return doneState;
       }
 
       final skippedUrls = await _loadSkippedUrls();
+      final cachedUploaded = await _loadCachedUploadedThumbs();
       final existingThumbs = <String, String>{
+        ...cachedUploaded,
         ...effectiveScan.knownThumbsByUrl,
       };
+      final newlyUploadedThumbs = <String, String>{...cachedUploaded};
+      final completedUrls = <String>{};
+
       progressNotifier.value = CloudinaryBackfillProgress(
         isRunning: true,
         totalTargets: queue.length,
@@ -439,7 +562,10 @@ class CloudinaryThumbnailBackfillService {
       int uploaded = 0;
       int reused = 0;
       int skipped = 0;
+      int skippedAlreadySmall = 0;
+      int skippedUnsupported = 0;
       int failed = 0;
+      bool pausedByQuota = false;
       final uploadedByCloud = <String, int>{
         for (final acc in CloudinaryStorageConfig.accounts) acc.cloudName: 0,
       };
@@ -448,11 +574,14 @@ class CloudinaryThumbnailBackfillService {
         progressNotifier.value = progressNotifier.value.copyWith(
           isRunning: true,
           cancelRequested: _cancelRequested,
+          pausedByQuota: pausedByQuota,
           totalTargets: queue.length,
           processed: processed,
           uploaded: uploaded,
           reused: reused,
           skipped: skipped,
+          skippedAlreadySmall: skippedAlreadySmall,
+          skippedUnsupported: skippedUnsupported,
           failed: failed,
           uploadedByCloud: Map<String, int>.unmodifiable(uploadedByCloud),
           statusMessage: status,
@@ -476,7 +605,7 @@ class CloudinaryThumbnailBackfillService {
       }
 
       Future<void> worker() async {
-        while (!_cancelRequested) {
+        while (!_cancelRequested && !pausedByQuota) {
           final idx = nextIdx;
           if (idx >= queue.length) break;
           nextIdx++;
@@ -484,6 +613,7 @@ class CloudinaryThumbnailBackfillService {
           final item = queue[idx];
           try {
             String? thumbUrl = existingThumbs[item.imageUrl];
+            bool didUploadNow = false;
             if (thumbUrl != null && thumbUrl.isNotEmpty) {
               reused++;
             } else {
@@ -492,16 +622,32 @@ class CloudinaryThumbnailBackfillService {
                 failed++;
                 continue;
               }
-              final thumbBytes = await _generator(rawBytes);
-              if (thumbBytes == null || thumbBytes.isEmpty) {
+              final genResult = await _resultGenerator(rawBytes);
+              if (!genResult.hasThumbnail) {
+                final reason =
+                    genResult.skipReason ?? ThumbnailSkipReason.decodeFailed;
                 skipped++;
-                skippedUrls.add(item.imageUrl);
+                if (reason == ThumbnailSkipReason.decodeFailed) {
+                  // Do NOT permanently hide decode failures so future app
+                  // versions / retries can process them.
+                  skippedUnsupported++;
+                  debugPrint(
+                    '⚠️ Thumbnail decode failed for ${item.imageUrl} (${rawBytes.length} bytes)',
+                  );
+                } else {
+                  skippedAlreadySmall++;
+                  skippedUrls.add(item.imageUrl);
+                  completedUrls.add(item.imageUrl);
+                  debugPrint(
+                    'ℹ️ Thumbnail skipped (${reason.name}) for ${item.imageUrl} (${rawBytes.length} bytes)',
+                  );
+                }
                 continue;
               }
               final fileStem =
                   'thumb_${DateTime.now().millisecondsSinceEpoch}_$idx';
               thumbUrl = await _uploader(
-                thumbBytes,
+                genResult.bytes!,
                 targetCloudName: item.cloudName,
                 filename: '$fileStem.jpg',
               );
@@ -510,23 +656,44 @@ class CloudinaryThumbnailBackfillService {
                 continue;
               }
               existingThumbs[item.imageUrl] = thumbUrl;
+              newlyUploadedThumbs[item.imageUrl] = thumbUrl;
               uploaded++;
+              didUploadNow = true;
               uploadedByCloud[item.cloudName] =
                   (uploadedByCloud[item.cloudName] ?? 0) + 1;
             }
 
-            await Future.wait(
-              item.docRefs.map(
-                (ref) => ref.update({'thumbnailUrl': thumbUrl}),
-              ),
-            );
-          } catch (_) {
+            try {
+              await Future.wait(
+                item.docRefs.map(
+                  (ref) => ref.update({'thumbnailUrl': thumbUrl}),
+                ),
+              );
+              completedUrls.add(item.imageUrl);
+            } catch (e) {
+              if (_isQuotaExceededError(e)) {
+                pausedByQuota = true;
+                // Keep newly uploaded thumbUrl cached locally so the next run
+                // links Firestore directly without re-uploading to Cloudinary.
+                if (didUploadNow) {
+                  await _saveCachedUploadedThumbs(newlyUploadedThumbs);
+                }
+              }
+              failed++;
+            }
+          } catch (e) {
+            if (_isQuotaExceededError(e)) {
+              pausedByQuota = true;
+            }
             failed++;
           } finally {
             processed++;
+            final skipDetail = skipped > 0
+                ? ' ($skippedAlreadySmall small • $skippedUnsupported unsupported)'
+                : '';
             emitProgress(
               'Processed $processed of ${queue.length} '
-              '($uploaded uploaded • $skipped skipped • $failed failed)',
+              '($uploaded uploaded • $skipped skipped$skipDetail • $failed failed)',
               cloudName: item.cloudName,
             );
           }
@@ -536,27 +703,63 @@ class CloudinaryThumbnailBackfillService {
       final workerCount = math.max(1, math.min(maxConcurrent, queue.length));
       await Future.wait(List.generate(workerCount, (_) => worker()));
       await _saveSkippedUrls(skippedUrls);
+      if (newlyUploadedThumbs.length > cachedUploaded.length) {
+        await _saveCachedUploadedThumbs(newlyUploadedThumbs);
+      }
 
-      finalStatus = _cancelRequested
-          ? 'Stopped at $processed/${queue.length}: $uploaded uploaded, $skipped skipped, $failed failed.'
-          : 'Done: $uploaded uploaded, $reused reused, $skipped skipped, $failed failed.';
+      // Trim completed/skipped items from lastScan in memory so pressing Start
+      // Backfill for the next batch continues with zero extra Firestore reads.
+      final remainingItems = effectiveScan.items
+          .where((item) => !completedUrls.contains(item.imageUrl))
+          .toList(growable: false);
+      final remainingByCloud = <String, int>{
+        for (final acc in CloudinaryStorageConfig.accounts) acc.cloudName: 0,
+      };
+      for (final item in remainingItems) {
+        if (!existingThumbs.containsKey(item.imageUrl)) {
+          remainingByCloud[item.cloudName] =
+              (remainingByCloud[item.cloudName] ?? 0) + 1;
+        }
+      }
+      final updatedScan = ThumbnailBackfillScanResult(
+        items: remainingItems,
+        alreadyDoneCount: effectiveScan.alreadyDoneCount + uploaded + reused,
+        skippedPreviouslyCount:
+            effectiveScan.skippedPreviouslyCount + skippedAlreadySmall,
+        pendingByCloud: remainingByCloud,
+        knownThumbsByUrl: Map<String, String>.unmodifiable(existingThumbs),
+        hitQuotaLimit: pausedByQuota || effectiveScan.hitQuotaLimit,
+      );
+
+      final skipSummary = skipped > 0
+          ? '$skipped skipped ($skippedAlreadySmall already small, $skippedUnsupported unsupported)'
+          : '0 skipped';
+      finalStatus = pausedByQuota
+          ? 'Paused by Firestore quota at $processed/${queue.length}: $uploaded uploaded, $reused reused, $skipSummary, $failed failed. Resume after quota resets.'
+          : _cancelRequested
+              ? 'Stopped at $processed/${queue.length}: $uploaded uploaded, $skipSummary, $failed failed.'
+              : 'Done: $uploaded uploaded, $reused reused, $skipSummary, $failed failed.';
       final finalState = progressNotifier.value.copyWith(
         isRunning: false,
         cancelRequested: false,
+        pausedByQuota: pausedByQuota,
         processed: processed,
         uploaded: uploaded,
         reused: reused,
         skipped: skipped,
+        skippedAlreadySmall: skippedAlreadySmall,
+        skippedUnsupported: skippedUnsupported,
         failed: failed,
         uploadedByCloud: Map<String, int>.unmodifiable(uploadedByCloud),
         statusMessage: finalStatus,
+        lastScan: updatedScan,
       );
       progressNotifier.value = finalState;
       await BackgroundTaskService.instance.completeTask(
         taskId,
         title: 'Uploading Old Thumbnails',
         message: finalStatus,
-        success: true,
+        success: !pausedByQuota,
       );
       return finalState;
     } catch (e) {

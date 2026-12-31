@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -203,22 +204,55 @@ bool _looksLikeGifBytes(Uint8List rawBytes) {
       rawBytes[5] == 0x61; // a
 }
 
-/// Resizes [rawBytes] into a lightweight JPEG thumbnail (~25-50 KB) suitable
-/// for uploading directly to Cloudinary with zero transformation credits.
-/// Returns `null` for GIFs, invalid images, or images that are already tiny.
-Uint8List? generateThumbnailBytes(
+enum ThumbnailSkipReason {
+  gif,
+  alreadySmall,
+  notSmaller,
+  decodeFailed,
+}
+
+/// Outcome returned by [generateThumbnailWithNativeCodec] / [generateThumbnailResult].
+class ThumbnailGenerationResult {
+  final Uint8List? bytes;
+  final ThumbnailSkipReason? skipReason;
+
+  const ThumbnailGenerationResult({
+    this.bytes,
+    this.skipReason,
+  });
+
+  bool get hasThumbnail => bytes != null && bytes!.isNotEmpty;
+}
+
+/// Pure-Dart thumbnail generator returning both bytes and exact skip reason.
+ThumbnailGenerationResult generateThumbnailResult(
   Uint8List rawBytes, {
   int maxDimension = kUploadedThumbnailMaxDimension,
   int quality = kUploadedThumbnailJpegQuality,
 }) {
-  if (rawBytes.isEmpty || _looksLikeGifBytes(rawBytes)) return null;
+  if (rawBytes.isEmpty) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.decodeFailed,
+    );
+  }
+  if (_looksLikeGifBytes(rawBytes)) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.gif,
+    );
+  }
   final decoded = img.decodeImage(rawBytes);
-  if (decoded == null) return null;
+  if (decoded == null) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.decodeFailed,
+    );
+  }
 
   var processed = img.bakeOrientation(decoded);
   final maxEdge = math.max(processed.width, processed.height);
   if (maxEdge <= maxDimension && rawBytes.length <= kThumbnailSkipMaxBytes) {
-    return null;
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.alreadySmall,
+    );
   }
 
   if (maxEdge > maxDimension) {
@@ -232,10 +266,134 @@ Uint8List? generateThumbnailBytes(
   }
 
   final encoded = Uint8List.fromList(img.encodeJpg(processed, quality: quality));
-  if (encoded.isEmpty || encoded.length >= rawBytes.length) {
-    return null;
+  if (encoded.isEmpty) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.decodeFailed,
+    );
   }
-  return encoded;
+  if (encoded.length >= rawBytes.length) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.notSmaller,
+    );
+  }
+  return ThumbnailGenerationResult(bytes: encoded);
+}
+
+/// Resizes [rawBytes] into a lightweight JPEG thumbnail (~25-50 KB) suitable
+/// for uploading directly to Cloudinary with zero transformation credits.
+/// Returns `null` for GIFs, invalid images, or images that are already tiny.
+Uint8List? generateThumbnailBytes(
+  Uint8List rawBytes, {
+  int maxDimension = kUploadedThumbnailMaxDimension,
+  int quality = kUploadedThumbnailJpegQuality,
+}) =>
+    generateThumbnailResult(
+      rawBytes,
+      maxDimension: maxDimension,
+      quality: quality,
+    ).bytes;
+
+/// Decodes and downscales [rawBytes] using the platform native codec
+/// (`ui.ImageDescriptor`) first — supporting HEIC/WebP/AVIF with much lower
+/// peak RAM on Android/macOS — and falls back to [generateThumbnailResult] on
+/// a background isolate if the platform codec cannot handle the input.
+Future<ThumbnailGenerationResult> generateThumbnailWithNativeCodec(
+  Uint8List rawBytes, {
+  int maxDimension = kUploadedThumbnailMaxDimension,
+  int quality = kUploadedThumbnailJpegQuality,
+}) async {
+  if (rawBytes.isEmpty) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.decodeFailed,
+    );
+  }
+  if (_looksLikeGifBytes(rawBytes)) {
+    return const ThumbnailGenerationResult(
+      skipReason: ThumbnailSkipReason.gif,
+    );
+  }
+
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  ui.Image? frameImage;
+  try {
+    buffer = await ui.ImmutableBuffer.fromUint8List(rawBytes);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final origW = descriptor.width;
+    final origH = descriptor.height;
+    if (origW <= 0 || origH <= 0) {
+      throw StateError('Invalid image dimensions');
+    }
+    final maxEdge = math.max(origW, origH);
+    if (maxEdge <= maxDimension && rawBytes.length <= kThumbnailSkipMaxBytes) {
+      return const ThumbnailGenerationResult(
+        skipReason: ThumbnailSkipReason.alreadySmall,
+      );
+    }
+
+    int? targetW;
+    int? targetH;
+    if (maxEdge > maxDimension) {
+      final scale = maxDimension / maxEdge;
+      targetW = (origW * scale).round().clamp(1, maxDimension);
+      targetH = (origH * scale).round().clamp(1, maxDimension);
+    }
+    codec = await descriptor.instantiateCodec(
+      targetWidth: targetW,
+      targetHeight: targetH,
+    );
+    final frame = await codec.getNextFrame();
+    frameImage = frame.image;
+    final byteData = await frameImage.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    );
+    if (byteData == null) {
+      throw StateError('Failed to extract RGBA bytes');
+    }
+    final rgbaBytes = Uint8List.fromList(byteData.buffer.asUint8List());
+    final encoded = await compute(
+      _encodeRgbaToJpeg,
+      (
+        bytes: rgbaBytes,
+        width: frameImage.width,
+        height: frameImage.height,
+        quality: quality,
+      ),
+    );
+    if (encoded.isEmpty) {
+      return const ThumbnailGenerationResult(
+        skipReason: ThumbnailSkipReason.decodeFailed,
+      );
+    }
+    if (encoded.length >= rawBytes.length) {
+      return const ThumbnailGenerationResult(
+        skipReason: ThumbnailSkipReason.notSmaller,
+      );
+    }
+    return ThumbnailGenerationResult(bytes: encoded);
+  } catch (e) {
+    debugPrint('Native thumbnail codec fallback to Dart decoder: $e');
+    return compute(generateThumbnailResult, rawBytes);
+  } finally {
+    frameImage?.dispose();
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
+
+Uint8List _encodeRgbaToJpeg(
+  ({Uint8List bytes, int width, int height, int quality}) args,
+) {
+  final image = img.Image.fromBytes(
+    width: args.width,
+    height: args.height,
+    bytes: args.bytes.buffer,
+    numChannels: 4,
+    order: img.ChannelOrder.rgba,
+  );
+  return Uint8List.fromList(img.encodeJpg(image, quality: args.quality));
 }
 
 /// Uploads [thumbBytes] as a standalone JPEG thumbnail directly to
